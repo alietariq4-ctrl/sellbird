@@ -399,3 +399,91 @@ def test_dashboard_insights_and_copilot_routes(tmp_path, monkeypatch):
         chat_body = chat.json()
         assert chat_body["ok"] is True
         assert "0 prospects" in chat_body["answer"]
+
+
+@pytest.mark.asyncio
+async def test_scrapling_tier1_escalation_and_ssrf_preserved(monkeypatch):
+    import scrapling.fetchers as sf_mod
+    import sellbird.integrations.stealth_fetch as stf
+
+    monkeypatch.setattr(stf, "validate_public_url", AsyncMock(return_value="https://example.com"))
+    monkeypatch.setattr(
+        stf,
+        "_fetch_tier1_curl_cffi",
+        AsyncMock(return_value=("https://example.com", 403, "<html><title>Just a moment...</title></html>", "curl_cffi")),
+    )
+    monkeypatch.setattr(stf, "_fetch_tier2_playwright", AsyncMock(return_value=None))
+
+    fake_resp = SimpleNamespace(
+        url="https://example.com",
+        status=200,
+        headers={"content-type": "text/html"},
+        html_content="<html><body><h1>Acme HVAC</h1><p>Austin commercial cooling specialists.</p></body></html>",
+    )
+    monkeypatch.setattr(sf_mod.AsyncFetcher, "get", AsyncMock(return_value=fake_resp))
+
+    res = await stf.fetch_page("https://example.com", render_js=False)
+    assert res.ok is True
+    assert res.source == "scrapling"
+    assert "Acme HVAC" in res.markdown
+
+
+@pytest.mark.asyncio
+async def test_patchright_tier2_falls_back_cleanly_to_playwright(monkeypatch):
+    import patchright.async_api as pr_api
+    import playwright.async_api as pw_api
+    import sellbird.integrations.stealth_fetch as stf
+
+    monkeypatch.setattr(stf, "validate_public_url", AsyncMock(return_value="https://example.com"))
+
+    class _FailingPW:
+        async def __aenter__(self):
+            raise RuntimeError("patchright browser binary missing")
+
+        async def __aexit__(self, *a):
+            return False
+
+    class _FakePage:
+        url = "https://example.com"
+
+        async def route(self, *a, **k):
+            pass
+
+        async def goto(self, *a, **k):
+            return SimpleNamespace(status=200)
+
+        async def wait_for_load_state(self, *a, **k):
+            pass
+
+        async def content(self):
+            return "<html><body><main>Rendered via fallback</main></body></html>"
+
+    class _FakeCtx:
+        async def add_init_script(self, *a):
+            pass
+
+        async def new_page(self):
+            return _FakePage()
+
+    class _FakeBrowser:
+        async def new_context(self, **k):
+            return _FakeCtx()
+
+        async def close(self):
+            pass
+
+    class _WorkingPW:
+        async def __aenter__(self):
+            return SimpleNamespace(chromium=SimpleNamespace(launch=AsyncMock(return_value=_FakeBrowser())))
+
+        async def __aexit__(self, *a):
+            return False
+
+    monkeypatch.setattr(pr_api, "async_playwright", lambda: _FailingPW())
+    monkeypatch.setattr(pw_api, "async_playwright", lambda: _WorkingPW())
+
+    res = await stf._fetch_tier2_playwright("https://example.com", timeout=5.0)
+    assert res is not None
+    assert res.ok is True
+    assert res.source == "playwright"
+    assert "Rendered via fallback" in res.markdown

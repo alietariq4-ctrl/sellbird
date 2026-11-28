@@ -227,6 +227,14 @@ def extract_markdown(html: str, url: str = "") -> str:
         logger.debug("trafilatura extraction failed for %s: %s", url, exc)
 
     # Fallback for ultra-minimal pages where readability heuristics prune everything.
+    try:
+        from scrapling import Selector
+
+        sel_text = str(Selector(html).get_all_text(ignore_tags=("script", "style", "noscript")) or "").strip()
+        if sel_text:
+            return sel_text[:20_000]
+    except Exception:
+        pass
     visible = _visible_body_text(html)
     return visible[:20_000] if visible else ""
 
@@ -331,34 +339,85 @@ async def _fetch_tier1_public_http(
         return final_url, int(resp.status_code), text or "", "http"
 
 
-async def _fetch_tier2_playwright(url: str, *, timeout: float) -> FetchPageResult | None:
-    """Render JS locally via headless Playwright Chromium, guarding every request against SSRF."""
-    await validate_public_url(url)
+async def _fetch_tier1_scrapling(
+    url: str, *, timeout: float, max_redirects: int
+) -> tuple[str, int, str, str] | None:
+    """Fetch with Scrapling AsyncFetcher (browserforge stealth headers + Chrome TLS) + SSRF hops."""
     try:
-        from playwright.async_api import async_playwright
+        from scrapling.fetchers import AsyncFetcher
     except ImportError:
-        logger.debug("Playwright package not installed; skipping Tier 2 JS render.")
         return None
 
-    ssrf_Abort: list[str] = []
+    current_url = url
+    redirected_out = True
+    for _ in range(max_redirects + 1):
+        await validate_public_url(current_url)
+        resp = await AsyncFetcher.get(
+            current_url,
+            impersonate="chrome",
+            stealthy_headers=True,
+            follow_redirects=False,
+            timeout=timeout,
+        )
+        status = int(getattr(resp, "status", 0) or 0)
+        headers = getattr(resp, "headers", None) or {}
+        if status in REDIRECT_STATUSES:
+            location = str(headers.get("location") or headers.get("Location") or "").strip()
+            if not location:
+                redirected_out = False
+                break
+            current_url = urljoin(current_url, location)
+            await validate_public_url(current_url)
+            continue
+        final_url = str(getattr(resp, "url", "") or current_url)
+        await validate_public_url(final_url)
+        ctype = str(headers.get("content-type") or headers.get("Content-Type") or "").lower()
+        raw_html = getattr(resp, "html_content", "") or ""
+        text = str(raw_html) if (not ctype or any(t in ctype for t in ("html", "xml", "text", "json"))) else ""
+        return final_url, status, text, "scrapling"
+    if redirected_out:
+        raise _RedirectLimitError(f"Too many redirects fetching {url}")
+    return None
 
-    async def _guard_route(route):
-        req_url = route.request.url
-        scheme = urlsplit(req_url).scheme.lower()
-        if scheme in ("data", "blob", "about"):
-            await route.continue_()
-            return
-        try:
-            await validate_public_url(req_url)
-        except ValueError as exc:
-            if route.request.is_navigation_request():
-                ssrf_Abort.append(str(exc))
-            await route.abort("accessdenied")
-            return
-        await route.continue_()
 
+async def _fetch_tier2_playwright(url: str, *, timeout: float) -> FetchPageResult | None:
+    """Render JS locally via undetected Patchright Chromium first, falling back to Playwright."""
+    await validate_public_url(url)
+
+    engines: list[tuple[str, object]] = []
     try:
-        async with async_playwright() as pw:
+        from patchright.async_api import async_playwright as patchright_pw
+        engines.append(("patchright", patchright_pw))
+    except ImportError:
+        pass
+    try:
+        from playwright.async_api import async_playwright as std_pw
+        engines.append(("playwright", std_pw))
+    except ImportError:
+        pass
+    if not engines:
+        logger.debug("Neither patchright nor playwright is installed; skipping Tier 2 JS render.")
+        return None
+
+    async def _run_engine(source_name: str, async_pw) -> FetchPageResult | None:
+        ssrf_abort: list[str] = []
+
+        async def _guard_route(route):
+            req_url = route.request.url
+            scheme = urlsplit(req_url).scheme.lower()
+            if scheme in ("data", "blob", "about"):
+                await route.continue_()
+                return
+            try:
+                await validate_public_url(req_url)
+            except ValueError as exc:
+                if route.request.is_navigation_request():
+                    ssrf_abort.append(str(exc))
+                await route.abort("accessdenied")
+                return
+            await route.continue_()
+
+        async with async_pw() as pw:
             browser = await pw.chromium.launch(
                 headless=True,
                 args=[
@@ -382,37 +441,41 @@ async def _fetch_tier2_playwright(url: str, *, timeout: float) -> FetchPageResul
                 await page.route("**/*", _guard_route)
                 ms = max(3000, int(timeout * 1000))
                 resp = await page.goto(url, wait_until="domcontentloaded", timeout=ms)
-                if ssrf_Abort:
-                    raise ValueError(ssrf_Abort[0])
+                if ssrf_abort:
+                    raise ValueError(ssrf_abort[0])
                 try:
                     await page.wait_for_load_state("networkidle", timeout=min(4000, max(1200, ms // 3)))
                 except Exception:
                     pass
-                if ssrf_Abort:
-                    raise ValueError(ssrf_Abort[0])
+                if ssrf_abort:
+                    raise ValueError(ssrf_abort[0])
                 final_url = page.url or url
                 await validate_public_url(final_url)
                 html = await page.content()
                 status = int(resp.status) if resp is not None else 200
             finally:
                 await browser.close()
-    except ValueError:
-        raise
-    except Exception as exc:
-        logger.debug("Playwright Tier 2 unavailable or failed for %s: %s", url, exc)
-        return None
 
-    challenged = looks_like_challenge(html, status)
-    return FetchPageResult(
-        url=url,
-        final_url=final_url,
-        status_code=status,
-        html=html,
-        markdown="" if challenged else extract_markdown(html, final_url),
-        published_date="" if challenged else extract_published_date(html, final_url),
-        source="playwright",
-        challenged=challenged,
-    )
+        challenged = looks_like_challenge(html, status)
+        return FetchPageResult(
+            url=url,
+            final_url=final_url,
+            status_code=status,
+            html=html,
+            markdown="" if challenged else extract_markdown(html, final_url),
+            published_date="" if challenged else extract_published_date(html, final_url),
+            source=source_name,
+            challenged=challenged,
+        )
+
+    for source_name, async_pw in engines:
+        try:
+            return await _run_engine(source_name, async_pw)
+        except ValueError:
+            raise
+        except Exception as exc:
+            logger.debug("%s Tier 2 unavailable or failed for %s: %s", source_name, url, exc)
+    return None
 
 
 async def _fetch_tier3_firecrawl(
@@ -525,10 +588,25 @@ async def fetch_page(
     t1_result: FetchPageResult | None = None
     last_error = ""
 
-    # ── Tier 1: curl_cffi / public_http_client ──
+    # ── Tier 1: curl_cffi / scrapling / public_http_client ──
     if resolved_backend not in ("playwright", "firecrawl"):
         t1_tuple = None
-        if resolved_backend in ("auto", "", "curl_cffi", "stealth"):
+        redirect_limited = False
+        if resolved_backend == "scrapling":
+            try:
+                t1_tuple = await _fetch_tier1_scrapling(
+                    url, timeout=timeout, max_redirects=max_redirects
+                )
+            except ValueError:
+                raise
+            except _RedirectLimitError as exc:
+                redirect_limited = True
+                last_error = str(exc)
+                logger.debug("scrapling redirect limit for %s: %s", url, exc)
+            except Exception as exc:
+                last_error = str(exc)
+                logger.debug("scrapling Tier 1 failed for %s: %s", url, exc)
+        elif resolved_backend in ("auto", "", "curl_cffi", "stealth"):
             try:
                 t1_tuple = await _fetch_tier1_curl_cffi(
                     url, timeout=timeout, max_redirects=max_redirects
@@ -536,11 +614,15 @@ async def fetch_page(
             except ValueError:
                 # Re-raise SSRF blocks immediately!
                 raise
+            except _RedirectLimitError as exc:
+                redirect_limited = True
+                last_error = str(exc)
+                logger.debug("curl_cffi redirect limit for %s: %s", url, exc)
             except Exception as exc:
                 last_error = str(exc)
                 logger.debug("curl_cffi Tier 1 failed for %s: %s", url, exc)
 
-        if t1_tuple is None:
+        if t1_tuple is None and not redirect_limited:
             try:
                 t1_tuple = await _fetch_tier1_public_http(
                     url, timeout=timeout, max_redirects=max_redirects
@@ -554,6 +636,28 @@ async def fetch_page(
         if t1_tuple is not None:
             final_url, status, html, source = t1_tuple
             challenged = status in (200, 202, 403, 429, 503) and looks_like_challenge(html, status)
+            # When curl_cffi / http gets soft-challenged, try Scrapling's browserforge stealth headers before headless Chromium
+            if (
+                (challenged or status in (403, 429, 503))
+                and source != "scrapling"
+                and resolved_backend in ("auto", "", "stealth", "scrapling")
+            ):
+                try:
+                    sc_tuple = await _fetch_tier1_scrapling(
+                        url, timeout=timeout, max_redirects=max_redirects
+                    )
+                    if sc_tuple is not None:
+                        sc_url, sc_status, sc_html, sc_source = sc_tuple
+                        sc_challenged = sc_status in (200, 202, 403, 429, 503) and looks_like_challenge(sc_html, sc_status)
+                        if not sc_challenged and 200 <= sc_status < 400:
+                            final_url, status, html, source, challenged = (
+                                sc_url, sc_status, sc_html, sc_source, False
+                            )
+                except ValueError:
+                    raise
+                except Exception as exc:
+                    logger.debug("scrapling fallback skipped for %s: %s", url, exc)
+
             spa = not challenged and is_spa_shell(html)
             t1_result = FetchPageResult(
                 url=url,
