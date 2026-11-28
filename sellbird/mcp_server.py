@@ -242,6 +242,11 @@ def build_server(client_factory: Callable[[], CoreClient] = default_client, *,
         return await read("/api/activity")
 
     @server.tool()
+    async def agents_insights() -> dict:
+        """Funnel analytics, Bandit copywriting framework stats, and Analyst recommendations."""
+        return await read("/api/agents/insights")
+
+    @server.tool()
     async def usage() -> dict:
         """How much of the Claude or Codex subscription Sellbird has used, and its own calls."""
         return await read("/api/usage")

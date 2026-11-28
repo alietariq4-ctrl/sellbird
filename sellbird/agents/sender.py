@@ -816,6 +816,39 @@ class Sender:
         await self.state.update_outbox_item(item["id"], send_at=ready_at.isoformat())
         return "wait"
 
+    async def _ooo_hold(self, item: dict, prospect, window=None) -> bool:
+        """Reschedule sequence mail past a parsed OOO return date stored by Handler."""
+        if item.get("kind") != "sequence" or not item.get("prospect_id"):
+            return False
+        key = f"ooo_until:{item['prospect_id']}"
+        try:
+            raw = await self.state.get_setting(key)
+        except Exception:
+            return False
+        if not raw:
+            return False
+        raw_str = str(raw).strip()[:10]
+        try:
+            resume_dt = datetime.fromisoformat(f"{raw_str}T09:00:00")
+        except ValueError:
+            return False
+        now = _utcnow()
+        if now >= resume_dt:
+            try:
+                await self.state.delete_setting(key)
+            except Exception:
+                pass
+            return False
+        if window is not None and prospect is not None:
+            resume_dt = next_send_time(resume_dt, await self._zone_or_default(prospect), window)
+        await self.state.update_outbox_item(
+            item["id"],
+            send_at=resume_dt.isoformat(),
+            error=f"rescheduled: prospect out of office until {raw_str}"[:300],
+        )
+        logger.info(f"Sender: rescheduled {item['to_email']} to {resume_dt.date().isoformat()} (OOO until {raw_str}).")
+        return True
+
     async def _retry_later(self, item: dict, reason: str, after: timedelta = ADDRESS_RETRY_AFTER,
                            prefix: str = RECHECK_PREFIX) -> datetime:
         """Move a cold email back by ``after`` (ADDRESS_RETRY_AFTER unless
@@ -1040,6 +1073,8 @@ class Sender:
                 continue
             if order:
                 await self.state.update_outbox_item(item["id"], status=order[0], error=order[1])
+                continue
+            if await self._ooo_hold(item, prospect, window):
                 continue
             # The recipient's country when Sellbird is sure of it, and the
             # company's and person's names: they go with the compliance

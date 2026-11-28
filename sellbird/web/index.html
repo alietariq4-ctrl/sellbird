@@ -8,7 +8,7 @@
 <meta name="description" content="VeloReach B2B outreach workspace for discovering leads, researching websites, managing approvals, and tracking inbox replies.">
 <!-- First, so the token leaves the address bar before anything else runs. -->
 <script src="/static/auth.js"></script>
-<link rel="stylesheet" href="/static/app.css?v=20261128k">
+<link rel="stylesheet" href="/static/app.css?v=20261129a">
 <link rel="icon" href="/static/sellbird-mark.svg" type="image/svg+xml">
 </head>
 <body>
@@ -154,6 +154,7 @@
       <input type="search" class="form-input" id="topbar-search" placeholder="Search or jump…" aria-label="Search leads or jump to section" onkeydown="if(event.key==='Enter') topbarQuickSearch(this.value)">
       <button type="button" class="cmdk-kbd" onclick="openCmdk()" title="Open command menu (Ctrl+K)" aria-label="Open command menu">Ctrl K</button>
     </div>
+    <button type="button" class="btn btn-secondary btn-sm" id="topbar-copilot-btn" onclick="toggleCopilotDrawer()" title="Open AI Sales Copilot"><svg class="icon" aria-hidden="true"><use href="#i-brain"/></svg><span>Copilot</span></button>
     <button type="button" class="btn btn-secondary btn-sm" onclick="goTab('discover')">Find Leads</button>
     <button type="button" class="btn btn-primary btn-sm" onclick="goTab('campaigns');setTimeout(() => openCampaignBuilderModal(), 120)">+ New Campaign</button>
   </div>
@@ -202,6 +203,10 @@
       <div class="subhead">Contacts by stage</div>
       <div class="card" id="today-figures"></div>
       <div class="facts" id="today-facts"></div>
+      <div id="today-insights-block">
+        <div class="subhead">AI Strategy &amp; Frameworks</div>
+        <div class="card" id="today-insights"></div>
+      </div>
       <div id="today-runs-block">
         <div class="subhead">Collector runs</div>
         <div class="card" id="today-runs"></div>
@@ -1670,6 +1675,30 @@
 </main>
 </div>
 
+<aside id="copilot-drawer" class="copilot-drawer" aria-label="AI Sales Copilot" aria-hidden="true">
+  <div class="copilot-head">
+    <div>
+      <h3>AI Sales Copilot</h3>
+      <p class="hint">Tool-using assistant grounded in live pipeline &amp; analytics</p>
+    </div>
+    <button type="button" class="btn btn-ghost btn-sm" onclick="toggleCopilotDrawer(false)" aria-label="Close Copilot"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+  </div>
+  <div class="copilot-chips">
+    <button type="button" class="chip" onclick="askCopilotPrompt('Summarize our pipeline bottlenecks and top priority right now.')">Pipeline bottlenecks</button>
+    <button type="button" class="chip" onclick="askCopilotPrompt('Which copywriting framework or campaign is getting the best reply rate?')">Winning angle</button>
+    <button type="button" class="chip" onclick="askCopilotPrompt('List our highest scored contacts ready to write.')">Top leads</button>
+  </div>
+  <div class="copilot-messages" id="copilot-messages">
+    <div class="copilot-msg assistant">
+      <div class="copilot-bubble">Ask anything about leads, company research, reply threads, outbox status, or campaign performance.</div>
+    </div>
+  </div>
+  <form class="copilot-form" onsubmit="sendCopilotMessage(event)">
+    <input type="text" class="form-input" id="copilot-input" placeholder="Ask Copilot (e.g. Inspect top Austin leads)…" autocomplete="off">
+    <button type="submit" class="btn btn-primary btn-sm" id="copilot-send-btn">Ask</button>
+  </form>
+</aside>
+
 <dialog id="cmdk-dialog" class="cmdk-dialog" aria-label="Command menu">
   <div class="cmdk-head">
     <svg class="icon" aria-hidden="true"><use href="#i-discover"/></svg>
@@ -1682,6 +1711,6 @@
 <div id="toast-stack" class="toast-stack" aria-live="polite" aria-atomic="false"></div>
 <div id="ui-tooltip" class="ui-tooltip" role="tooltip" aria-hidden="true"></div>
 
-<script src="/static/app.js?v=20261128k"></script>
+<script src="/static/app.js?v=20261129a"></script>
 </body>
 </html>

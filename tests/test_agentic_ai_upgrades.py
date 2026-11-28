@@ -487,3 +487,45 @@ async def test_patchright_tier2_falls_back_cleanly_to_playwright(monkeypatch):
     assert res.ok is True
     assert res.source == "playwright"
     assert "Rendered via fallback" in res.markdown
+
+
+@pytest.mark.asyncio
+async def test_sender_ooo_hold_reschedules_future_and_clears_expired(tmp_path):
+    from sellbird.agents.sender import Sender
+
+    state = StateManager(str(tmp_path / "sender.db"))
+    await state.init_db()
+    pid = await state.add_prospect(
+        Prospect(
+            first_name="Dana",
+            last_name="West",
+            email="dana@acme.example",
+            email_status="verified",
+            company="Acme",
+            title="VP",
+            status="queued",
+        )
+    )
+    item_id = await state.add_outbox_item(
+        prospect_id=pid,
+        step=2,
+        kind="sequence",
+        to_email="dana@acme.example",
+        subject="following up",
+        body="Hi Dana,",
+        send_at="2026-11-28T10:00:00",
+        status="approved",
+    )
+    await state.set_setting(f"ooo_until:{pid}", "2099-05-10")
+
+    sender = Sender(SimpleNamespace(), state, _cfg(), EnvConfig())
+    item = await state.get_outbox_item(item_id)
+    prospect = await state.get_prospect(pid)
+    assert await sender._ooo_hold(item, prospect) is True
+    updated = await state.get_outbox_item(item_id)
+    assert updated["send_at"].startswith("2099-05-10")
+
+    # Expired OOO date clears cleanly and allows send
+    await state.set_setting(f"ooo_until:{pid}", "2020-01-01")
+    assert await sender._ooo_hold(item, prospect) is False
+    assert await state.get_setting(f"ooo_until:{pid}") in (None, "")

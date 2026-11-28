@@ -805,7 +805,7 @@ function showTabLoading(id) {
 function loadCurrentTab() {
   showTabLoading(currentTab);
   switch (currentTab) {
-    case 'today': loadLiveStatus(); loadRenameNotice(); loadToday(); loadTrend(); loadFunnel(); loadSetupStatus(); loadTodayResendCard(); loadRuns(); loadTodayActivity(); break;
+    case 'today': loadLiveStatus(); loadRenameNotice(); loadToday(); loadTrend(); loadFunnel(); loadTodayInsights(); loadSetupStatus(); loadTodayResendCard(); loadRuns(); loadTodayActivity(); break;
     case 'signals': loadSignals(); break;
     case 'discover': loadDiscoverProviders(); break;
     case 'companies': if (!companyDrill) loadCompanies(); break;
@@ -6471,6 +6471,7 @@ loadRenameNotice();
 loadToday();
 loadTrend();
 loadFunnel();
+loadTodayInsights();
 loadSetupStatus();
 loadTodayResendCard();
 loadRuns();
@@ -7863,4 +7864,122 @@ async function triggerEnrichmentRun() {
   } finally {
     if (btn) btn.disabled = false;
   }
+}
+
+// ── Today AI Strategy & Frameworks + Interactive Copilot Drawer ──────────
+
+let _copilotHistory = [];
+let _copilotBusy = false;
+
+async function loadTodayInsights() {
+  const el = document.getElementById('today-insights');
+  if (!el) return;
+  const data = await api('/api/agents/insights');
+  if (!data || !data.ok) {
+    el.innerHTML = '<p class="muted" style="font-size:12.5px">Run an agent cycle to generate funnel diagnostics and framework performance.</p>';
+    return;
+  }
+  const insights = Array.isArray(data.insights) ? data.insights.slice(0, 3) : [];
+  const fwStats = data.framework_stats && typeof data.framework_stats === 'object' ? Object.entries(data.framework_stats) : [];
+  const aiRec = data.ai_recommendation ? String(data.ai_recommendation) : '';
+
+  let html = '';
+  if (aiRec) {
+    html += '<div class="insight-row" style="border-color:var(--accent-line)"><strong>AI Strategy:</strong> ' + escHtml(aiRec) + '</div>';
+  }
+  if (insights.length) {
+    html += '<div class="insight-list" style="margin-top:' + (aiRec ? '8px' : '0') + '">' +
+      insights.map(ins => '<div class="insight-row">' + escHtml(ins) + '</div>').join('') +
+      '</div>';
+  }
+  if (fwStats.length) {
+    html += '<div class="bandit-row">' +
+      fwStats.map(([fw, vals]) => {
+        const rep = Array.isArray(vals) ? Number(vals[0] || 0) : 0;
+        const fin = Array.isArray(vals) ? Number(vals[1] || 0) : 0;
+        return '<span class="bandit-pill">' + escHtml(fw) + ': ' + rep + '/' + fin + ' replies</span>';
+      }).join('') +
+      '</div>';
+  }
+  if (!html) {
+    html = '<p class="muted" style="font-size:12.5px">Collecting baseline campaign metrics…</p>';
+  }
+  el.innerHTML = html;
+}
+
+function toggleCopilotDrawer(forceState) {
+  const drawer = document.getElementById('copilot-drawer');
+  if (!drawer) return;
+  const open = typeof forceState === 'boolean' ? forceState : !drawer.classList.contains('open');
+  drawer.classList.toggle('open', open);
+  drawer.setAttribute('aria-hidden', open ? 'false' : 'true');
+  if (open) {
+    const inp = document.getElementById('copilot-input');
+    if (inp && typeof inp.focus === 'function') setTimeout(() => inp.focus(), 60);
+  }
+}
+
+function askCopilotPrompt(text) {
+  const inp = document.getElementById('copilot-input');
+  if (inp) inp.value = text;
+  sendCopilotMessage();
+}
+
+function _appendCopilotMsg(role, text, steps) {
+  const box = document.getElementById('copilot-messages');
+  if (!box) return null;
+  const wrap = document.createElement('div');
+  wrap.className = 'copilot-msg ' + (role === 'user' ? 'user' : 'assistant');
+  let html = '<div class="copilot-bubble">' + escHtml(text || '') + '</div>';
+  const usedTools = Array.isArray(steps)
+    ? steps.filter(s => s && s.action && s.action !== 'final').map(s => s.action)
+    : [];
+  if (usedTools.length) {
+    html += '<div class="copilot-trace">' +
+      usedTools.map(t => '<span class="copilot-tool-pill">' + escHtml(t) + '</span>').join('') +
+      '</div>';
+  }
+  wrap.innerHTML = html;
+  box.appendChild(wrap);
+  box.scrollTop = box.scrollHeight;
+  return wrap;
+}
+
+async function sendCopilotMessage(event) {
+  if (event && typeof event.preventDefault === 'function') event.preventDefault();
+  if (_copilotBusy) return;
+  const inp = document.getElementById('copilot-input');
+  const btn = document.getElementById('copilot-send-btn');
+  const msg = inp ? String(inp.value || '').trim() : '';
+  if (!msg) return;
+  if (inp) inp.value = '';
+  _appendCopilotMsg('user', msg);
+  const pendingNode = _appendCopilotMsg('assistant', 'Thinking with pipeline tools…');
+  _copilotBusy = true;
+  if (btn) { btn.disabled = true; btn.textContent = '…'; }
+  try {
+    const res = await api('/api/copilot/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: msg, history: _copilotHistory.slice(-6) }),
+    });
+    if (pendingNode && typeof pendingNode.remove === 'function') pendingNode.remove();
+    const answer = (res && (res.answer || res.message)) || 'Could not reach AI Copilot right now.';
+    _appendCopilotMsg('assistant', answer, res && res.steps);
+    if (res && res.ok) {
+      _copilotHistory.push({ role: 'user', content: msg }, { role: 'assistant', content: answer });
+    }
+  } finally {
+    _copilotBusy = false;
+    if (btn) { btn.disabled = false; btn.textContent = 'Ask'; }
+  }
+}
+
+if (typeof document.addEventListener === 'function') {
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      const d = document.getElementById('copilot-drawer');
+      if (d && d.classList.contains('open')) toggleCopilotDrawer(false);
+    }
+  });
 }
