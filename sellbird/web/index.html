@@ -8,7 +8,7 @@
 <meta name="description" content="VeloReach B2B outreach workspace for discovering leads, researching websites, managing approvals, and tracking inbox replies.">
 <!-- First, so the token leaves the address bar before anything else runs. -->
 <script src="/static/auth.js"></script>
-<link rel="stylesheet" href="/static/app.css?v=20261129a">
+<link rel="stylesheet" href="/static/app.css?v=20261130a">
 <link rel="icon" href="/static/sellbird-mark.svg" type="image/svg+xml">
 </head>
 <body>
@@ -365,6 +365,7 @@
     </details>
     <div id="discover-estimate"></div>
   </div>
+  <div id="discover-stack-badges" class="bandit-row" style="margin-bottom:12px;"></div>
   <div id="discover-result"></div>
 
   <div class="subhead" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
@@ -1389,9 +1390,26 @@
           <div class="with-btn"><input type="password" class="form-input" id="serper-key" placeholder="Enter key" autocomplete="off"><button type="button" class="btn btn-secondary" onclick="toggleVisibility('serper-key')">Show</button></div>
         </div>
         <div class="key-tile">
-          <div class="key-tile-head"><label class="form-label" for="searxng-url">SearXNG Base URL</label><span id="searxng-status" class="email-tag guess">not set</span></div>
-          <input type="text" class="form-input" id="searxng-url" placeholder="https://searx.example.com" autocomplete="off">
+          <div class="key-tile-head"><label class="form-label" for="searxng-url">SearXNG Base URL <span class="tag">$0 Self-Hosted</span></label><span id="searxng-status" class="email-tag guess">not set</span></div>
+          <input type="text" class="form-input" id="searxng-url" placeholder="http://127.0.0.1:8888 (JSON enabled)" autocomplete="off">
         </div>
+        <div class="key-tile">
+          <div class="key-tile-head"><label class="form-label" for="fetch-backend-select">Stealth Fetch Backend</label></div>
+          <select class="form-input" id="fetch-backend-select" aria-label="Stealth fetch backend">
+            <option value="auto">Auto (curl_cffi + Scrapling + Patchright + Camoufox)</option>
+            <option value="stealth">Stealth Escalation (full waterfall)</option>
+            <option value="scrapling">Scrapling Fast Stealth (browserforge)</option>
+            <option value="playwright">Patchright / Playwright Browser</option>
+            <option value="camoufox">Camoufox Anti-Detect Firefox (optional)</option>
+            <option value="http">Plain HTTP only</option>
+            <option value="firecrawl">Firecrawl Cloud API</option>
+          </select>
+        </div>
+      </div>
+      <div class="settings-card-foot">
+        <button type="button" class="btn btn-primary btn-sm" onclick="saveSearchTools()">Save Search &amp; Stealth</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="testSearxngUrl(this)">Test SearXNG</button>
+        <span id="searxng-test-result" class="muted" style="font-size:12px;"></span>
       </div>
     </div>
 
@@ -1501,21 +1519,35 @@
       <div class="card settings-card" id="settings-verifiers">
         <div class="settings-card-head">
           <div>
-            <h3>Email Verifiers <span class="tag accent">Strongly recommended</span></h3>
-            <p class="desc">Validate found emails before sending so addresses don't stay <span class="email-tag guess" style="margin:0">guess</span>. Reoon includes 600 free/mo.</p>
+            <h3>Email Verifiers <span class="tag accent">$0 Self-Hosted or API</span></h3>
+            <p class="desc">Validate found emails before sending so addresses don't stay <span class="email-tag guess" style="margin:0">guess</span>. Connect self-hosted <b>Reacher</b> for $0 unlimited verification, or Reoon/ZeroBounce/Hunter.</p>
           </div>
         </div>
-        <div class="form-group"><label class="form-label" for="reoon-key">Reoon API key <span id="reoon-status" class="email-tag"></span></label>
-          <div class="with-btn"><input type="password" class="form-input" id="reoon-key" placeholder="600 free/mo at reoon.com/email-verifier" autocomplete="off">
-            <button type="button" class="btn btn-secondary" onclick="toggleVisibility('reoon-key')">Show</button></div></div>
-        <div class="form-group"><label class="form-label" for="zerobounce-key">ZeroBounce API key <span id="zerobounce-status" class="email-tag"></span></label>
-          <div class="with-btn"><input type="password" class="form-input" id="zerobounce-key" placeholder="100 free/mo (best for M365/Workspace)" autocomplete="off">
-            <button type="button" class="btn btn-secondary" onclick="toggleVisibility('zerobounce-key')">Show</button></div></div>
-        <div class="form-group"><label class="form-label" for="hunter-key">Hunter API key <span id="hunter-status" class="email-tag"></span></label>
-          <div class="with-btn"><input type="password" class="form-input" id="hunter-key" placeholder="50 free/mo + email-pattern lookup" autocomplete="off">
-            <button type="button" class="btn btn-secondary" onclick="toggleVisibility('hunter-key')">Show</button></div></div>
+        <div class="key-tile-grid">
+          <div class="key-tile">
+            <div class="key-tile-head"><label class="form-label" for="reacher-url">Reacher URL <span class="tag">$0 Unlimited</span></label><span id="reacher-status" class="email-tag guess">not set</span></div>
+            <input type="text" class="form-input" id="reacher-url" placeholder="http://127.0.0.1:8080" autocomplete="off">
+          </div>
+          <div class="key-tile">
+            <div class="key-tile-head"><label class="form-label" for="reoon-key">Reoon API key</label><span id="reoon-status" class="email-tag guess">not set</span></div>
+            <div class="with-btn"><input type="password" class="form-input" id="reoon-key" placeholder="600 free/mo at reoon.com" autocomplete="off">
+              <button type="button" class="btn btn-secondary" onclick="toggleVisibility('reoon-key')">Show</button></div>
+          </div>
+          <div class="key-tile">
+            <div class="key-tile-head"><label class="form-label" for="zerobounce-key">ZeroBounce API key</label><span id="zerobounce-status" class="email-tag guess">not set</span></div>
+            <div class="with-btn"><input type="password" class="form-input" id="zerobounce-key" placeholder="100 free/mo (M365/Workspace)" autocomplete="off">
+              <button type="button" class="btn btn-secondary" onclick="toggleVisibility('zerobounce-key')">Show</button></div>
+          </div>
+          <div class="key-tile">
+            <div class="key-tile-head"><label class="form-label" for="hunter-key">Hunter API key</label><span id="hunter-status" class="email-tag guess">not set</span></div>
+            <div class="with-btn"><input type="password" class="form-input" id="hunter-key" placeholder="50 free/mo + pattern lookup" autocomplete="off">
+              <button type="button" class="btn btn-secondary" onclick="toggleVisibility('hunter-key')">Show</button></div>
+          </div>
+        </div>
         <div class="settings-card-foot">
-          <button type="button" class="btn btn-primary btn-sm" onclick="saveVerifiers()">Save verification keys</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="saveVerifiers()">Save Verifiers</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="testReacherUrl(this)">Test Reacher</button>
+          <span id="reacher-test-result" class="muted" style="font-size:12px;"></span>
         </div>
       </div>
 
@@ -1711,6 +1743,6 @@
 <div id="toast-stack" class="toast-stack" aria-live="polite" aria-atomic="false"></div>
 <div id="ui-tooltip" class="ui-tooltip" role="tooltip" aria-hidden="true"></div>
 
-<script src="/static/app.js?v=20261129a"></script>
+<script src="/static/app.js?v=20261130a"></script>
 </body>
 </html>

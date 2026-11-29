@@ -2134,13 +2134,19 @@ class FreeMultiSourceProvider(DiscoveryProvider):
         async def _run_ddg(q: DiscoveryQuery):
             return await asyncio.wait_for(DuckDuckGoSearch().fetch(client, env, q), timeout=15.0)
 
-        r_osm, r_places, r_ddg = await asyncio.gather(
+        async def _run_searxng(q: DiscoveryQuery):
+            if str((env or {}).get("searxng_url") or "").strip():
+                return await asyncio.wait_for(SearXNGSearch().fetch(client, env, q), timeout=12.0)
+            return []
+
+        r_osm, r_places, r_ddg, r_sx = await asyncio.gather(
             _run_osm(),
             _run_places(),
             _run_ddg(query),
+            _run_searxng(query),
             return_exceptions=True,
         )
-        for label, res in (("osm", r_osm), ("osm_places", r_places), ("ddgs", r_ddg)):
+        for label, res in (("osm", r_osm), ("osm_places", r_places), ("ddgs", r_ddg), ("searxng", r_sx)):
             if isinstance(res, Exception):
                 logger.debug("free_auto %s failed for %r: %s", label, query.keyword(), res)
             elif res:

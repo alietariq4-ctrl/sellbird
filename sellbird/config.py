@@ -962,7 +962,7 @@ class HandoffConfig(BaseModel):
     arguments: dict = {}
 
 
-FETCH_BACKENDS = ("auto", "stealth", "http", "playwright", "firecrawl")
+FETCH_BACKENDS = ("auto", "stealth", "scrapling", "playwright", "camoufox", "http", "firecrawl")
 RESEARCH_PROVIDERS = ("auto", "ddgs", "searxng", "tavily", "exa", "serper")
 CALENDAR_PROVIDERS = ("", "calcom", "google", "microsoft")
 CRM_PROVIDERS = ("", "twenty", "webhook")

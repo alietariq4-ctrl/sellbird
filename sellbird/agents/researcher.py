@@ -259,6 +259,67 @@ class DeepResearcher:
                 except Exception as exc:
                     logger.debug("Companies House lookup skipped for %s: %s", name, exc)
 
+            # 4. crt.sh Certificate Transparency subdomains ($0 keyless passive OSINT)
+            if domain:
+                try:
+                    resp = await client.get(
+                        "https://crt.sh/",
+                        params={"q": f"%.{domain}", "output": "json"},
+                        timeout=4.0,
+                    )
+                    if resp.status_code == 200:
+                        rows = resp.json()
+                        if isinstance(rows, list):
+                            subdomains: set[str] = set()
+                            for row in rows[:40]:
+                                if not isinstance(row, dict):
+                                    continue
+                                for host_line in str(row.get("name_value") or "").splitlines():
+                                    h = host_line.strip().lower().lstrip("*.")
+                                    if h and h.endswith(f".{domain}") and h != domain:
+                                        subdomains.add(h)
+                            if subdomains:
+                                sample_subs = sorted(subdomains)[:10]
+                                findings.append({
+                                    "url": f"https://crt.sh/?q={quote(domain)}",
+                                    "title": f"Certificate Transparency Subdomains ({domain})",
+                                    "snippet": "Public TLS subdomains observed: " + ", ".join(sample_subs),
+                                })
+                except Exception as exc:
+                    logger.debug("crt.sh OSINT lookup skipped for %s: %s", domain, exc)
+
+            # 5. Internet Archive Wayback CDX ($0 historical subpage discovery)
+            if domain:
+                try:
+                    resp = await client.get(
+                        "https://web.archive.org/cdx/search/cdx",
+                        params={
+                            "url": f"{domain}/*",
+                            "output": "json",
+                            "limit": "8",
+                            "filter": "statuscode:200",
+                            "collapse": "urlkey",
+                        },
+                        timeout=4.0,
+                    )
+                    if resp.status_code == 200:
+                        cdx = resp.json()
+                        if isinstance(cdx, list) and len(cdx) > 1:
+                            interesting = []
+                            for row in cdx[1:]:
+                                if isinstance(row, list) and len(row) >= 3:
+                                    orig = str(row[2] or "").strip()
+                                    if any(k in orig.lower() for k in ("about", "team", "career", "job", "pricing", "blog", "press")):
+                                        interesting.append(orig)
+                            if interesting:
+                                findings.append({
+                                    "url": f"https://web.archive.org/web/*/{domain}",
+                                    "title": f"Wayback Historical Footprint ({domain})",
+                                    "snippet": "Archived company paths: " + ", ".join(interesting[:6]),
+                                })
+                except Exception as exc:
+                    logger.debug("Wayback CDX OSINT lookup skipped for %s: %s", domain, exc)
+
         return findings
 
     def _build_icp_summary(self) -> str:

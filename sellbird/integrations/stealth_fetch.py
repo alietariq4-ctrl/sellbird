@@ -478,6 +478,45 @@ async def _fetch_tier2_playwright(url: str, *, timeout: float) -> FetchPageResul
     return None
 
 
+async def _fetch_tier2_camoufox(url: str, *, timeout: float) -> FetchPageResult | None:
+    """Optional Tier 2.5 anti-detect Firefox fallback via ``camoufox`` when installed."""
+    await validate_public_url(url)
+    try:
+        from camoufox.async_api import AsyncCamoufox
+    except ImportError:
+        return None
+    try:
+        async with AsyncCamoufox(headless=True) as browser:
+            page = await browser.new_page()
+            ms = max(4000, int(timeout * 1000))
+            resp = await page.goto(url, wait_until="domcontentloaded", timeout=ms)
+            try:
+                await page.wait_for_load_state("networkidle", timeout=min(4000, max(1200, ms // 3)))
+            except Exception:
+                pass
+            final_url = page.url or url
+            await validate_public_url(final_url)
+            html = await page.content()
+            status = int(resp.status) if resp is not None else 200
+    except ValueError:
+        raise
+    except Exception as exc:
+        logger.debug("Camoufox Tier 2.5 failed for %s: %s", url, exc)
+        return None
+
+    challenged = looks_like_challenge(html, status)
+    return FetchPageResult(
+        url=url,
+        final_url=final_url,
+        status_code=status,
+        html=html,
+        markdown="" if challenged else extract_markdown(html, final_url),
+        published_date="" if challenged else extract_published_date(html, final_url),
+        source="camoufox",
+        challenged=challenged,
+    )
+
+
 async def _fetch_tier3_firecrawl(
     url: str, *, api_key: str, base_url: str, timeout: float
 ) -> FetchPageResult | None:
@@ -589,7 +628,7 @@ async def fetch_page(
     last_error = ""
 
     # ── Tier 1: curl_cffi / scrapling / public_http_client ──
-    if resolved_backend not in ("playwright", "firecrawl"):
+    if resolved_backend not in ("playwright", "camoufox", "firecrawl"):
         t1_tuple = None
         redirect_limited = False
         if resolved_backend == "scrapling":
@@ -675,7 +714,7 @@ async def fetch_page(
     # ── Tier 2: Local Headless Playwright JS Render ──
     need_tier2 = resolved_backend == "playwright" or (
         js_enabled
-        and resolved_backend in ("auto", "", "curl_cffi", "stealth")
+        and resolved_backend in ("auto", "", "curl_cffi", "stealth", "scrapling")
         and (
             t1_result is None
             or t1_result.challenged
@@ -689,6 +728,24 @@ async def fetch_page(
             return t2_result
         if t2_result is not None and (t1_result is None or (not t1_result.ok and not t2_result.challenged)):
             t1_result = t2_result
+
+    # ── Tier 2.5: Optional Camoufox anti-detect Firefox fallback ──
+    need_camoufox = resolved_backend == "camoufox" or (
+        js_enabled
+        and resolved_backend in ("auto", "", "stealth", "camoufox")
+        and (
+            t1_result is None
+            or t1_result.challenged
+            or is_spa_shell(t1_result.html)
+            or t1_result.status_code in (403, 429, 503)
+        )
+    )
+    if need_camoufox:
+        t25_result = await _fetch_tier2_camoufox(url, timeout=timeout)
+        if t25_result is not None and t25_result.ok and not is_spa_shell(t25_result.html):
+            return t25_result
+        if t25_result is not None and (t1_result is None or (not t1_result.ok and not t25_result.challenged)):
+            t1_result = t25_result
 
     # ── Tier 3: Cloud Firecrawl v2 Fallback ──
     need_tier3 = bool(firecrawl_key) and (

@@ -484,7 +484,7 @@ ALLOWED_ENV_KEYS = (
     "SMTP_HOST", "SMTP_PORT", "SMTP_USERNAME", "SMTP_PASSWORD", "SMTP_FROM",
     "IMAP_HOST", "IMAP_PORT", "IMAP_USERNAME", "IMAP_PASSWORD",
     "M365_CLIENT_ID", "M365_TENANT_ID",
-    "REOON_API_KEY", "ZEROBOUNCE_API_KEY", "HUNTER_API_KEY",
+    "REOON_API_KEY", "ZEROBOUNCE_API_KEY", "HUNTER_API_KEY", "REACHER_URL",
     # AI Router & OpenAI-compatible model providers
     "OPENAI_BASE_URL", "OPENAI_MODEL",
     "OPENROUTER_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY",
@@ -494,7 +494,7 @@ ALLOWED_ENV_KEYS = (
     # Search & Scraping
     "TAVILY_API_KEY", "EXA_API_KEY", "SEARXNG_URL",
     "FIRECRAWL_API_KEY", "SERPER_API_KEY", "SCAVIO_API_KEY",
-    "TINYFISH_API_KEY",
+    "TINYFISH_API_KEY", "FETCH_BACKEND", "FETCH_RENDER_JS",
     # Calendar, CRM & Operator Copilot
     "CALCOM_API_KEY", "CALCOM_EVENT_TYPE_ID", "CALCOM_WEBHOOK_SECRET",
     "TWENTY_API_KEY", "TWENTY_BASE_URL",
@@ -553,6 +553,8 @@ async def get_settings():
         "reoon_api_key_set": is_set("REOON_API_KEY"),
         "zerobounce_api_key_set": is_set("ZEROBOUNCE_API_KEY"),
         "hunter_api_key_set": is_set("HUNTER_API_KEY"),
+        "reacher_url": env_vars.get("REACHER_URL", ""),
+        "reacher_url_set": is_set("REACHER_URL"),
         # AI Providers
         "openai_base_url": env_vars.get("OPENAI_BASE_URL", ""),
         "openai_model": env_vars.get("OPENAI_MODEL", ""),
@@ -571,6 +573,8 @@ async def get_settings():
         "tavily_api_key_set": is_set("TAVILY_API_KEY"),
         "exa_api_key_set": is_set("EXA_API_KEY"),
         "searxng_url": env_vars.get("SEARXNG_URL", ""),
+        "searxng_url_set": is_set("SEARXNG_URL"),
+        "fetch_backend": env_vars.get("FETCH_BACKEND", "") or "auto",
         "firecrawl_api_key_set": is_set("FIRECRAWL_API_KEY"),
         "serper_api_key_set": is_set("SERPER_API_KEY"),
         "scavio_api_key_set": is_set("SCAVIO_API_KEY"),
@@ -1148,6 +1152,64 @@ async def train_company_from_url(request: Request):
         return JSONResponse({"success": False, "message": f"Training failed: {exc}"}, status_code=502)
     finally:
         await _close_brain(trainer.brain)
+
+
+@app.post("/api/settings/test-reacher")
+async def test_reacher_connection(request: Request):
+    """Test connectivity to a self-hosted Reacher email-verification backend."""
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    raw_url = str((data.get("reacher_url") if isinstance(data, dict) else "") or "").strip()
+    if not raw_url:
+        raw_url = (_read_env_file().get("REACHER_URL", "") or os.getenv("REACHER_URL", "")).strip()
+    if not raw_url:
+        return {"success": False, "message": "Enter a Reacher URL first (e.g. http://127.0.0.1:8080)."}
+    if not raw_url.startswith(("http://", "https://")):
+        raw_url = "http://" + raw_url
+    try:
+        import httpx
+        from urllib.parse import urlparse
+        if urlparse(raw_url).scheme.lower() not in ("http", "https"):
+            return {"success": False, "message": "URL must start with http:// or https://."}
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            resp = await client.get(f"{raw_url.rstrip('/')}/")
+            if resp.status_code < 500:
+                return {"success": True, "message": f"Reacher reachable (HTTP {resp.status_code})."}
+            return {"success": False, "message": f"Reacher returned HTTP {resp.status_code}."}
+    except Exception as exc:
+        return {"success": False, "message": f"Reacher unreachable: {exc}"}
+
+
+@app.post("/api/settings/test-searxng")
+async def test_searxng_connection(request: Request):
+    """Verify JSON search support on a self-hosted SearXNG URL."""
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    raw_url = str((data.get("searxng_url") if isinstance(data, dict) else "") or "").strip()
+    if not raw_url:
+        raw_url = (_read_env_file().get("SEARXNG_URL", "") or os.getenv("SEARXNG_URL", "")).strip()
+    if not raw_url:
+        return {"success": False, "message": "Enter a SearXNG URL first (e.g. http://127.0.0.1:8888)."}
+    if not raw_url.startswith(("http://", "https://")):
+        raw_url = "http://" + raw_url
+    try:
+        import httpx
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            resp = await client.get(
+                f"{raw_url.rstrip('/')}/search",
+                params={"q": "b2b saas", "format": "json"},
+                headers={"Accept": "application/json"},
+            )
+            if resp.status_code == 200 and isinstance(resp.json(), dict):
+                count = len(resp.json().get("results") or [])
+                return {"success": True, "message": f"SearXNG JSON active ({count} results)."}
+            return {"success": False, "message": f"SearXNG returned HTTP {resp.status_code}. Ensure JSON format is enabled."}
+    except Exception as exc:
+        return {"success": False, "message": f"SearXNG unreachable: {exc}"}
 
 
 @app.post("/api/settings/test-instantly")

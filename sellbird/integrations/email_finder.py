@@ -746,13 +746,16 @@ async def _verify_candidate(email: str, mx_type: str, env) -> tuple[Optional[str
     catch_all_seen = False
 
     # Big providers: ZeroBounce first (its engine cracks their catch-alls),
-    # then Reoon, then Hunter. SMTP is useless/misleading here.
+    # then Reoon, then self-hosted Reacher ($0 unlimited), then Hunter.
+    reacher_url = getattr(env, "reacher_url", "") if env else ""
     if mx_type in ("google", "microsoft", "gateway"):
         channels = []
         if zerobounce_key:
             channels.append(lambda: verify_zerobounce(email, zerobounce_key))
         if reoon_key:
             channels.append(lambda: verify_reoon(email, reoon_key))
+        if reacher_url:
+            channels.append(lambda: verify_reacher(email, reacher_url))
         if hunter_key:
             channels.append(lambda: verify_hunter(email, hunter_key))
         for channel in channels:
@@ -768,7 +771,6 @@ async def _verify_candidate(email: str, mx_type: str, env) -> tuple[Optional[str
 
     # Small / self-hosted: Reoon → Reacher (self-hosted, if configured) →
     # SMTP (still works here) → Hunter.
-    reacher_url = getattr(env, "reacher_url", "") if env else ""
     channels = []
     if reoon_key:
         channels.append(lambda: verify_reoon(email, reoon_key))

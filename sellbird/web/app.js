@@ -1504,8 +1504,23 @@ function setDiscoverFilter(mode) {
 
 async function loadDiscoverProviders() {
   const el = document.getElementById('discover-providers');
-  const data = await api('/api/discover/providers');
+  const [data, cfg] = await Promise.all([api('/api/discover/providers'), api('/api/settings')]);
   if (!data || !data.providers) { el.innerHTML = offlineState(); return; }
+
+  const badgesEl = document.getElementById('discover-stack-badges');
+  if (badgesEl) {
+    const sx = (data.providers || []).find(p => p.key === 'searxng');
+    const sxOn = !!(sx && sx.configured);
+    const reacherOn = !!(cfg && cfg.reacher_url_set);
+    const backendLabel = (cfg && cfg.fetch_backend) || 'auto';
+    badgesEl.innerHTML =
+      '<span class="bandit-pill">Stealth: ' + escHtml(backendLabel) + ' (Scrapling + Patchright)</span>' +
+      '<span class="bandit-pill">OSINT: crt.sh + Wayback</span>' +
+      '<button type="button" class="bandit-pill" style="cursor:pointer" onclick="goTab(\'settings\')">' +
+        'SearXNG $0: ' + (sxOn ? 'Active' : 'Not set') + '</button>' +
+      '<button type="button" class="bandit-pill" style="cursor:pointer" onclick="goTab(\'settings\')">' +
+        'Reacher $0 Verifier: ' + (reacherOn ? 'Active' : 'Not set') + '</button>';
+  }
 
   const list = _discoverFilter === 'free'
     ? data.providers.filter(p => !p.needs_key)
@@ -1746,6 +1761,7 @@ function renderDiscoverResult(report, running, progress) {
   el.innerHTML = '<div class="subhead" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">' +
       '<span>Last run</span>' +
       '<span class="btn-group">' +
+        '<button type="button" class="btn btn-secondary btn-sm" onclick="runDiscoverFollowupResearch(this)">Deep Research Leads</button>' +
         '<button type="button" class="btn btn-secondary btn-sm" onclick="goTab(\'companies\')">View Companies</button>' +
         '<button type="button" class="btn btn-secondary btn-sm" onclick="goTab(\'prospects\')">View Contacts</button>' +
       '</span>' +
@@ -2064,14 +2080,17 @@ async function loadSettings() {
   tag('reoon-status', data.reoon_api_key_set, 'set');
   tag('zerobounce-status', data.zerobounce_api_key_set, 'set');
   tag('hunter-status', data.hunter_api_key_set, 'set');
-  const verifierCount = [data.reoon_api_key_set, data.zerobounce_api_key_set, data.hunter_api_key_set].filter(Boolean).length;
+  setValSafe('reacher-url', data.reacher_url);
+  tag('reacher-status', Boolean((data.reacher_url || '').trim()), 'connected');
+  const verifierCount = [data.reoon_api_key_set, data.zerobounce_api_key_set, data.hunter_api_key_set, Boolean((data.reacher_url || '').trim())].filter(Boolean).length;
   const sumVer = document.getElementById('settings-sum-verifiers');
-  if (sumVer) sumVer.textContent = verifierCount + ' / 3 ready';
+  if (sumVer) sumVer.textContent = verifierCount + ' / 4 ready';
 
   // AI & Universal endpoints
   setValSafe('openai-base-url', data.openai_base_url);
   setValSafe('openai-model', data.openai_model);
   setValSafe('searxng-url', data.searxng_url);
+  setValSafe('fetch-backend-select', data.fetch_backend || 'auto');
   setValSafe('twenty-url', data.twenty_base_url);
   setValSafe('telegram-chat', data.telegram_chat_id);
   setValSafe('calcom-event-type-id', data.calcom_event_type_id);
@@ -2306,7 +2325,8 @@ function pickSettingsOpenAiModel(id) {
 
 function saveSearchTools() {
   const payload = {
-    SEARXNG_URL: (document.getElementById('searxng-url') || {}).value.trim(),
+    SEARXNG_URL: ((document.getElementById('searxng-url') || {}).value || '').trim(),
+    FETCH_BACKEND: ((document.getElementById('fetch-backend-select') || {}).value || 'auto').trim(),
   };
   const tv = (document.getElementById('tavily-key') || {}).value;
   const fc = (document.getElementById('firecrawl-key') || {}).value;
@@ -2314,7 +2334,26 @@ function saveSearchTools() {
   if (tv) payload.TAVILY_API_KEY = tv;
   if (fc) payload.FIRECRAWL_API_KEY = fc;
   if (sp) payload.SERPER_API_KEY = sp;
-  saveEnv(payload, 'Search & discovery tools updated.').then(loadSettings);
+  saveEnv(payload, 'Search & stealth fetch settings updated.').then(loadSettings);
+}
+
+async function testSearxngUrl(btn) {
+  const url = ((document.getElementById('searxng-url') || {}).value || '').trim();
+  const outEl = document.getElementById('searxng-test-result');
+  if (btn) btn.disabled = true;
+  if (outEl) outEl.textContent = 'Checking SearXNG JSON…';
+  try {
+    const res = await api('/api/settings/test-searxng', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({searxng_url: url}),
+    });
+    const ok = !!(res && res.success);
+    const msg = (res && res.message) || 'Could not reach SearXNG.';
+    if (outEl) { outEl.className = ok ? 'email-tag verified' : 'email-tag invalid'; outEl.textContent = msg; }
+    showToast(msg, ok ? 'success' : 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 function saveIntegrations() {
@@ -2513,14 +2552,53 @@ function saveMicrosoft() {
 
 function saveVerifiers() {
   const payload = {};
-  const r = document.getElementById('reoon-key').value;
-  const z = document.getElementById('zerobounce-key').value;
-  const h = document.getElementById('hunter-key').value;
+  const reacherEl = document.getElementById('reacher-url');
+  if (reacherEl) payload.REACHER_URL = (reacherEl.value || '').trim();
+  const r = (document.getElementById('reoon-key') || {}).value;
+  const z = (document.getElementById('zerobounce-key') || {}).value;
+  const h = (document.getElementById('hunter-key') || {}).value;
   if (r) payload.REOON_API_KEY = r;
   if (z) payload.ZEROBOUNCE_API_KEY = z;
   if (h) payload.HUNTER_API_KEY = h;
-  if (!Object.keys(payload).length) { showToast('Enter at least one key first.', 'error'); return; }
-  saveEnv(payload, 'Verification keys saved.').then(loadSettings);
+  if (!Object.keys(payload).length) { showToast('Enter at least one key or URL first.', 'error'); return; }
+  saveEnv(payload, 'Verification settings saved.').then(loadSettings);
+}
+
+async function testReacherUrl(btn) {
+  const url = ((document.getElementById('reacher-url') || {}).value || '').trim();
+  const outEl = document.getElementById('reacher-test-result');
+  if (btn) btn.disabled = true;
+  if (outEl) outEl.textContent = 'Probing Reacher…';
+  try {
+    const res = await api('/api/settings/test-reacher', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({reacher_url: url}),
+    });
+    const ok = !!(res && res.success);
+    const msg = (res && res.message) || 'Could not reach Reacher.';
+    if (outEl) { outEl.className = ok ? 'email-tag verified' : 'email-tag invalid'; outEl.textContent = msg; }
+    showToast(msg, ok ? 'success' : 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function runDiscoverFollowupResearch(btn) {
+  if (btn) { btn.disabled = true; btn.textContent = 'Researching…'; }
+  try {
+    const res = await api('/api/research/run', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({limit: 5}),
+    });
+    if (res && (res.success || res.ok)) {
+      showToast('Deep Research & OSINT finished on recent companies.', 'success');
+      if (typeof loadToday === 'function') loadToday().catch(() => {});
+    } else {
+      showToast((res && res.message) || 'Research batch finished.', 'info');
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Deep Research Leads'; }
+  }
 }
 
 async function saveEnv(payload, okMsg) {
