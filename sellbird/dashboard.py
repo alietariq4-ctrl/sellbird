@@ -6723,11 +6723,56 @@ def _check_loopback_bind(host: str) -> str:
     return name
 
 
-def dashboard_url(host: str = "127.0.0.1", port: int = 5555) -> str:
+def _detect_lan_ips() -> list[str]:
+    """Return local non-loopback IPv4 addresses on this machine (RFC-1918 first)."""
+    import socket
+    ips: list[str] = []
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if not ip or ip.startswith("127.") or ip.startswith("169.254."):
+                continue
+            if ip not in ips:
+                ips.append(ip)
+    except Exception:
+        pass
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.168.0.1", 80))
+            primary = s.getsockname()[0]
+            if primary and not primary.startswith("127.") and primary not in ips:
+                ips.insert(0, primary)
+    except Exception:
+        pass
+    ips.sort(key=lambda x: (0 if x.startswith(("192.168.", "10.", "172.")) else 1, x))
+    return ips
+
+
+def _check_lan_bind(host: str) -> str:
+    """Validate explicit LAN bind host (0.0.0.0, ::, loopback, or private/local IP)."""
+    name = (host or "").strip().lower()
+    if name.startswith("[") and name.endswith("]"):
+        name = name[1:-1]
+    if name in ("0.0.0.0", "::"):
+        return name
+    if auth.is_lan_host(name, set(_detect_lan_ips())):
+        return name
+    raise DashboardSetupError(
+        f"Refusing to listen on {host!r}: --lan only allows 0.0.0.0, ::, loopback, or local LAN IPs."
+    )
+
+
+def dashboard_url(host: str = "127.0.0.1", port: int = 5555, *, allow_lan: bool = False) -> str:
     """The unlock link. The token rides in the #fragment, which browsers
     never send to the server (so it stays out of logs and Referer); the
     page moves it to sessionStorage and strips it from the address bar."""
-    name = _check_loopback_bind(host)
+    if allow_lan:
+        name = _check_lan_bind(host)
+        if name in ("0.0.0.0", "::"):
+            lan_ips = _detect_lan_ips()
+            name = lan_ips[0] if lan_ips else "127.0.0.1"
+    else:
+        name = _check_loopback_bind(host)
     try:
         if ipaddress.ip_address(name).version == 6:
             name = f"[{name}]"
@@ -9071,18 +9116,26 @@ def build_app(*, guard: Middleware | None = None, routers: Sequence[APIRouter] =
     return new
 
 
-def start_dashboard(host: str = "127.0.0.1", port: int = 5555):
-    """Start the dashboard server (loopback only, token required)."""
+def start_dashboard(host: str = "127.0.0.1", port: int = 5555, *, allow_lan: bool = False):
+    """Start the dashboard server (loopback only by default, or LAN when allow_lan=True)."""
     import uvicorn
+    from starlette.middleware import Middleware
 
     _attach_secret_redaction()
     try:
-        bind = _check_loopback_bind(host)
-        url = dashboard_url(host, port)
+        bind = _check_lan_bind(host) if allow_lan else _check_loopback_bind(host)
+        url = dashboard_url(host, port, allow_lan=allow_lan)
     except (DashboardSetupError, auth.TokenError) as e:
         raise DashboardSetupError(str(e)) from e
 
+    lan_ips = _detect_lan_ips() if allow_lan else []
     print(f"\n  Sellbird Dashboard running. Open this link to unlock it:\n\n    {url}\n")
+    if allow_lan and lan_ips:
+        print("  LAN addresses (accessible on your local network with token):")
+        tok = token_store.get()
+        for ip in lan_ips:
+            print(f"    http://{ip}:{port}/#token={tok}")
+        print()
     print(f"  The token is stored in {token_store.path} (owner-only). Keep the link")
     print("  private; anyone with it can use the dashboard. Press Ctrl+C to stop.\n")
     if os.name == "nt":
@@ -9091,8 +9144,21 @@ def start_dashboard(host: str = "127.0.0.1", port: int = 5555):
     from sellbird import dashboard_instance
     data_dir = _data_dir()
     dashboard_instance.write(data_dir, host=bind, port=port, instance=INSTANCE_ID)
+    target_app = (
+        build_app(
+            guard=Middleware(
+                auth.DashboardGuard,
+                store=token_store,
+                agent_store=agent_token_store,
+                allow_lan=True,
+                allowed_hosts=lan_ips,
+            )
+        )
+        if allow_lan
+        else app
+    )
     try:
-        uvicorn.run(app, host=bind, port=port, log_level="warning",
+        uvicorn.run(target_app, host=bind, port=port, log_level="warning",
                     proxy_headers=False, server_header=False, date_header=False)
     finally:
         dashboard_instance.remove(data_dir, instance=INSTANCE_ID)

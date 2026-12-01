@@ -291,6 +291,21 @@ def is_loopback(host: str) -> bool:
         return False
 
 
+def is_lan_host(host: str, allowed_hosts: frozenset[str] | set[str] = frozenset()) -> bool:
+    """True for loopback, private RFC-1918/link-local IP literals, or bound LAN IPs (never arbitrary DNS names)."""
+    if is_loopback(host):
+        return True
+    if "%" in host:
+        return False
+    if host in allowed_hosts:
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+        return ip.is_private and not ip.is_unspecified and not ip.is_multicast
+    except ValueError:
+        return False
+
+
 def is_public_path(method: str, path: str) -> bool:
     # Inbound booking webhooks: POST-only, authenticated by their own
     # HMAC secret inside the route (Cal.com cannot carry the dashboard
@@ -332,10 +347,19 @@ class DashboardGuard:
     """ASGI middleware applying the checks in the module docstring to every
     request, and the security headers to every response."""
 
-    def __init__(self, app, store: TokenStore, agent_store: TokenStore | None = None):
+    def __init__(
+        self,
+        app,
+        store: TokenStore,
+        agent_store: TokenStore | None = None,
+        allow_lan: bool = False,
+        allowed_hosts: tuple[str, ...] | list[str] | set[str] | frozenset[str] = (),
+    ):
         self.app = app
         self.store = store
         self.agent_store = agent_store
+        self.allow_lan = bool(allow_lan)
+        self.allowed_hosts = frozenset(str(h).strip().lower() for h in allowed_hosts if str(h).strip())
 
     def _same_tokens_message(self) -> str:
         return (f"The agent token ({self.agent_store.path}) is the same as the dashboard "
@@ -375,9 +399,17 @@ class DashboardGuard:
         # 1. Host, before anything else.
         hosts = headers.get("host", [])
         host = parse_host(hosts[0]) if len(hosts) == 1 else None
-        if host is None or not is_loopback(host):
-            return await deny(400, "bad_host",
-                              "This dashboard only answers to localhost / 127.0.0.1.")
+        host_ok = (
+            host is not None
+            and (is_lan_host(host, self.allowed_hosts) if self.allow_lan else is_loopback(host))
+        )
+        if not host_ok:
+            return await deny(
+                400,
+                "bad_host",
+                "This dashboard only answers on the local network." if self.allow_lan
+                else "This dashboard only answers to localhost / 127.0.0.1.",
+            )
         host_header = hosts[0].lower()
 
         # 2. Browser provenance.

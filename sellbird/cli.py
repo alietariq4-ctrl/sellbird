@@ -219,11 +219,15 @@ def cmd_dashboard(args):
         sys.exit(2)
 
     try:
+        allow_lan = bool(getattr(args, "lan", False))
+        bind_host = args.host
+        if allow_lan and bind_host == "127.0.0.1":
+            bind_host = "0.0.0.0"
         if getattr(args, "url", False):
             # The unlock link for an already-running dashboard.
-            print(dashboard_url(host=args.host, port=args.port))
+            print(dashboard_url(host=bind_host, port=args.port, allow_lan=allow_lan))
             return
-        start_dashboard(host=args.host, port=args.port)
+        start_dashboard(host=bind_host, port=args.port, allow_lan=allow_lan)
     except (DashboardSetupError, TokenError) as e:
         print(f"\n  Dashboard not started: {e}\n")
         sys.exit(2)
@@ -1628,9 +1632,10 @@ def main():
     # sellbird dashboard
     sub = subparsers.add_parser("dashboard", help="Open the web dashboard")
     sub.add_argument("--host", default="127.0.0.1",
-                     help="Loopback address to listen on (default: 127.0.0.1; "
-                          "other addresses are refused)")
+                     help="Address to listen on (default: 127.0.0.1; use --lan for local network)")
     sub.add_argument("--port", type=int, default=5555, help="Port (default: 5555)")
+    sub.add_argument("--lan", action="store_true",
+                     help="Expose dashboard on your local LAN (0.0.0.0) while keeping token auth")
     sub.add_argument("--url", action="store_true",
                      help="Print the unlock link (with its token) and exit")
     sub.set_defaults(func=cmd_dashboard)
