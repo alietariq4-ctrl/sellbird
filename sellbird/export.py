@@ -130,12 +130,21 @@ def _do_not_contact(config) -> list[str]:
                           "Fix it before exporting.") from e
 
 
+def _safe_csv_cell(val: object) -> str:
+    """Neutralize spreadsheet formula prefixes (=, +, -, @, tab, CR) on CSV cells."""
+    s = "" if val is None else str(val)
+    if s and s[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + s
+    return s
+
+
 def to_csv(rows: list[dict]) -> str:
     buf = io.StringIO()
     writer = csv.DictWriter(buf, fieldnames=CSV_COLUMNS, extrasaction="ignore")
     writer.writeheader()
     for row in rows:
-        writer.writerow(row)
+        safe_row = {col: _safe_csv_cell(row.get(col, "")) for col in CSV_COLUMNS}
+        writer.writerow(safe_row)
     return buf.getvalue()
 
 

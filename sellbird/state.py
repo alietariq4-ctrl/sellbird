@@ -1208,6 +1208,18 @@ class StateManager:
                 "WHERE prospect_id = ? AND status IN ('pending_review', 'approved')",
                 ("contact_deleted", now, prospect_id),
             )
+            await db.execute(
+                "DELETE FROM linkedin_touches WHERE prospect_id = ?",
+                (prospect_id,),
+            )
+            await db.execute(
+                "DELETE FROM settings WHERE key IN (?, ?, ?)",
+                (
+                    f"ooo_until:{prospect_id}",
+                    REVIEW_NEXT_REPLY_KEY + prospect_id,
+                    f"handoff:{prospect_id}",
+                ),
+            )
             cursor = await db.execute("DELETE FROM prospects WHERE id = ?", (prospect_id,))
             await db.commit()
             return cursor.rowcount > 0
@@ -1218,6 +1230,11 @@ class StateManager:
         if not ids:
             return 0
         placeholders = ",".join("?" for _ in ids)
+        setting_keys = [
+            k for pid in ids
+            for k in (f"ooo_until:{pid}", REVIEW_NEXT_REPLY_KEY + pid, f"handoff:{pid}")
+        ]
+        s_placeholders = ",".join("?" for _ in setting_keys)
         now = _utcnow().isoformat()
         async with self._connect() as db:
             await db.execute(
@@ -1225,6 +1242,15 @@ class StateManager:
                 f"WHERE prospect_id IN ({placeholders}) AND status IN ('pending_review', 'approved')",
                 ["contact_deleted", now, *ids],
             )
+            await db.execute(
+                f"DELETE FROM linkedin_touches WHERE prospect_id IN ({placeholders})",
+                ids,
+            )
+            if setting_keys:
+                await db.execute(
+                    f"DELETE FROM settings WHERE key IN ({s_placeholders})",
+                    setting_keys,
+                )
             cursor = await db.execute(
                 f"DELETE FROM prospects WHERE id IN ({placeholders})",
                 ids,
@@ -1343,6 +1369,20 @@ class StateManager:
             )
             await db.commit()
 
+    async def invalidate_email_pattern(self, domain: str) -> None:
+        """Clear a guessed/unconfirmed domain email pattern after a hard bounce."""
+        domain = _norm(domain)
+        if not domain:
+            return
+        async with self._connect() as db:
+            await db.execute(
+                "UPDATE email_patterns SET pattern = '', confidence = 0.0, "
+                "source = 'bounce_invalidated', updated_at = CURRENT_TIMESTAMP "
+                "WHERE domain = ? AND source != 'published_verified'",
+                (domain,),
+            )
+            await db.commit()
+
     # ── Outbox (approval ladder + native sending) ──
 
     async def add_outbox_item(
@@ -1399,26 +1439,40 @@ class StateManager:
         skip_unready_follow_ups: bool = False,
         kind: str | None = None,
         follow_ups_only: bool = False,
+        active_campaigns_only: bool = False,
+        exclude_mailbox_ids: tuple[str, ...] | list[str] = (),
     ) -> list[dict]:
         """skip_unready_follow_ups: leave out sequence follow-ups whose
         previous step hasn't gone out yet, so they can't fill the page.
         kind: only that kind ("sequence" for cold email).
-        follow_ups_only: only sequence emails after the first step."""
+        follow_ups_only: only sequence emails after the first step.
+        active_campaigns_only: skip sequence items tied to paused/completed campaigns."""
         where, params = [], []
         if kind:
-            where.append("kind = ?")
+            where.append("o.kind = ?")
             params.append(kind)
         if status:
-            where.append("status = ?")
+            where.append("o.status = ?")
             params.append(status)
         if due_before:
-            where.append("(send_at IS NULL OR send_at <= ?)")
+            where.append("(o.send_at IS NULL OR datetime(o.send_at) <= datetime(?))")
             params.append(due_before)
         if exclude_kind:
-            where.append("(kind IS NULL OR kind != ?)")
+            where.append("(o.kind IS NULL OR o.kind != ?)")
             params.append(exclude_kind)
         if follow_ups_only:
             where.append("o.kind = 'sequence' AND o.step > 1")
+        if active_campaigns_only:
+            where.append(
+                "(o.kind != 'sequence' OR COALESCE(o.campaign_id, '') = '' "
+                "OR NOT EXISTS (SELECT 1 FROM campaigns c WHERE c.id = o.campaign_id "
+                "AND c.status IN ('paused', 'completed')))"
+            )
+        excl_mb = [str(m).strip() for m in (exclude_mailbox_ids or ()) if str(m).strip()]
+        if excl_mb:
+            marks = ",".join("?" for _ in excl_mb)
+            where.append(f"COALESCE(o.mailbox_id, '') NOT IN ({marks})")
+            params.extend(excl_mb)
         if skip_unready_follow_ups:
             where.append(
                 "NOT (o.kind = 'sequence' AND o.step > 1 AND EXISTS ("
@@ -1429,7 +1483,7 @@ class StateManager:
         sql = "SELECT * FROM outbox o"
         if where:
             sql += " WHERE " + " AND ".join(where)
-        sql += " ORDER BY send_at ASC, created_at ASC LIMIT ?"
+        sql += " ORDER BY o.send_at ASC, o.created_at ASC LIMIT ?"
         params.append(int(limit))
         async with self._connect() as db:
             db.row_factory = aiosqlite.Row
@@ -1640,17 +1694,30 @@ class StateManager:
 
     async def reject_outbox_item(self, item_id: str) -> int:
         """Reject an item still waiting to go out. Mail already on its way
-        or sent is never relabelled. Returns rows changed (0/1)."""
+        or sent is never relabelled. Releases 'queued' prospect back to 'new'
+        when no active outbox rows remain for them. Returns rows changed (0/1)."""
+        now = _utcnow().isoformat()
         async with self._connect() as db:
+            async with db.execute("SELECT prospect_id FROM outbox WHERE id = ?", (item_id,)) as cur:
+                row = await cur.fetchone()
+            pid = row[0] if row else ""
             # A note that the check will try it again no longer applies.
             cursor = await db.execute(
                 "UPDATE outbox SET status = 'rejected', updated_at = ?, "
                 "error = CASE WHEN substr(COALESCE(error, ''), 1, ?) = ? "
                 "OR substr(COALESCE(error, ''), 1, ?) = ? THEN '' ELSE error END "
                 "WHERE id = ? AND status IN ('pending_review', 'approved')",
-                (_utcnow().isoformat(), len(RECHECK_PREFIX), RECHECK_PREFIX,
+                (now, len(RECHECK_PREFIX), RECHECK_PREFIX,
                  len(UNKNOWN_HOLD_PREFIX), UNKNOWN_HOLD_PREFIX, item_id),
             )
+            if cursor.rowcount > 0 and pid:
+                await db.execute(
+                    "UPDATE prospects SET status = 'new', updated_at = ? "
+                    "WHERE id = ? AND status = 'queued' "
+                    "AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.prospect_id = ? "
+                    "AND o.status IN ('pending_review', 'approved', 'sending'))",
+                    (now, pid, pid),
+                )
             await db.commit()
             return cursor.rowcount
 
@@ -3044,15 +3111,20 @@ class StateManager:
                         return True
         return False
 
-    async def count_writable_prospects(self) -> int:
-        """New prospects the Writer can draft for (a deliverable, unsuppressed email)."""
+    async def count_writable_prospects(self, min_score: int = 0) -> int:
+        """New prospects the Writer can draft for (a deliverable, unsuppressed email above min_score)."""
         marks = ",".join("?" for _ in WRITABLE_EMAIL_STATUSES)
+        params: list[object] = list(WRITABLE_EMAIL_STATUSES)
+        score_clause = ""
+        if int(min_score or 0) > 0:
+            score_clause = " AND COALESCE(score, 0) >= ?"
+            params.append(int(min_score))
         async with self._connect() as db:
             async with db.execute(
                 f"""SELECT email FROM prospects p
                     WHERE status = 'new' AND email != ''
-                      AND email_status IN ({marks}) AND NOT {_company_answered('p')}""",
-                WRITABLE_EMAIL_STATUSES,
+                      AND email_status IN ({marks}){score_clause} AND NOT {_company_answered('p')}""",
+                params,
             ) as cursor:
                 emails = [row[0] for row in await cursor.fetchall()]
         if not emails:
@@ -3222,15 +3294,34 @@ class StateManager:
                 return d
 
     async def delete_campaign(self, campaign_id: str) -> bool:
-        """Cancel queued campaign outbox drafts and delete the campaign."""
+        """Cancel queued campaign outbox drafts, release orphaned queued prospects, and delete the campaign."""
         now = _utcnow().isoformat()
         async with self._connect() as db:
+            async with db.execute(
+                "SELECT prospect_ids_json FROM campaigns WHERE id = ?", (campaign_id,)
+            ) as cur:
+                row = await cur.fetchone()
+            pids = []
+            if row and row[0]:
+                try:
+                    pids = [str(p) for p in json.loads(row[0] or "[]") if str(p).strip()]
+                except Exception:
+                    pids = []
             await db.execute(
                 "UPDATE outbox SET status = 'cancelled', error = ?, updated_at = ? "
                 "WHERE campaign_id = ? AND status IN ('pending_review', 'approved')",
                 ("campaign_deleted", now, campaign_id),
             )
             cursor = await db.execute("DELETE FROM campaigns WHERE id = ?", (campaign_id,))
+            if pids:
+                marks = ",".join("?" for _ in pids)
+                await db.execute(
+                    f"UPDATE prospects SET status = 'new', updated_at = ? "
+                    f"WHERE id IN ({marks}) AND status = 'queued' "
+                    "AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.prospect_id = prospects.id "
+                    "AND o.status IN ('pending_review', 'approved', 'sending'))",
+                    [now, *pids],
+                )
             await db.commit()
             return cursor.rowcount > 0
 
@@ -3347,8 +3438,9 @@ class StateManager:
         async with self._connect() as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
-                """SELECT c.id, c.name, c.status, c.prospect_ids_json,
+                """SELECT c.id, c.name, c.status, COALESCE(c.framework, '') as framework, c.prospect_ids_json,
                           COUNT(v.id) as reply_count,
+                          SUM(CASE WHEN v.intent IN ('interested', 'accepted_offer') OR v.stage = 'closing' THEN 1 ELSE 0 END) as positive_reply_count,
                           SUM(CASE WHEN v.intent = 'interested' THEN 1 ELSE 0 END) as interested_count,
                           SUM(CASE WHEN v.intent = 'objection' THEN 1 ELSE 0 END) as objection_count,
                           SUM(CASE WHEN v.intent = 'not_interested' THEN 1 ELSE 0 END) as not_interested_count
@@ -3362,12 +3454,16 @@ class StateManager:
                 stats = []
                 for r in rows:
                     d = dict(r)
-                    for key in ("interested_count", "objection_count", "not_interested_count"):
+                    for key in ("interested_count", "objection_count", "not_interested_count", "positive_reply_count"):
                         d[key] = d[key] or 0
                     prospect_ids = json.loads(d.get("prospect_ids_json") or "[]")
                     d["leads_count"] = len(prospect_ids)
                     d["reply_rate"] = (
                         round(d["reply_count"] / len(prospect_ids) * 100, 1)
+                        if prospect_ids else 0
+                    )
+                    d["positive_reply_rate"] = (
+                        round(d["positive_reply_count"] / len(prospect_ids) * 100, 1)
                         if prospect_ids else 0
                     )
                     stats.append(d)
@@ -3561,19 +3657,21 @@ class StateManager:
 
     # ── Summary for Decision Making ──
 
-    async def get_state_summary(self) -> dict:
+    async def get_state_summary(self, min_write_score: int = 0) -> dict:
         prospect_counts = await self.count_prospects_by_status()
         today = date.today().isoformat()
         async with self._connect() as db:
             async with db.execute(
                 """SELECT
                      SUM(CASE WHEN status = 'draft' THEN 1 ELSE 0 END),
+                     SUM(CASE WHEN status = 'draft' AND COALESCE(prospect_ids_json, '[]') NOT IN ('', '[]') THEN 1 ELSE 0 END),
                      SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END)
                    FROM campaigns"""
             ) as cursor:
                 row = await cursor.fetchone()
                 draft_campaigns = row[0] or 0
-                active_campaigns = row[1] or 0
+                deployable_draft_campaigns = row[1] or 0
+                active_campaigns = row[2] or 0
             async with db.execute(
                 "SELECT COUNT(*) FROM conversations WHERE status = 'open'"
             ) as cursor:
@@ -3596,11 +3694,12 @@ class StateManager:
             # The 'new' prospects the Writer can act on. A guessed or invalid
             # address stays 'new' forever, so deciding from the raw count
             # would keep choosing write_campaign with nothing to write.
-            "writable_prospects": await self.count_writable_prospects(),
+            "writable_prospects": await self.count_writable_prospects(min_score=min_write_score),
             # Unusable ones found in the last day: the heartbeat pauses
             # prospecting for the day when these alone fill the backlog.
             "recent_unusable_prospects": await self.count_recent_unusable_prospects(),
             "draft_campaigns": draft_campaigns,
+            "deployable_draft_campaigns": deployable_draft_campaigns,
             "active_campaigns": active_campaigns,
             # The kill switch: native sending stages nothing while it's set.
             "sending_paused": bool(await self.get_setting("sending_paused")),
@@ -3678,12 +3777,15 @@ class StateManager:
         One query: campaigns carry their prospect ids as JSON, and
         json_each() joins them to prospects in SQL.
         """
-        finished_states = ("replied", "contacted", "lost", "opted_out")
+        finished_states = ("replied", "meeting", "closed", "contacted", "lost", "opted_out")
+        win_states = ("replied", "meeting", "closed")
         stats: dict[str, list[int]] = {}
         async with self._connect() as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
-                "SELECT COALESCE(c.framework, '') AS fw, p.status "
+                "SELECT COALESCE(c.framework, '') AS fw, p.status, "
+                "(SELECT v.intent FROM conversations v WHERE v.prospect_id = p.id "
+                "ORDER BY v.updated_at DESC LIMIT 1) AS last_intent "
                 "FROM campaigns c "
                 "JOIN json_each(c.prospect_ids_json) je "
                 "JOIN prospects p ON p.id = je.value"
@@ -3692,10 +3794,11 @@ class StateManager:
             for row in rows:
                 fw = row["fw"] or ""
                 st = row["status"] or ""
+                last_intent = row["last_intent"] or ""
                 bucket = stats.setdefault(fw, [0, 0])
                 if st in finished_states:
                     bucket[1] += 1
-                    if st == "replied":
+                    if st in win_states and last_intent not in ("unsubscribe", "not_interested", "ooo", "wrong_person"):
                         bucket[0] += 1
         # A framework with no finished prospect yet is left out, so the
         # sampler treats it as untried (uniform prior) rather than 0/0.

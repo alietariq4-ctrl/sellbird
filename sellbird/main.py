@@ -175,7 +175,8 @@ async def decide_next_action(
     stayed open, and one waiting on the prospect can stay open for weeks.
     """
     if summary is None:
-        summary = await state.get_state_summary()
+        min_score = int(getattr(getattr(getattr(config, "channels", None), "email", None), "min_write_score", 0) or 0)
+        summary = await state.get_state_summary(min_write_score=min_score)
 
     # Only prospects the Writer can draft for trigger writing: one with a
     # guessed email stays 'new' for good, and counting it starved Scout.

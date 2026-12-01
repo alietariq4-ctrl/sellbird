@@ -979,7 +979,8 @@ class Sender:
         # fetched: replies due ahead of it can't fill the page.
         due = await self.state.get_outbox(
             status="approved", due_before=now, limit=budget * 3,
-            skip_unready_follow_ups=True, kind="sequence" if self.cold_only else None,
+            skip_unready_follow_ups=True, active_campaigns_only=True,
+            kind="sequence" if self.cold_only else None,
         )
         # Cold emails held (by an unavailable compliance check, the cold
         # cap, a follow-up's spacing) stay approved and could fill the
@@ -999,9 +1000,25 @@ class Sender:
             seen.update(item["id"] for item in extra)
             follow_ups = await self.state.get_outbox(
                 status="approved", due_before=now, limit=budget * 3,
-                skip_unready_follow_ups=True, follow_ups_only=True,
+                skip_unready_follow_ups=True, active_campaigns_only=True,
+                follow_ups_only=True,
             )
             extra += [item for item in follow_ups if item["id"] not in seen]
+        if inboxes is not None:
+            # Avoid head-of-line starvation when saturated/capped mailboxes lead the outbox.
+            saturated = [
+                mb.id for mb in inboxes.all()
+                if mb.sent_this_cycle >= MAX_SENDS_PER_CYCLE or mb.cold_left <= 0
+            ]
+            if saturated and len(saturated) < len(inboxes.all()):
+                seen.update(item["id"] for item in extra)
+                eligible_due = await self.state.get_outbox(
+                    status="approved", due_before=now, limit=budget * 3,
+                    skip_unready_follow_ups=True, active_campaigns_only=True,
+                    exclude_mailbox_ids=saturated,
+                    kind="sequence" if self.cold_only else None,
+                )
+                extra += [item for item in eligible_due if item["id"] not in seen]
         if extra:
             due = sorted(
                 due + extra,
@@ -1261,6 +1278,8 @@ class Sender:
                 inbox.sent_this_cycle += 1
                 if item["kind"] == "sequence":
                     inbox.sent_today += 1
+                    if int(item.get("step") or 1) <= 1 and inbox.queued_first > 0:
+                        inbox.queued_first -= 1
                 # Which inbox and provider it actually left from.
                 note_inbox = {"mailbox_id": inbox.id, "provider": provider.name}
             else:

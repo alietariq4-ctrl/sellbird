@@ -372,6 +372,7 @@ Return ONLY valid JSON:
         company_ids: list[str] | set[str] | tuple[str, ...] | None = None,
     ) -> int:
         """Evaluate active custom company enrichment columns across target companies."""
+        caller_supplied_companies = companies is not None
         cols = [
             c for c in await self._get_columns()
             if self._is_active_company_column(c, column_id=column_id)
@@ -399,7 +400,7 @@ Return ONLY valid JSON:
                     companies = fetched
 
         if companies is None:
-            fetch_limit = max(limit, len(wanted_ids)) if wanted_ids else limit
+            fetch_limit = max(limit * 4, len(wanted_ids) if wanted_ids else 0)
             for attr in ("list_companies", "get_companies", "get_companies_with_domains", "companies_needing_prospects"):
                 fn = getattr(self.state, attr, None)
                 if fn is not None:
@@ -423,11 +424,36 @@ Return ONLY valid JSON:
             ]
 
         total = 0
-        for comp in target_list[:limit]:
+        # When running an automated cycle across the backlog (no explicit companies/company_ids),
+        # skip already-populated cells so repeated heartbeats rotate through unenriched companies.
+        skip_populated = (not caller_supplied_companies and wanted_ids is None)
+        get_vals = getattr(self.state, "get_enrichment_values", None)
+        processed_companies = 0
+        for comp in target_list:
+            if processed_companies >= limit:
+                break
             cid = comp.get("id") if isinstance(comp, dict) else getattr(comp, "id", "")
             if not cid:
                 continue
-            for col in cols:
+            existing_cids: set[str] = set()
+            if skip_populated and callable(get_vals):
+                try:
+                    existing_rows = await _maybe_await(get_vals(company_id=cid))
+                    existing_cids = {
+                        str(r.get("column_id") or "")
+                        for r in (existing_rows or [])
+                        if str(r.get("status") or "").lower() != "error" and str(r.get("value") or "").strip()
+                    }
+                except Exception:
+                    existing_cids = set()
+            pending_cols = [
+                col for col in cols
+                if str(col.get("id") or col.get("column_id") or "") not in existing_cids
+            ]
+            if not pending_cols:
+                continue
+            processed_companies += 1
+            for col in pending_cols:
                 try:
                     outcome = await self.enrich_company_column(comp, col)
                     if outcome and outcome.get("saved"):

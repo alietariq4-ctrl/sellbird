@@ -293,10 +293,21 @@ class TelegramCopilot:
                 return False
             try:
                 from sellbird.agents.copilot_agent import SellbirdCopilotAgent
+                chat_hist = getattr(self, "_chat_history", None)
+                if chat_hist is None:
+                    self._chat_history = {}
+                    chat_hist = self._chat_history
+                cid_key = str(chat)
+                turns = chat_hist.setdefault(cid_key, [])
                 res = await SellbirdCopilotAgent(
                     self.brain, self.state, self.config, self.env
-                ).ask(text)
+                ).ask(text, history=turns)
                 answer = str((res or {}).get("answer") or "").strip()
+                turns.append({"role": "user", "content": text})
+                if answer:
+                    turns.append({"role": "assistant", "content": answer})
+                if len(turns) > 12:
+                    chat_hist[cid_key] = turns[-12:]
                 await self._send(
                     answer or "I couldn't gather enough pipeline data to answer that yet."
                 )

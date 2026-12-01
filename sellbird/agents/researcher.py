@@ -14,7 +14,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import quote, urljoin, urlparse, urlunparse
 
 import httpx
@@ -537,37 +537,44 @@ Return ONLY valid JSON matching this schema:
 
         obs_to_write: list[dict] = []
         if company_id:
-            for vf in verified_facts:
+            if verified_facts:
+                combined_facts = "; ".join(vf["fact"] for vf in verified_facts[:5])
                 obs_to_write.append({
                     "company_id": company_id,
                     "signal_code": "REGISTRY_VERIFIED",
                     "collector": "researcher",
-                    "value_num": 1.0,
-                    "value_text": vf["fact"],
+                    "value_num": float(len(verified_facts)),
+                    "value_text": combined_facts[:300],
                     "confidence": 0.9,
-                    "evidence_url": vf["evidence_url"],
+                    "evidence_url": verified_facts[0]["evidence_url"],
                 })
-            for dm in decision_makers:
+            for dm in decision_makers[:1]:
                 label = f"{dm['name']} — {dm['title']}" if dm["title"] else dm["name"]
                 obs_to_write.append({
                     "company_id": company_id,
-                    "signal_code": "REGISTRY_VERIFIED",
+                    "signal_code": "DECISION_MAKER_TITLE",
                     "collector": "researcher",
                     "value_num": 1.0,
-                    "value_text": f"Decision-maker: {label}"[:300],
+                    "value_text": label[:300],
                     "confidence": 0.9,
                     "evidence_url": dm["evidence_url"],
                 })
             for trig in recent_triggers:
-                obs_to_write.append({
-                    "company_id": company_id,
-                    "signal_code": "REGISTRY_VERIFIED",
-                    "collector": "researcher",
-                    "value_num": 1.0,
-                    "value_text": f"{trig['type']}: {trig['detail']}"[:300],
-                    "confidence": 0.9,
-                    "evidence_url": trig["evidence_url"],
-                })
+                t_low = trig["type"].lower()
+                sig_code = (
+                    "FUNDING_ROUND" if "fund" in t_low or "series" in t_low
+                    else ("HIRING_ROLE" if "hir" in t_low or "job" in t_low or "role" in t_low else "REGISTRY_VERIFIED")
+                )
+                if sig_code != "REGISTRY_VERIFIED":
+                    obs_to_write.append({
+                        "company_id": company_id,
+                        "signal_code": sig_code,
+                        "collector": "researcher",
+                        "value_num": 1.0,
+                        "value_text": f"{trig['type']}: {trig['detail']}"[:300],
+                        "confidence": 0.9,
+                        "evidence_url": trig["evidence_url"],
+                    })
 
         observations_written = 0
         if obs_to_write and hasattr(self.state, "add_observations"):
@@ -651,11 +658,37 @@ Return ONLY valid JSON matching this schema:
                 return []
         if companies is None:
             getter = getattr(self.state, "companies_needing_profile", None) or getattr(self.state, "companies_needing_prospects", None)
-            companies = await getter(limit=limit) if getter else []
+            raw_companies = await getter(limit=limit * 4) if getter else []
+            # Skip companies researched within the last 14 days so batches rotate across the backlog.
+            cutoff = (datetime.now(timezone.utc) - timedelta(days=14)).date().isoformat()
+            filtered = []
+            get_setting = getattr(self.state, "get_setting", None)
+            for comp in raw_companies:
+                cid = comp.get("id") if isinstance(comp, dict) else getattr(comp, "id", "")
+                if cid and callable(get_setting):
+                    try:
+                        last_checked = await get_setting(f"research_checked:{cid}")
+                        if last_checked and str(last_checked) >= cutoff:
+                            continue
+                    except Exception:
+                        pass
+                filtered.append(comp)
+                if len(filtered) >= limit:
+                    break
+            companies = filtered
         results = []
+        set_setting = getattr(self.state, "set_setting", None)
+        today_iso = datetime.now(timezone.utc).date().isoformat()
         for comp in list(companies)[:limit]:
             try:
-                results.append(await self.research_company(comp))
+                res = await self.research_company(comp)
+                results.append(res)
+                cid = comp.get("id") if isinstance(comp, dict) else getattr(comp, "id", "")
+                if cid and callable(set_setting):
+                    try:
+                        await set_setting(f"research_checked:{cid}", today_iso)
+                    except Exception:
+                        pass
             except Exception as exc:
                 logger.warning("DeepResearcher failed on %r: %s", comp, exc)
         return results

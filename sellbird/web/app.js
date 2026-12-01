@@ -1212,11 +1212,15 @@ async function connectResendFromDashboard(btn) {
       return;
     }
 
-    await api('/api/settings/email-provider', {
+    const provRes = await api('/api/settings/email-provider', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ provider: 'smtp' }),
     });
+    if (provRes && provRes.success === false) {
+      showToast(failMsg(provRes, 'Could not switch email provider to SMTP.'), 'error');
+      return;
+    }
 
     const testRes = await api('/api/settings/test-smtp', {
       method: 'POST',
@@ -1610,6 +1614,10 @@ function pickDiscoverChip(term) {
 function discoverBody() {
   const rawCities = (document.getElementById('disc-cities')?.value || '').trim();
   const rawQuery = (document.getElementById('disc-query')?.value || '').trim();
+  const rawDepth = document.getElementById('disc-depth')?.value;
+  const rawLimit = document.getElementById('disc-limit')?.value;
+  const rawCap = document.getElementById('disc-cap')?.value;
+  const parsedCap = rawCap !== undefined && rawCap !== null && String(rawCap).trim() !== '' ? Number(rawCap) : 1;
   const terms = rawQuery ? rawQuery.split(/[,;\n]/).map(t => t.trim()).filter(Boolean) : [];
   return {
     provider: _provider,
@@ -1617,9 +1625,9 @@ function discoverBody() {
     terms,
     // Semicolons or newlines, never commas: "Denver, CO" is one city.
     cities: rawCities ? rawCities.split(/[;\n]/).map(c => c.trim()).filter(Boolean) : [],
-    depth: Number(document.getElementById('disc-depth')?.value) || 30,
-    limit: Number(document.getElementById('disc-limit')?.value) || 50,
-    max_spend: Number(document.getElementById('disc-cap')?.value) || 1,
+    depth: Number(rawDepth) || 30,
+    limit: Number(rawLimit) || 50,
+    max_spend: Number.isFinite(parsedCap) ? parsedCap : 1,
     preset: (document.getElementById('disc-preset') || {}).value || '',
   };
 }
@@ -1901,7 +1909,7 @@ async function runCohort() {
 
     const first = data.offset + 1, last = data.offset + data.companies.length;
     const hasPrev = data.offset > 0, hasNext = last < data.size;
-    html += '<div style="display:flex;align-items:center;gap:8px;margin-top:10px">' +
+    html += '<div style="display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap">' +
       '<span class="muted" style="font-size:12px">Showing ' + first + '&ndash;' + last +
         ' of ' + data.size + '</span>' +
       '<span style="flex:1"></span>' +
@@ -1909,6 +1917,7 @@ async function runCohort() {
         (hasPrev ? '' : ' disabled') + '>Prev</button>' +
       '<button class="btn btn-secondary btn-sm" onclick="pageCohort(1)"' +
         (hasNext ? '' : ' disabled') + '>Next</button>' +
+      '<button class="btn btn-secondary btn-sm" onclick="tagCohortContacts(this)">Tag Matching Contacts</button>' +
       '<button class="btn btn-secondary btn-sm" onclick="exportCohort(this)">Export CSV</button>' +
       '</div>';
   } else if (data.size === 0) {
@@ -1927,6 +1936,38 @@ function _cohortRanges() {
   return Object.entries(_cohort.ranges || {})
     .filter(([, r]) => r.min !== null || r.max !== null)
     .map(([code, r]) => ({code: code, min: r.min, max: r.max}));
+}
+
+async function tagCohortContacts(button) {
+  const tag = window.prompt('Tag to apply to contacts at matching cohort companies (e.g. cohort-tier1):', 'cohort');
+  if (!tag || !tag.trim()) return;
+  const cleanTag = tag.trim().toLowerCase();
+  if (button) { button.disabled = true; button.textContent = 'Tagging…'; }
+  try {
+    const cohortRes = await api('/api/cohort', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        require: [..._cohort.require], exclude: [..._cohort.exclude],
+        ranges: _cohortRanges(), limit: 200, offset: 0,
+      }),
+    });
+    const compIds = new Set(((cohortRes && cohortRes.companies) || []).map(c => c.id).filter(Boolean));
+    if (!compIds.size) { showToast('No matching cohort companies found.', 'error'); return; }
+    const prospects = await api('/api/prospects');
+    const matchIds = (prospects || []).filter(p => compIds.has(p.company_id)).map(p => p.id);
+    if (!matchIds.length) { showToast('Matching companies have no extracted contacts yet — run Scout or Contact Extract first.', 'error'); return; }
+    const bulkRes = await api('/api/prospects/bulk', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ ids: matchIds, action: 'tag', tags: cleanTag }),
+    });
+    if (bulkRes && bulkRes.success) {
+      showToast('Tagged ' + (bulkRes.count || matchIds.length) + ' contact(s) with "' + cleanTag + '".', 'success');
+    } else {
+      showToast(failMsg(bulkRes, 'Could not tag cohort contacts.'), 'error');
+    }
+  } finally {
+    if (button) { button.disabled = false; button.textContent = 'Tag Matching Contacts'; }
+  }
 }
 
 async function exportCohort(button) {
@@ -3211,6 +3252,9 @@ async function loadOutbox() {
     '<div data-outbox-section="scheduled">' + table('Approved &amp; scheduled', data.approved, [
       ['To', r => r.to_email], ['Step', r => r.step], ['Subject', r => r.subject],
       ['Sends', r => r.status === 'sending' ? badge(r.status) : escHtml(formatDate(r.send_at)), true, true],
+      ['Action', r => r.status === 'approved'
+        ? '<button type="button" class="btn btn-ghost btn-sm" onclick="requeueOutboxItem(' + jsq(r.id) + ', this)">Hold to Review</button>'
+        : '', false, true],
     ]) + '</div>' +
     '<div data-outbox-section="sent">' + table('Recently sent', data.sent, [
       ['To', r => r.to_email], ['Step', r => r.step], ['Subject', r => r.subject],
@@ -3219,6 +3263,9 @@ async function loadOutbox() {
     '<div data-outbox-section="failed">' + table('Didn\'t send', data.failed, [
       ['To', r => r.to_email], ['Status', r => badge(r.status), false, true],
       ['Reason', r => r.error, true], ['Updated', r => formatDate(r.updated_at), true],
+      ['Action', r => (r.status === 'failed' || r.status === 'rejected')
+        ? '<button type="button" class="btn btn-secondary btn-sm" onclick="requeueOutboxItem(' + jsq(r.id) + ', this)">Retry / Review</button>'
+        : '', false, true],
     ]) + '</div>';
   const counts = {
     review: pending.length,
@@ -3490,8 +3537,8 @@ function renderDesk(items, i) {
   const actions = editing
     ? '<button class="btn btn-primary" onclick="deskSave(' + jsq(cur.id) + ')">Save</button>' +
       '<button class="btn btn-secondary" onclick="deskEdit(null)">Cancel</button>'
-    : '<button class="btn btn-primary" onclick="outboxAct(' + jsq(cur.id) + ',\'approve\')">' +
-        'Approve <kbd>A</kbd></button>' +
+    : '<button class="btn btn-primary"' + (unrendered.length ? ' disabled title="Resolve {{...}} merge tags before approving"' : '') +
+        ' onclick="outboxAct(' + jsq(cur.id) + ',\'approve\')">Approve <kbd>A</kbd></button>' +
       '<button class="btn btn-secondary" onclick="deskEdit(' + jsq(cur.id) + ')">' +
         'Edit <kbd>E</kbd></button>' +
       '<button class="btn btn-secondary" id="desk-rewrite-btn" onclick="deskRegenerate(' + jsq(cur.id) + ', this)">' +
@@ -3500,6 +3547,16 @@ function renderDesk(items, i) {
         'Test Preview</button>' +
       '<button class="btn btn-secondary" onclick="outboxAct(' + jsq(cur.id) + ',\'reject\')">' +
         'Reject <kbd>R</kbd></button>';
+
+  const rewriteBar = editing ? '' : (
+    '<div class="inline-edit" style="margin-top:var(--sp-3);gap:6px;flex-wrap:wrap">' +
+      '<input type="text" class="form-input form-input-sm" id="desk-rewrite-instr" ' +
+        'placeholder="Optional rewrite instruction (e.g. shorter, softer CTA, mention hiring)…">' +
+      '<button type="button" class="chip-btn" onclick="setDeskRewritePreset(\'Make it tighter and under 60 words.\')">Shorter</button>' +
+      '<button type="button" class="chip-btn" onclick="setDeskRewritePreset(\'Use a softer yes/no question CTA.\')">Softer CTA</button>' +
+      '<button type="button" class="chip-btn" onclick="setDeskRewritePreset(\'Anchor the opening sentence on their concrete company signal.\')">Use Signal</button>' +
+    '</div>'
+  );
 
   const wordCount = String(cur.body || '').trim().split(/\s+/).filter(Boolean).length;
   const tagSafety = unrendered.length
@@ -3522,7 +3579,7 @@ function renderDesk(items, i) {
       draft + signoffPreview + footer +
       '<details class="more-fields desk-context-wrap" style="margin-top:var(--sp-4)"><summary>Lead context &amp; signals</summary>' +
         renderDeskContext(cur.context) +
-      '</details>' +
+      '</details>' + rewriteBar +
       '<div class="desk-actions">' + actions +
         '<div class="desk-pager">' +
           '<button type="button" class="btn btn-ghost btn-sm" ' + (i <= 0 ? 'disabled ' : '') + 'onclick="deskGo(' + (i - 1) + ')" title="Previous (K)">&larr; Prev</button>' +
@@ -3615,8 +3672,14 @@ document.addEventListener('keydown', e => {
   else if (k === 'e' && cur) { e.preventDefault(); deskEdit(cur.id); }
 });
 
+function setDeskRewritePreset(text) {
+  const el = document.getElementById('desk-rewrite-instr');
+  if (el) { el.value = text; el.focus(); }
+}
+
 async function deskRegenerate(id, btn) {
   if (deskBusy() || _outboxBusy) return;
+  const instr = (document.getElementById('desk-rewrite-instr')?.value || '').trim();
   _outboxBusy = true;
   const orig = btn ? btn.textContent : '';
   if (btn) { btn.disabled = true; btn.textContent = 'Rewriting...'; }
@@ -3624,7 +3687,7 @@ async function deskRegenerate(id, btn) {
     const data = await api('/api/outbox/' + encodeURIComponent(id) + '/regenerate', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({}),
+      body: JSON.stringify(instr ? {instruction: instr} : {}),
     });
     if (data && data.success) {
       showToast('Draft rewritten with AI.', 'success');
@@ -3638,8 +3701,33 @@ async function deskRegenerate(id, btn) {
   }
 }
 
+async function requeueOutboxItem(id, btn) {
+  if (deskBusy() || _outboxBusy) return;
+  _outboxBusy = true;
+  if (btn) btn.disabled = true;
+  try {
+    const data = await api('/api/outbox/' + encodeURIComponent(id) + '/requeue', { method: 'POST' });
+    if (data && data.success) {
+      showToast('Moved back to Pending Review.', 'success');
+      await loadOutbox();
+    } else {
+      showToast(failMsg(data, 'Could not move item to review.'), 'error');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+    _outboxBusy = false;
+  }
+}
+
 async function outboxAct(id, action) {
   if (deskBusy() || _outboxBusy) return;
+  if (action === 'approve') {
+    const item = (_desk.items || []).find(it => it.id === id);
+    if (item && Array.isArray(item.unrendered_tags) && item.unrendered_tags.length) {
+      showToast('Resolve unrendered {{...}} merge tags before approving.', 'error');
+      return;
+    }
+  }
   _outboxBusy = true;
   try {
     const data = await api('/api/outbox/' + encodeURIComponent(id) + '/' + action, {method: 'POST'});
@@ -3653,6 +3741,10 @@ async function outboxAct(id, action) {
 
 async function outboxApproveAll() {
   if (deskBusy() || _outboxBusy) return;
+  const unheld = (_desk.items || []).filter(p => !heldReason(p) && !(Array.isArray(p.unrendered_tags) && p.unrendered_tags.length)).length;
+  if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
+    if (!window.confirm('Approve all ' + unheld + ' eligible draft(s) for sending?')) return;
+  }
   _outboxBusy = true;
   try {
     const data = await api('/api/outbox/approve-all', {method: 'POST'});
@@ -3835,10 +3927,11 @@ function renderCompaniesPage(page) {
   const all = _companies || [];
   const q = _companiesQuery.trim().toLowerCase();
   const statusMatch = (c, mode) => {
-    const st = String(c.register_status || '').toLowerCase();
-    if (mode === 'ready') return /ready|contact|active/.test(st);
-    if (mode === 'excluded') return /exclude|reject|skip/.test(st);
-    if (mode === 'unprocessed') return !st || /new|pending|unprocess/.test(st);
+    const st = String(c.register_status || '').trim().toLowerCase();
+    if (mode === 'ready') return st === 'ready';
+    if (mode === 'in_progress') return ['draft waiting', 'approved', 'queued', 'emailed', 'replied'].includes(st);
+    if (mode === 'excluded') return ['excluded', 'opted out', 'not contacted'].includes(st) || /exclude|reject|skip/.test(st);
+    if (mode === 'unprocessed') return !st || st === 'not processed yet' || /new|pending|unprocess/.test(st);
     return true;
   };
   let data = all.filter(c => {
@@ -3861,7 +3954,7 @@ function renderCompaniesPage(page) {
       '<div class="search"><svg class="icon" aria-hidden="true"><use href="#i-discover"/></svg>' +
         '<input type="search" class="form-input" value="' + escHtml(_companiesQuery) + '" placeholder="Filter companies, domains, cities…" aria-label="Filter companies" oninput="_companiesQuery=this.value;_companiesPage=0;renderCompaniesPage(0)"></div>' +
       '<div class="segmented" role="group" aria-label="Filter companies by status">' +
-        [['all', 'All'], ['ready', 'Ready'], ['unprocessed', 'Pending'], ['excluded', 'Excluded']].map(([k, lbl]) => {
+        [['all', 'All'], ['ready', 'Ready'], ['in_progress', 'Active'], ['unprocessed', 'Pending'], ['excluded', 'Excluded']].map(([k, lbl]) => {
           const n = all.filter(c => statusMatch(c, k)).length;
           return '<button type="button" class="' + (k === _companiesStatus ? 'on' : '') + '" aria-pressed="' + (k === _companiesStatus) +
             '" onclick="setCompaniesStatusFilter(' + jsq(k) + ')">' + lbl + ' <span class="n">' + n + '</span></button>';
@@ -4427,7 +4520,7 @@ async function submitImportCsv(btn) {
 }
 
 function contactMatches(p, f) {
-  const known = ['new', 'queued', 'contacted', 'replied', 'interested', 'meeting'];
+  const known = ['new', 'queued', 'contacted', 'replied', 'accepted_offer', 'interested', 'meeting'];
   if (f === 'all') return true;
   if (f === 'closed') return !known.includes(p.status);
   const hit = CONTACT_FILTERS.find(x => x[0] === f);
@@ -4435,6 +4528,25 @@ function contactMatches(p, f) {
 }
 
 function setContactFilter(f) { _contactFilter = f; renderContacts(); }
+
+function exportSelectedContactsCsv() {
+  const sel = (_prospects || []).filter(p => _contactSelected.has(p.id));
+  if (!sel.length) return;
+  const cols = ['first_name', 'last_name', 'email', 'email_status', 'title', 'company', 'domain', 'status', 'score', 'tags', 'linkedin_url'];
+  const esc = v => {
+    let s = String(v == null ? '' : v);
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return '"' + s.replace(/"/g, '""') + '"';
+  };
+  const csv = [cols.join(',')].concat(sel.map(p => cols.map(c => esc(p[c])).join(','))).join('\r\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'selected-contacts.csv';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 200);
+}
 
 function renderContactsBulkBar() {
   const bar = document.getElementById('contacts-bulk-bar');
@@ -4446,6 +4558,7 @@ function renderContactsBulkBar() {
     '<input type="text" class="form-input form-input-sm" id="bulk-tag-input" placeholder="tag (e.g. saas, vip)" autocomplete="off">' +
     '<button class="btn btn-secondary btn-sm" onclick="bulkContactAction(\'tag\', this)">Add Tag</button>' +
     '<button class="btn btn-ghost btn-sm" onclick="bulkContactAction(\'untag\', this)">Remove Tag</button>' +
+    '<button class="btn btn-secondary btn-sm" onclick="exportSelectedContactsCsv()">Export Selected CSV</button>' +
     '<button class="btn btn-secondary btn-sm" onclick="bulkContactAction(\'suppress\', this)">Suppress</button>' +
     '<button class="btn btn-secondary btn-sm" onclick="bulkContactAction(\'delete\', this)">' +
       (_armedBulkDelete ? 'Confirm Delete ' + count + '?' : 'Delete') + '</button>' +
@@ -4619,6 +4732,14 @@ async function openContactDetailModal(prospectId) {
   setV('cd-email-status', p.email_status || 'verified');
   setV('cd-status', p.status || 'new');
   setV('cd-tags', p.tags || '');
+  setV('cd-linkedin', p.linkedin_url || '');
+  const stEl = document.getElementById('cd-status');
+  if (stEl) stEl.disabled = (p.status === 'opted_out');
+  const metaEl = document.getElementById('cd-meta-note');
+  if (metaEl) {
+    metaEl.textContent = 'Score: ' + (p.score ?? 0) + (p.status === 'opted_out' ? ' · Opted out (use Undo Opt-Out to reactivate)' : '') +
+      (p.personalization_notes ? ' · Notes: ' + String(p.personalization_notes).slice(0, 140) : '');
+  }
   if (histEl) {
     const out = (data.outbox || []).map(o =>
       '<div class="cd-hist-item"><div class="cd-hist-head"><b>' + escHtml(o.subject || '(no subject)') + '</b>' +
@@ -4663,6 +4784,7 @@ async function saveContactDetail(btn) {
         email_status: val('cd-email-status') || 'verified',
         status: val('cd-status') || 'new',
         tags: val('cd-tags'),
+        linkedin_url: val('cd-linkedin'),
       }),
     });
     if (res && res.success) {
@@ -5687,7 +5809,7 @@ function renderCampaignsList() {
       'Create a sequence with <b>+ New Campaign</b> or click <b>Write Emails Now</b> to let VeloReach draft from your scored prospects.');
     return;
   }
-  const filters = ['all', 'active', 'paused', 'draft'];
+  const filters = ['all', 'active', 'paused', 'draft', 'completed'];
   const shown = _campaignFilter === 'all' ? data : data.filter(c => (c.status || 'draft') === _campaignFilter);
   let html = '<div class="toolbar"><div class="segmented" role="group" aria-label="Filter campaigns by status">' +
     filters.map(f => {
@@ -5915,6 +6037,9 @@ function convoActions(c) {
   const bookBtn = canBook
     ? '<button class="btn btn-secondary btn-sm" onclick="toggleConvoBooking(' + jsq(c.id) + ')">Book Meeting</button>'
     : '';
+  const contactBtn = c.prospect_id
+    ? '<button class="btn btn-ghost btn-sm" onclick="openContactDetailModal(' + jsq(c.prospect_id) + ')">View Contact</button>'
+    : '';
   const replyPanel = canReply
     ? '<div id="convo-reply-' + escHtml(c.id) + '" class="convo-reply-panel" style="display:none">' +
         '<textarea id="convo-reply-text-' + escHtml(c.id) + '" class="form-input" rows="3" ' +
@@ -5945,17 +6070,17 @@ function convoActions(c) {
   if (c.status === 'needs_human') {
     return '<div class="convo-actions"><span class="muted">' + icon('alert') +
       'VeloReach handed this to you. Stage a reply below or handle directly:</span>' +
-      replyBtn + bookBtn +
+      replyBtn + bookBtn + contactBtn +
       '<button class="btn btn-secondary btn-sm" onclick="setConvoStatus(' + jsq(c.id) + ',\'open\')">Hand back to VeloReach</button>' +
       '<button class="btn btn-secondary btn-sm" onclick="setConvoStatus(' + jsq(c.id) + ',\'closed\')">Close</button></div>' +
       replyPanel + bookPanel;
   }
   if (c.status === 'open') {
-    return '<div class="convo-actions">' + replyBtn + bookBtn + '<button class="btn btn-ghost btn-sm" onclick="setConvoStatus(' +
+    return '<div class="convo-actions">' + replyBtn + bookBtn + contactBtn + '<button class="btn btn-ghost btn-sm" onclick="setConvoStatus(' +
       jsq(c.id) + ',\'closed\')">Close conversation</button></div>' + replyPanel + bookPanel;
   }
   if (c.status === 'awaiting_reply' && canBook) {
-    return '<div class="convo-actions">' + replyBtn + bookBtn + '</div>' + replyPanel + bookPanel;
+    return '<div class="convo-actions">' + replyBtn + bookBtn + contactBtn + '</div>' + replyPanel + bookPanel;
   }
   if (c.status === 'closed' && c.prospect_status === 'opted_out') {
     // Reopening wouldn't help: VeloReach never answers someone who opted out.
@@ -5964,7 +6089,7 @@ function convoActions(c) {
       ')">Why opted out?</button></div>';
   }
   if (c.status === 'closed') {
-    return '<div class="convo-actions">' + replyBtn + '<button class="btn btn-ghost btn-sm" onclick="setConvoStatus(' +
+    return '<div class="convo-actions">' + replyBtn + contactBtn + '<button class="btn btn-ghost btn-sm" onclick="setConvoStatus(' +
       jsq(c.id) + ',\'open\')">Reopen</button></div>' + replyPanel;
   }
   return replyBtn ? '<div class="convo-actions">' + replyBtn + '</div>' + replyPanel : '';
@@ -6254,7 +6379,11 @@ function openInbox(i) {
     }
     body += '<div class="modal-section"><h4>Settings</h4><p>Your main mailbox comes from sellbird.yaml: ' +
       'its address is persona.email, its daily cap is channels.email.per_inbox_daily_cap, and pausing it pauses ' +
-      'all sending, on the Outbox tab.</p></div>';
+      'all sending, on the Outbox tab.</p>' +
+      (ib.provider === 'smtp'
+        ? '<div class="btn-group" style="margin-top:10px"><button class="btn btn-secondary btn-sm" onclick="closeInboxDialog();goTab(\'settings\');setTimeout(()=>jumpSettings(\'settings-email-providers\'),100)">Check / Test SMTP Settings</button></div>'
+        : '') +
+      '</div>';
     inboxDialog(inboxDialogHead(escHtml(ib.address || 'Main mailbox'), inboxBadge(ib) + ' Main mailbox') +
       '<div class="modal-body">' + body + '</div>');
     return;
@@ -6582,9 +6711,11 @@ setInterval(async () => {
 setInterval(() => {
   if (document.hidden || _locked) return;
   switch (currentTab) {
-    case 'today': loadToday(); loadTrend(); loadFunnel(); loadRuns(); loadTodayActivity(); break;
+    case 'today': if (!_todayCycleBusy) { loadToday(); loadTrend(); loadFunnel(); loadRuns(); loadTodayActivity(); } break;
     case 'companies': if (!companyDrill) loadCompanies(); break;
-    case 'prospects': loadProspects(); break;
+    case 'prospects':
+      if (!_armedDeleteContactId && !_armedBulkDelete && !document.querySelector('#prospects-table details.more-wrap[open]')) loadProspects();
+      break;
     case 'campaigns':
       if (!_armedDeleteCampaignId && !document.querySelector('#campaigns-list details.more-wrap[open]')) loadCampaigns();
       break;

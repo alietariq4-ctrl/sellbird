@@ -150,6 +150,7 @@ async def list_inboxes():
         })
     return {
         "inboxes": out,
+        "provider": (email.provider or "").strip().lower(),
         "several": inboxes.several,
         "native": native,
         "max_daily_sends": email.max_daily_sends,

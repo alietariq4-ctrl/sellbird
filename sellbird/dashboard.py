@@ -2474,21 +2474,32 @@ async def update_prospect_api(prospect_id: str, request: Request):
     new_email = str(body.get("email") or existing.email or "").strip().lower()
     if not new_email or "@" not in new_email or "." not in new_email.split("@")[-1]:
         return JSONResponse({"success": False, "message": "Please enter a valid work email address."}, status_code=400)
-    if new_email != (existing.email or "").strip().lower():
+    email_changed = new_email != (existing.email or "").strip().lower()
+    if email_changed:
         dup = await query_db(
             "SELECT id FROM prospects WHERE LOWER(email) = ? AND id != ? LIMIT 1",
             (new_email, prospect_id),
         )
         if dup:
             return JSONResponse({"success": False, "message": f"Another contact already uses {new_email}."}, status_code=409)
+        if await state.is_suppressed(new_email):
+            return JSONResponse({"success": False, "message": f"{new_email} is on the suppression list."}, status_code=409)
 
     email_status = str(body.get("email_status") or existing.email_status or "verified").strip().lower()
     if email_status not in ("verified", "risky", "guess", "invalid"):
         email_status = existing.email_status or "verified"
 
-    status = str(body.get("status") or existing.status or "new").strip().lower()
-    if status not in ("new", "queued", "contacted", "replied", "interested", "meeting", "lost", "opted_out"):
-        status = existing.status or "new"
+    requested_status = str(body.get("status") or "").strip().lower() if "status" in body else ""
+    if (existing.status or "").strip().lower() == "opted_out" and requested_status and requested_status != "opted_out":
+        return JSONResponse(
+            {"success": False, "message": "Opted-out contacts cannot be reactivated directly; use Undo opt-out instead."},
+            status_code=409,
+        )
+    allowed_statuses = (
+        "new", "queued", "contacted", "replied", "accepted_offer", "interested",
+        "meeting", "lost", "opted_out", "write_failed", "no_tip", "bounced", "closed",
+    )
+    status = requested_status if requested_status in allowed_statuses else (existing.status or "new")
 
     await state.update_prospect(
         prospect_id,
@@ -2503,6 +2514,16 @@ async def update_prospect_api(prospect_id: str, request: Request):
         email_status=email_status,
         status=status,
     )
+    if email_changed:
+        pending_items = await query_db(
+            "SELECT id FROM outbox WHERE prospect_id = ? AND status IN ('pending_review', 'approved')",
+            (prospect_id,),
+        )
+        for row in pending_items:
+            await state.update_outbox_item(row["id"], to_email=new_email)
+    if status == "opted_out" and (existing.status or "").strip().lower() != "opted_out":
+        await state.add_suppression("address", new_email, "opted_out", "dashboard")
+        await state.cancel_pending_outbox_for_prospect(prospect_id, reason="opted_out")
     await state.log_action("prospect_updated", "dashboard", {"prospect_id": prospect_id, "email": new_email})
     updated = await state.get_prospect(prospect_id)
     return {"success": True, "prospect": updated.model_dump(mode="json") if updated else None}
@@ -3301,7 +3322,10 @@ async def outbox_approve_all():
 
 @app.post("/api/outbox/bulk")
 async def outbox_bulk_action(request: Request):
-    """Bulk approve or reject selected pending outbox drafts."""
+    """Bulk approve, reject, or requeue selected outbox drafts with held/tag-leak safeguards."""
+    from sellbird.gate import MERGE_TAG_RE
+    from sellbird.state import HELD_FOR_REVIEW
+
     try:
         body = await request.json()
     except Exception:
@@ -3310,22 +3334,48 @@ async def outbox_bulk_action(request: Request):
         return JSONResponse({"success": False, "message": "Request body must be an object."}, status_code=400)
     action = str(body.get("action") or "").strip().lower()
     ids = [str(x).strip() for x in (body.get("ids") or []) if str(x).strip()]
-    if action not in ("approve", "reject"):
-        return JSONResponse({"success": False, "message": "Action must be approve or reject."}, status_code=400)
+    if action not in ("approve", "reject", "requeue"):
+        return JSONResponse({"success": False, "message": "Action must be approve, reject, or requeue."}, status_code=400)
     if not ids:
         return JSONResponse({"success": False, "message": "Select at least one email first."}, status_code=400)
 
     state = _state()
     await state.init_db()
     count = 0
+    skipped_held = 0
+    skipped_tags = 0
     for item_id in ids:
         if action == "approve":
+            item = await state.get_outbox_item(item_id)
+            if not item:
+                continue
+            if str(item.get("error") or "").startswith(HELD_FOR_REVIEW):
+                skipped_held += 1
+                continue
+            if MERGE_TAG_RE.search(f"{item.get('subject') or ''}\n{item.get('body') or ''}"):
+                skipped_tags += 1
+                continue
             count += int(await state.approve_outbox(item_id) or 0)
-        else:
+        elif action == "reject":
             if await state.reject_outbox_item(item_id):
                 count += 1
-    await state.log_action("outbox_bulk", "dashboard", {"action": action, "count": count})
-    return {"success": True, "action": action, "count": count}
+        else:
+            item = await state.get_outbox_item(item_id)
+            if item and item.get("status") in ("approved", "rejected", "failed"):
+                await state.update_outbox_item(item_id, status="pending_review", error="")
+                count += 1
+    await state.log_action(
+        "outbox_bulk",
+        "dashboard",
+        {"action": action, "count": count, "skipped_held": skipped_held, "skipped_tags": skipped_tags},
+    )
+    return {
+        "success": True,
+        "action": action,
+        "count": count,
+        "skipped_held": skipped_held,
+        "skipped_tags": skipped_tags,
+    }
 
 
 @app.post("/api/outbox/test-send")
@@ -3466,11 +3516,37 @@ async def outbox_test_send(request: Request):
 
 @app.post("/api/outbox/{item_id}/approve")
 async def outbox_approve(item_id: str):
+    from sellbird.gate import MERGE_TAG_RE
     try:
         state = _state()
         await state.init_db()
+        item = await state.get_outbox_item(item_id)
+        if item and MERGE_TAG_RE.search(f"{item.get('subject') or ''}\n{item.get('body') or ''}"):
+            return JSONResponse(
+                {"success": False, "message": "Draft still contains unrendered {{...}} merge tags — edit it before approving."},
+                status_code=400,
+            )
         n = await state.approve_outbox(item_id)
         return {"success": bool(n)}
+    except Exception as e:
+        return JSONResponse({"success": False, "message": str(e)}, status_code=500)
+
+
+@app.post("/api/outbox/{item_id}/requeue")
+async def outbox_requeue(item_id: str):
+    """Move a scheduled, failed, or rejected outbox item back into Pending Review."""
+    try:
+        state = _state()
+        await state.init_db()
+        item = await state.get_outbox_item(item_id)
+        if not item:
+            return JSONResponse({"success": False, "message": "Outbox item not found."}, status_code=404)
+        if item.get("status") not in ("approved", "failed", "rejected"):
+            return _refuse("Only scheduled, failed, or rejected items can be moved back to Pending Review.")
+        await state.update_outbox_item(item_id, status="pending_review", error="")
+        if item.get("prospect_id"):
+            await state.queue_prospect_if_unsent(item["prospect_id"])
+        return {"success": True, "id": item_id, "status": "pending_review"}
     except Exception as e:
         return JSONResponse({"success": False, "message": str(e)}, status_code=500)
 
@@ -4245,6 +4321,8 @@ async def update_campaign_api(campaign_id: str, request: Request):
     if "target_tags" in body:
         rt = str(body.get("target_tags") or "").strip()
         updates["target_tags"] = ", ".join(sorted({t.strip().lower() for t in rt.split(",") if t.strip()}))
+    if "framework" in body:
+        updates["framework"] = str(body.get("framework") or "").strip().lower()[:60]
     if "sequence" in body:
         try:
             seq = _normalize_sequence_steps(body.get("sequence"))
@@ -4356,11 +4434,20 @@ async def launch_campaign_api(campaign_id: str, request: Request):
         candidates = [p for p in prospect_objs if p is not None]
     else:
         ph = ",".join("?" for _ in allowed_email_statuses)
+        tag_clauses = ""
+        sql_params: list = list(allowed_email_statuses)
+        if wanted_tags:
+            tag_likes = " OR ".join("LOWER(COALESCE(p.tags, '')) LIKE ?" for _ in wanted_tags)
+            tag_clauses = f" AND ({tag_likes})"
+            sql_params.extend(f"%{t}%" for t in wanted_tags)
         rows = await query_db(
-            f"SELECT id FROM prospects WHERE email != '' "
-            f"AND status IN ('new', 'queued') AND COALESCE(email_status, 'guess') IN ({ph}) "
-            f"ORDER BY score DESC, created_at DESC LIMIT 200",
-            tuple(allowed_email_statuses),
+            f"SELECT p.id FROM prospects p WHERE p.email != '' "
+            f"AND p.status IN ('new', 'queued') AND COALESCE(p.email_status, 'guess') IN ({ph}) "
+            f"AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.prospect_id = p.id AND o.kind = 'sequence' "
+            f"AND o.status IN ('pending_review', 'approved', 'sending')) "
+            f"{tag_clauses} "
+            f"ORDER BY p.score DESC, p.created_at DESC LIMIT 200",
+            tuple(sql_params),
         )
         candidates = [p for p in [await state.get_prospect(r["id"]) for r in rows] if p is not None]
 
@@ -4425,9 +4512,10 @@ async def launch_campaign_api(campaign_id: str, request: Request):
         else:
             skipped += 1
 
+    next_status = "active" if (queued_emails > 0 or (camp.get("status") == "active")) else (camp.get("status") or "draft")
     await state.update_campaign(
         campaign_id,
-        status="active",
+        status=next_status,
         prospect_ids_json=json.dumps(sorted(existing_pids)),
         **({"target_tags": ", ".join(sorted(wanted_tags))} if target_tags_raw or "target_tags" in body else {}),
     )
@@ -4445,6 +4533,7 @@ async def launch_campaign_api(campaign_id: str, request: Request):
     return {
         "success": True,
         "id": campaign_id,
+        "status": next_status,
         "queued_prospects": queued_prospects,
         "queued_emails": queued_emails,
         "skipped": skipped,
@@ -5140,13 +5229,35 @@ async def reply_to_conversation_api(convo_id: str, request: Request):
     if mode not in ("queue", "ai_draft"):
         return JSONResponse({"success": False, "message": "mode must be queue or ai_draft."}, status_code=400)
 
-    rows = await query_db("SELECT * FROM conversations WHERE id = ?", (convo_id,))
-    if not rows:
-        return JSONResponse({"success": False, "message": "Conversation not found."}, status_code=404)
-    convo = rows[0]
-
     state = _state()
     await state.init_db()
+    rows = await query_db("SELECT * FROM conversations WHERE id = ?", (convo_id,))
+    if not rows:
+        if convo_id.startswith("awaiting-"):
+            await_pid = convo_id[len("awaiting-"):].strip()
+            p_await = await state.get_prospect(await_pid) if await_pid else None
+            if p_await is not None:
+                from sellbird.models.conversation import Conversation
+                sent_camp = await query_db(
+                    "SELECT campaign_id FROM outbox WHERE prospect_id = ? AND status = 'sent' "
+                    "ORDER BY sent_at DESC LIMIT 1",
+                    (p_await.id,),
+                )
+                real_cid = await state.add_conversation(Conversation(
+                    id="",
+                    prospect_id=p_await.id,
+                    campaign_id=str((sent_camp[0].get("campaign_id") if sent_camp else "") or ""),
+                    channel="email",
+                    intent="follow_up",
+                    stage="engaged",
+                    status="open",
+                ))
+                convo_id = real_cid
+                rows = await query_db("SELECT * FROM conversations WHERE id = ?", (convo_id,))
+        if not rows:
+            return JSONResponse({"success": False, "message": "Conversation not found."}, status_code=404)
+    convo = rows[0]
+
     prospect = await state.get_prospect(convo.get("prospect_id") or "")
     if not prospect or not prospect.email:
         return JSONResponse({"success": False, "message": "Prospect email is missing."}, status_code=400)
@@ -5161,7 +5272,10 @@ async def reply_to_conversation_api(convo_id: str, request: Request):
     )
     base_subj = str((sent_rows[0].get("subject") if sent_rows else "") or "following up").strip()
     reply_subj = base_subj if base_subj.lower().startswith("re:") else f"Re: {base_subj}"
-    thread_ref = str((sent_rows[0].get("thread_ref") or sent_rows[0].get("message_id")) if sent_rows else "")
+    sent_tref = str(sent_rows[0].get("thread_ref") or "") if sent_rows else ""
+    sent_mid = str(sent_rows[0].get("message_id") or "") if sent_rows else ""
+    thread_ref = sent_tref or sent_mid
+    in_reply_to = sent_mid or sent_tref
 
     reply_text = str(body.get("body") or "").strip()
     if mode == "ai_draft":
@@ -5223,7 +5337,7 @@ async def reply_to_conversation_api(convo_id: str, request: Request):
         kind="reply",
         step=0,
         thread_ref=thread_ref,
-        in_reply_to=thread_ref,
+        in_reply_to=in_reply_to,
         mailbox_id=convo.get("mailbox_id") or "",
     )
     await state.log_action("conversation_reply_drafted", "dashboard", {"conversation_id": convo_id, "outbox_id": item_id, "mode": mode})
@@ -5497,7 +5611,8 @@ async def start_discovery(request: Request):
             queries = _discovery_queries(body, config)
         except ValueError as e:
             return JSONResponse({"success": False, "message": str(e)}, status_code=400)
-        max_spend = float(body.get("max_spend") or 1.0)
+        raw_cap = body.get("max_spend")
+        max_spend = float(raw_cap) if raw_cap is not None and str(raw_cap).strip() != "" else 1.0
 
         state = _state()
         await state.init_db()

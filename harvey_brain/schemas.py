@@ -89,6 +89,8 @@ def resolve_response_format(
     task_schema = dict(explicit_schema) if explicit_schema is not None else get_task_schema(task)
 
     if mode == "json_schema":
+        if explicit_schema is None and is_array_task(task):
+            return None
         return _wrap_schema(task_schema or default_schema)
 
     # mode == "auto"

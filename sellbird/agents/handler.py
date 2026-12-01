@@ -858,6 +858,10 @@ class Handler:
         """Classify, record, and respond to a single reply."""
         # Find the prospect by email (indexed lookup)
         prospect = await self.state.get_prospect_by_email(lead_email)
+        if not prospect and reply_meta:
+            matched_pid = str(reply_meta.get("matched_prospect_id") or "").strip()
+            if matched_pid:
+                prospect = await self.state.get_prospect(matched_pid)
         if not prospect:
             logger.warning(f"Handler: No prospect found for {lead_email}")
             return
@@ -926,24 +930,14 @@ class Handler:
             )
             return
 
-        # Update prospect status + stop-on-reply: a human answered, so every
-        # queued sequence email for them is now wrong to send.
-        await self.state.update_prospect_status(prospect.id, "replied")
-        try:
-            cancelled = await self.state.cancel_pending_outbox_for_prospect(prospect.id)
-            if cancelled:
-                logger.info(
-                    f"Handler: cancelled {cancelled} queued email(s) for "
-                    f"{lead_email} (they replied)."
-                )
-        except Exception as e:
-            logger.debug(f"Handler: outbox cancel failed: {e}")
-
-        # 1. Classify intent. Hard keyword checks run FIRST and override
-        # the LLM — opt-outs and legal threats must never be missed. An
-        # opt-out that also threatens is both: honoured, and handed to you.
-        existing_convos = (await self.state.get_conversations_by_status("needs_human")
-                           + await self.state.get_conversations_by_status("open"))
+        # 1. Classify intent BEFORE mutating prospect status / cancelling sequence outbox,
+        # so out-of-office replies with a parseable return date can pause instead of
+        # permanently killing follow-ups. Hard keyword & auto-responder header checks run FIRST.
+        existing_convos = (
+            await self.state.get_conversations_by_status("needs_human")
+            + await self.state.get_conversations_by_status("open")
+            + await self.state.get_conversations_by_status("closed")
+        )
         stored = next(
             (c for c in existing_convos if c.prospect_id == prospect.id), None
         )
@@ -953,6 +947,8 @@ class Handler:
             intent = "unsubscribe"
         elif escalate:
             intent = "escalate"
+        elif self._has_auto_reply_headers(reply_meta):
+            intent = "ooo"
         else:
             self._active_recent_thread = recent_ctx
             try:
@@ -960,6 +956,20 @@ class Handler:
             finally:
                 self._active_recent_thread = ""
         logger.info(f"Handler: Intent for {lead_email}: {intent}")
+
+        ooo_until = self._extract_ooo_return_date(reply_text) if intent == "ooo" else ""
+        preserve_sequence_for_ooo = intent == "ooo" and bool(ooo_until)
+        if not preserve_sequence_for_ooo:
+            await self.state.update_prospect_status(prospect.id, "replied")
+            try:
+                cancelled = await self.state.cancel_pending_outbox_for_prospect(prospect.id)
+                if cancelled:
+                    logger.info(
+                        f"Handler: cancelled {cancelled} queued email(s) for "
+                        f"{lead_email} (they replied)."
+                    )
+            except Exception as e:
+                logger.debug(f"Handler: outbox cancel failed: {e}")
         if intent not in NO_COMPANY_STOP_INTENTS:
             await self._stop_colleagues(prospect)
 
@@ -1095,6 +1105,9 @@ class Handler:
             )
             return
 
+        if intent == "wrong_person":
+            await self._capture_referral_prospect(prospect, reply_text)
+
         if handed_off:
             logger.info(f"Handler: {lead_email} wrote again. Added to the conversation "
                         "that's with you; Sellbird won't answer.")
@@ -1120,10 +1133,8 @@ class Handler:
             return
 
         if intent == "ooo":
-            # Their follow-ups were cancelled above and nothing re-queues
-            # them, so whether to write again is a human's call. Extract any
-            # return date so the operator sees when to re-engage.
-            ooo_until = self._extract_ooo_return_date(reply_text)
+            # Extract ISO return date; if present, sequence follow-ups remain intact
+            # and Sender._ooo_hold reschedules them past return while conversation flags human visibility.
             if ooo_until:
                 try:
                     await self.state.set_setting(f"ooo_until:{prospect.id}", ooo_until)
@@ -1132,7 +1143,7 @@ class Handler:
             await self.state.update_conversation(convo.id, status="needs_human")
             logger.info(
                 f"Handler: {lead_email} sent an auto-reply"
-                + (f" (returns ~{ooo_until})" if ooo_until else "")
+                + (f" (returns ~{ooo_until}; sequence deferred)" if ooo_until else "")
                 + ". Handed to a human."
             )
             return
@@ -1354,6 +1365,8 @@ class Handler:
                             "thread_ref": msg.thread_ref,
                             "message_id": msg.message_id,
                             "subject": msg.subject,
+                            "matched_prospect_id": str((matched_outbox or {}).get("prospect_id") or ""),
+                            "headers": getattr(msg, "headers", {}) or {},
                             **({"mailbox_id": mailbox_id} if mailbox_id is not None else {}),
                         },
                     )
@@ -1576,6 +1589,12 @@ class Handler:
             cancelled = await self.state.cancel_pending_outbox_for_prospect(
                 prospect.id, reason="bounced"
             )
+            inv_pat = getattr(self.state, "invalidate_email_pattern", None)
+            if callable(inv_pat) and "@" in (prospect.email or ""):
+                try:
+                    await inv_pat(prospect.email.split("@", 1)[1].strip().lower())
+                except Exception:
+                    pass
             logger.warning(
                 f"Handler: BOUNCE for {prospect.email} — marked invalid, "
                 f"cancelled {cancelled} queued email(s)."
@@ -1660,6 +1679,18 @@ class Handler:
         if subject and not subject.lower().startswith("re:"):
             subject = f"Re: {subject}"
 
+        # Supersede stale unsent pending_review reply drafts for the same prospect so
+        # multi-message replies don't queue duplicate answers in Outbox.
+        try:
+            existing_pending = await self.state.get_outbox(status="pending_review", kind="reply", limit=20)
+            for old_item in existing_pending:
+                if old_item.get("prospect_id") == prospect.id:
+                    await self.state.update_outbox_item(
+                        old_item["id"], status="cancelled", error="superseded by newer reply draft"
+                    )
+        except Exception:
+            pass
+
         item_id = await self.state.add_outbox_item(
             prospect_id=prospect.id,
             conversation_id=convo.id,
@@ -1720,7 +1751,85 @@ class Handler:
             pass
         if re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw_date):
             return raw_date
-        return raw_date[:32]
+        return ""
+
+    @staticmethod
+    def _has_auto_reply_headers(reply_meta: dict | None) -> bool:
+        """Detect RFC auto-responder headers before falling back to LLM classification."""
+        headers = (reply_meta or {}).get("headers") or {}
+        if not isinstance(headers, dict):
+            return False
+        norm = {str(k).strip().lower(): str(v).strip().lower() for k, v in headers.items()}
+        auto_sub = norm.get("auto-submitted", "")
+        if auto_sub and auto_sub != "no":
+            return True
+        if norm.get("x-auto-response-suppress") or norm.get("x-autoreply") or norm.get("x-autorespond"):
+            return True
+        if norm.get("precedence") in {"auto_reply", "bulk", "junk"}:
+            return True
+        return False
+
+    async def _capture_referral_prospect(self, prospect, reply_text: str) -> None:
+        """Extract a referred colleague email from a wrong_person reply and add as a warm lead."""
+        add_fn = getattr(self.state, "add_prospect", None)
+        if not callable(add_fn) or not reply_text:
+            return
+        from sellbird.models.prospect import Prospect
+
+        orig_email = (prospect.email or "").strip().lower()
+        orig_domain = orig_email.split("@", 1)[1] if "@" in orig_email else ""
+        candidates = re.findall(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", reply_text)
+        for cand in candidates:
+            addr = cand.strip().lower()
+            if not addr or addr == orig_email:
+                continue
+            local, _, dom = addr.partition("@")
+            if local in {"noreply", "no-reply", "donotreply", "mailer-daemon", "postmaster"}:
+                continue
+            # Require corporate domain match when original prospect uses a corporate domain
+            if orig_domain and dom != orig_domain and not prospect.company:
+                continue
+            sup_fn = getattr(self.state, "is_suppressed", None)
+            if callable(sup_fn):
+                try:
+                    if await sup_fn(addr):
+                        continue
+                except Exception:
+                    pass
+            try:
+                existing = await self.state.get_prospect_by_email(addr)
+                if existing is not None:
+                    continue
+                parts = [p for p in re.split(r"[._-]+", local) if p.isalpha()]
+                fname = parts[0].capitalize() if parts else ""
+                lname = parts[1].capitalize() if len(parts) > 1 else ""
+                await add_fn(Prospect(
+                    id="",
+                    company_id=prospect.company_id,
+                    first_name=fname,
+                    last_name=lname,
+                    email=addr,
+                    email_status="verified",
+                    email_verified=True,
+                    title="",
+                    company=prospect.company,
+                    industry=prospect.industry,
+                    company_size=prospect.company_size,
+                    score=max(int(prospect.score or 0), 75),
+                    status="new",
+                    source="referral",
+                    tags="referral",
+                    personalization_notes=f"Warm referral from {prospect.full_name() or orig_email}",
+                ))
+                await self.state.log_action(
+                    action_type="referral_extracted",
+                    agent="handler",
+                    details={"from_email": orig_email, "referral_email": addr, "company": prospect.company},
+                )
+                logger.info(f"Handler: captured warm referral {addr} from {orig_email}")
+                break
+            except Exception as exc:
+                logger.debug(f"Handler: could not store referral {addr}: {exc}")
 
     async def _classify_intent(self, reply_text: str, prospect, *, recent_thread: str = "") -> str:
         """Ask the brain to classify the reply's intent."""

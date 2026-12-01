@@ -897,25 +897,52 @@ async def find_email(
         candidate = build_email(DEFAULT_PATTERN, first_name, last_name, domain)
         pattern = DEFAULT_PATTERN
 
-    if state is not None:
-        try:
-            await state.save_email_pattern(
-                domain, pattern=pattern, source=source,
-                confidence=confidence, mx_type=mx_type,
-            )
-        except Exception as e:
-            logger.debug(f"Pattern cache write failed for {domain}: {e}")
-
     if not verify:
+        if state is not None:
+            try:
+                await state.save_email_pattern(
+                    domain, pattern=pattern, source=source,
+                    confidence=confidence, mx_type=mx_type,
+                )
+            except Exception as e:
+                logger.debug(f"Pattern cache write failed for {domain}: {e}")
         return EmailResult(email=candidate, status="guess", pattern=pattern, mx_type=mx_type)
 
     status, catch_all = await _verify_candidate(candidate, mx_type, env)
 
-    if catch_all and state is not None:
+    # When the first candidate came from a low-confidence default guess and came back
+    # explicitly invalid (not catch-all), cascade through common corporate alternatives.
+    if status == "invalid" and not catch_all and confidence < 0.7:
+        for alt_pat in ("{f}.{l}", "{fi}{l}", "{f}", "{fi}.{l}"):
+            if alt_pat == pattern:
+                continue
+            alt_email = build_email(alt_pat, first_name, last_name, domain)
+            if not alt_email or alt_email == candidate:
+                continue
+            if _belongs_to_someone_else(alt_email, alt_pat, (first_name, last_name), domain,
+                                        other_people, known_emails):
+                continue
+            alt_status, alt_ca = await _verify_candidate(alt_email, mx_type, env)
+            if alt_status in ("verified", "risky") or alt_ca:
+                candidate, pattern, status, catch_all = alt_email, alt_pat, alt_status, alt_ca
+                source = "verifier_confirmed"
+                confidence = 0.85 if alt_status == "verified" else 0.55
+                break
+
+    if state is not None:
         try:
-            await state.save_email_pattern(domain, mx_type=mx_type, is_catch_all=1)
-        except Exception:
-            pass
+            save_conf = 0.9 if status == "verified" else (0.1 if status == "invalid" else confidence)
+            save_src = "verifier_confirmed" if status == "verified" else source
+            await state.save_email_pattern(
+                domain,
+                pattern="" if status == "invalid" else pattern,
+                source=save_src,
+                confidence=save_conf,
+                mx_type=mx_type,
+                is_catch_all=1 if catch_all else None,
+            )
+        except Exception as e:
+            logger.debug(f"Pattern cache write failed for {domain}: {e}")
 
     if status is None:
         # Verification couldn't decide — an honest guess, never "verified".

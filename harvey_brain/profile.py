@@ -112,6 +112,11 @@ DEFAULT_PROFILES: dict[str, TaskProfile] = {
         provider="openrouter", model="anthropic/claude-sonnet-5.5",
         max_output_tokens=8192, temperature=0.3,
     ),
+    # Conversational sales-ops copilot + tool runner: strong reasoning + multi-turn tools.
+    "copilot": TaskProfile(
+        provider="openrouter", model="anthropic/claude-sonnet-5.5",
+        max_output_tokens=2048, temperature=0.2, json_mode="auto",
+    ),
 }
 
 # Agent label -> profile key. The host's agent labels are stable; task labels
@@ -125,6 +130,7 @@ AGENT_TO_PROFILE: dict[str, str] = {
     "handler": "handler",
     "analyst": "analyst",
     "trainer": "trainer",
+    "copilot": "copilot",
     "humanizer": "writer",      # humanize.py:127 calls with the writer's agent
 }
 
@@ -133,12 +139,15 @@ TASK_TO_PROFILE: dict[str, str] = {
     "score_contacts": "scout",
     "research": "researcher",
     "research_company": "researcher",
+    "company_research": "researcher",
     "summarize_research": "researcher",
     "synthesize_dossier": "researcher",
     "enrich": "enricher",
     "enrich_column": "enricher",
     "enrich_company": "enricher",
     "enrich_prospect": "enricher",
+    "copilot_chat": "copilot",
+    "react_agent": "copilot",
     "personal_email": "writer",
     "write_sequence": "writer",
     "humanize": "writer",

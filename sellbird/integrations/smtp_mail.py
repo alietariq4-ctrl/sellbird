@@ -214,10 +214,24 @@ class SmtpImapProvider(MailProvider):
                 raise RuntimeError(f"IMAP search UNSEEN failed ({status})")
             all_ids = (data[0] or b"").split()
             if limit and len(all_ids) > limit:
-                raise RuntimeError(
-                    f"IMAP inbox has {len(all_ids)} UNSEEN messages (> limit {limit}); "
-                    "refusing a partial read"
-                )
+                # Narrow to last 30 days of UNSEEN mail when an older unread backlog overflows,
+                # unless fewer-arg MockIMAP / IMAP still exceeds limit -> raise partial read guard.
+                recent_ids: list[bytes] = []
+                try:
+                    from datetime import datetime, timedelta, timezone
+                    since_str = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%d-%b-%Y")
+                    r_status, r_data = conn.search(None, f"(UNSEEN SINCE {since_str})")
+                    if r_status == "OK":
+                        recent_ids = (r_data[0] or b"").split()
+                except Exception:
+                    recent_ids = []
+                if recent_ids and len(recent_ids) < len(all_ids) and len(recent_ids) <= limit:
+                    all_ids = recent_ids
+                else:
+                    raise RuntimeError(
+                        f"IMAP inbox has {len(all_ids)} UNSEEN messages (> limit {limit}); "
+                        "refusing a partial read"
+                    )
             for msg_id in all_ids:
                 # Use BODY.PEEK[] so unread messages are NOT destructively marked \Seen
                 # before Handler finishes classifying and recording them.

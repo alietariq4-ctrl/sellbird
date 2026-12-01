@@ -141,9 +141,13 @@ async def run_contact_extraction_stage(
                     for prospect in contacts:
                         if contacts_added >= MAX_PROSPECTS_PER_CYCLE:
                             break
+                        existed = False
+                        if prospect.email:
+                            existed = (await state.get_prospect_by_email(prospect.email)) is not None
                         await state.add_prospect(prospect)
-                        contacts_added += 1
-                        added_here += 1
+                        if not existed:
+                            contacts_added += 1
+                            added_here += 1
                     if added_here:
                         companies_with_contacts += 1
                 done += 1

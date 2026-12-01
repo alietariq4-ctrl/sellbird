@@ -694,14 +694,24 @@
           <option value="queued">Queued</option>
           <option value="contacted">Contacted</option>
           <option value="replied">Replied</option>
+          <option value="accepted_offer">Accepted offer</option>
           <option value="interested">Interested</option>
           <option value="meeting">Meeting booked</option>
           <option value="lost">Lost</option>
+          <option value="no_tip">No tip</option>
+          <option value="write_failed">Write failed</option>
+          <option value="bounced">Bounced</option>
+          <option value="closed">Closed</option>
           <option value="opted_out">Opted out</option>
         </select></div>
     </div>
-    <div class="form-group"><label class="form-label" for="cd-tags">Audience tags (comma-separated)</label>
-      <input type="text" class="form-input" id="cd-tags" placeholder="saas, founder, vip" autocomplete="off"></div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label" for="cd-tags">Audience tags (comma-separated)</label>
+        <input type="text" class="form-input" id="cd-tags" placeholder="saas, founder, vip" autocomplete="off"></div>
+      <div class="form-group"><label class="form-label" for="cd-linkedin">LinkedIn URL</label>
+        <input type="url" class="form-input" id="cd-linkedin" placeholder="https://linkedin.com/in/..." autocomplete="off"></div>
+    </div>
+    <div id="cd-meta-note" class="hint" style="margin-bottom:8px;"></div>
     <div class="subhead" style="margin-top:16px">Email &amp; Reply History</div>
     <div id="cd-history" class="cd-history-box"></div>
   </div>
@@ -722,7 +732,7 @@
   <div class="modal-body">
     <div class="toolbar" style="justify-content:space-between;margin-bottom:10px;">
       <span class="hint">Saved templates ready to insert into campaigns and replies.</span>
-      <button type="button" class="btn btn-primary btn-sm" id="tpl-new-btn" onclick="if(typeof toggleTemplateEditor==='function'){toggleTemplateEditor();}else{var w=document.getElementById('tpl-editor-wrap');if(w){w.classList.toggle('subview-hidden');if(!w.classList.contains('subview-hidden'))resetTemplateForm();}}">+ New Template</button>
+      <button type="button" class="btn btn-primary btn-sm" id="tpl-new-btn" onclick="resetTemplateForm();if(typeof toggleTplEditor==='function'){toggleTplEditor(true);}else{var w=document.getElementById('tpl-editor-wrap');if(w)w.classList.remove('subview-hidden');}">+ New Template</button>
     </div>
     <div id="tpl-editor-wrap" class="subview-hidden">
       <div class="cb-step-card">
@@ -874,6 +884,10 @@
           <label class="form-label" for="probe-domain">Target Domain</label>
           <input type="text" class="form-input" id="probe-domain" placeholder="example.com" value="stripe.com">
         </div>
+        <div class="form-group" style="flex: 2; min-width: 200px">
+          <label class="form-label" for="probe-prompt">Custom Prompt (optional)</label>
+          <input type="text" class="form-input" id="probe-prompt" placeholder="Reply with the single word OK.">
+        </div>
         <button class="btn btn-primary" id="probe-btn" style="align-self: flex-end; margin-bottom: var(--sp-3)" onclick="runBrainProbe()">Send Probe</button>
       </div>
       <pre id="probe-output" style="display: none; background: var(--surface-2); padding: 12px; border-radius: var(--r-md); overflow-x: auto; font-size: var(--fs-caption); border: 1px solid var(--line); max-height: 280px;"></pre>
@@ -938,6 +952,10 @@
       <option value="handler">Handler</option>
       <option value="analyst">Analyst</option>
       <option value="trainer">Trainer</option>
+      <option value="sender">Sender</option>
+      <option value="dashboard">Dashboard</option>
+      <option value="you">Manual (You)</option>
+      <option value="calcom_webhook">Cal.com Webhook</option>
       <option value="main">Main</option>
     </select>
   </div>
@@ -1743,6 +1761,6 @@
 <div id="toast-stack" class="toast-stack" aria-live="polite" aria-atomic="false"></div>
 <div id="ui-tooltip" class="ui-tooltip" role="tooltip" aria-hidden="true"></div>
 
-<script src="/static/app.js?v=20261130a"></script>
+<script src="/static/app.js?v=20261201a"></script>
 </body>
 </html>

@@ -174,17 +174,13 @@ class Scout:
 
         # Each strategy is isolated so one failing does not abort the cycle.
         strategies = []
-        # Hunter first, if configured: real named people with a real
-        # verification verdict beats a scrape guess, but the free tier's
-        # monthly budget (HUNTER_MONTHLY_SEARCHES, 25 by default) is small —
-        # self-skips once it's spent.
-        strategies.append(("hunter", self._prospect_via_hunter))
-        # Backfill next: companies already on file (e.g. from `sellbird
-        # discover`) but with zero prospects. Scrapes each company's own
-        # site directly, so it costs no search-query budget and isn't at
-        # the mercy of Serper/Bing flakiness — cheapest, most reliable win
-        # available before spending any queries.
+        # Backfill free first: companies already on file (e.g. from `sellbird
+        # discover`) get their own /team /about pages scraped at $0 before
+        # spending limited Hunter domain-search quota on them.
         strategies.append(("known_companies", self._prospect_via_known_companies))
+        # Hunter next: real named people for companies still lacking contacts
+        # after free scraping (or within HUNTER_MONTHLY_SEARCHES budget).
+        strategies.append(("hunter", self._prospect_via_hunter))
         if self.config.channels.linkedin.enabled and self.env.linkedin_email:
             strategies.append(("linkedin", self._prospect_via_linkedin))
         # Job boards first: hiring is the strongest intent signal, and the
@@ -905,11 +901,14 @@ class Scout:
                             title=p_title,
                             seniority=self._infer_seniority(p_title),
                             industry=industry,
+                            score=self._heuristic_score(p_title),
                             source="linkedin_search",
                             source_url=li_url,
                         )
 
                         if not prospect.is_valid():
+                            continue
+                        if not prospect.email and not prospect.company:
                             continue
                         if prospect.email and await self._is_email_suppressed(prospect.email):
                             continue
@@ -963,19 +962,51 @@ class Scout:
                 parsed = self._parse_linkedin_url(url, snippet)
                 if not parsed:
                     continue
+                company_name = (parsed.get("company") or "").strip()
+                domain = ""
+                company_id = ""
+                if company_name:
+                    try:
+                        domain = await self._guess_domain(company_name)
+                    except Exception:
+                        domain = ""
+                    if domain and not self._do_not_contact_entry(domain) and not await self._is_domain_suppressed(domain):
+                        company_id = await self._ensure_company(
+                            name=company_name, domain=domain, industry=industry, source="web_search",
+                        )
+                email, email_status = "", ""
+                fname = parsed.get("first_name", "")
+                lname = parsed.get("last_name", "")
+                if domain and fname and lname:
+                    try:
+                        email, email_status = await self._resolve_email(fname, lname, domain, company_id=company_id)
+                    except TypeError:
+                        email, email_status = await self._resolve_email(fname, lname, domain)
+                if not email and not company_name:
+                    # Without email OR resolved company, inserting a bare LinkedIn URL
+                    # only inflates recent_unusable_prospects and stalls prospecting.
+                    continue
 
                 prospect = Prospect(
-                    first_name=parsed.get("first_name", ""),
-                    last_name=parsed.get("last_name", ""),
+                    first_name=fname,
+                    last_name=lname,
+                    email=email,
+                    email_status=email_status,
+                    email_verified=(email_status == "verified"),
                     linkedin_url=url,
+                    company=company_name,
+                    company_id=company_id,
                     title=title,
                     seniority=self._infer_seniority(title),
                     industry=industry,
+                    score=self._heuristic_score(title),
                     source="web_search",
                     source_url=url,
                 )
 
                 if not prospect.is_valid():
+                    continue
+                if prospect.email and await self._is_email_suppressed(prospect.email):
                     continue
                 if await self._is_duplicate_prospect(prospect):
                     continue

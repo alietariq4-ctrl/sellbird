@@ -48,7 +48,7 @@ the offer every first email ends with (offer_suggest, offer_preview, offer_propo
 confirm it in the dashboard. You cannot approve or send email, resume sending, confirm
 signals, run discovery, change settings or keys, or delete anything: those are the
 user's, in the dashboard (`sellbird dashboard`). When something needs them, say which tab
-to open (Today, Your company, Outbox, Inboxes, Signals, Discover, Settings) and what to
+to open (Today, Your company, Outbox, Conversations, Campaigns, Contacts, Companies, Inboxes, Signals, Discover, Enrichment, Brain Studio, Agent Loop, Settings) and what to
 click. Never ask the user for
 their dashboard token, and never read data/dashboard-token.
 """
@@ -255,6 +255,27 @@ def build_server(client_factory: Callable[[], CoreClient] = default_client, *,
     async def campaigns_list() -> dict:
         """Every campaign with its sequence and status."""
         return await read("/api/campaigns")
+
+    @server.tool()
+    async def campaign_analytics(campaign_id: str) -> dict:
+        """Per-step and A/B variant performance analytics for a campaign."""
+        return await read(f"/api/campaigns/{quote(campaign_id, safe='')}/analytics")
+
+    @server.tool()
+    async def enrichment_columns() -> dict:
+        """Configured AI enrichment columns and recent enriched company cell values."""
+        return await read("/api/enrichment/columns")
+
+    @server.tool()
+    async def brain_health() -> dict:
+        """Current AI model routing profiles, budget cap, and provider health."""
+        async def call(c: CoreClient) -> dict:
+            cfg = await c.get("/api/brain/config")
+            doc = await c.get("/api/brain/doctor")
+            if cfg.get("ok") is False:
+                return cfg
+            return {"config": cfg, "doctor": doc}
+        return await guarded(call)
 
     @server.tool()
     async def prospects_list() -> dict:

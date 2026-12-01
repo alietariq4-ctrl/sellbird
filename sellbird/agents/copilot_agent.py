@@ -94,6 +94,29 @@ class SellbirdCopilotAgent:
                 handler=self._tool_draft_angle,
             ),
             AgentTool(
+                name="inspect_outbox",
+                description="Inspect pending_review, approved, held_for_review, and failed outbox emails.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "status": {"type": "string", "description": "Optional status filter: pending_review, approved, failed, sent, rejected (default pending_review)"},
+                        "limit": {"type": "integer", "description": "Max items (default 15, max 40)"},
+                    },
+                },
+                handler=self._tool_inspect_outbox,
+            ),
+            AgentTool(
+                name="list_accepted_offers",
+                description="List prospects who accepted the first-email offer and their handoff delivery status.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "limit": {"type": "integer", "description": "Max items (default 15)"},
+                    },
+                },
+                handler=self._tool_list_accepted_offers,
+            ),
+            AgentTool(
                 name="pause_sending",
                 description="Activate the safety kill-switch to pause outbound sending immediately. Use only when the operator explicitly asks to pause.",
                 parameters={
@@ -195,7 +218,10 @@ class SellbirdCopilotAgent:
         cap = max(1, min(25, int(limit or 10)))
 
         prospects_out = []
-        target_statuses = (st,) if st else ("replied", "meeting", "queued", "new", "contacted")
+        target_statuses = (
+            (st,) if st
+            else ("replied", "meeting", "accepted_offer", "queued", "new", "contacted", "lost", "opted_out")
+        )
         for s in target_statuses:
             try:
                 rows = await self.state.get_prospects_by_status(s)
@@ -271,6 +297,7 @@ class SellbirdCopilotAgent:
             "domain": company.domain,
             "industry": company.industry,
             "location": company.location,
+            "fit": getattr(company, "fit", ""),
             "description": company.description,
             "tech_stack": list(company.tech_stack or [])[:12],
             "signals": list(company.signals or [])[:8],
@@ -340,6 +367,47 @@ class SellbirdCopilotAgent:
             "company_context": comp_info,
             "requested_goal": goal,
         }
+
+    async def _tool_inspect_outbox(self, status: str = "pending_review", limit: int = 15) -> dict[str, Any]:
+        st = (status or "pending_review").strip().lower()
+        cap = max(1, min(40, int(limit or 15)))
+        rows = await self.state.get_outbox(status=st, limit=cap)
+        held = await self.state.count_held_for_review() if hasattr(self.state, "count_held_for_review") else 0
+        return {
+            "status": st,
+            "count": len(rows),
+            "held_for_review": held,
+            "items": [
+                {
+                    "id": r.get("id"),
+                    "kind": r.get("kind"),
+                    "step": r.get("step"),
+                    "to_email": r.get("to_email"),
+                    "subject": r.get("subject"),
+                    "send_at": r.get("send_at"),
+                    "error": r.get("error") or "",
+                }
+                for r in rows
+            ],
+        }
+
+    async def _tool_list_accepted_offers(self, limit: int = 15) -> dict[str, Any]:
+        cap = max(1, min(40, int(limit or 15)))
+        if not hasattr(self.state, "get_recent_actions"):
+            return {"count": 0, "offers": []}
+        actions = await self.state.get_recent_actions(limit=cap * 3, action_type="offer_accepted")
+        offers = []
+        for a in actions[:cap]:
+            det = a.get("details") or {}
+            offers.append({
+                "at": a.get("created_at") or "",
+                "prospect_id": det.get("prospect_id") or "",
+                "prospect_email": det.get("prospect_email") or "",
+                "conversation_id": det.get("conversation_id") or "",
+                "reply_preview": det.get("reply_preview") or "",
+                "handoff": det.get("handoff") or {},
+            })
+        return {"count": len(offers), "offers": offers}
 
     async def _tool_pause_sending(self, reason: str = "") -> dict[str, Any]:
         note = (reason or "Paused via Copilot").strip()[:200]
