@@ -108,21 +108,11 @@ def _unwrap_email_dict(result) -> dict | None:
 
 
 def _fill_personal_merge_leaks(text: str, prospect) -> str:
-    """Replace any accidentally emitted merge variables in a 1-to-1 personal email."""
-    if "{{" not in text:
-        return text
-    first = getattr(prospect, "first_name", "") or ("there" if getattr(prospect, "is_company_inbox", False) else "")
-    replacements = {
-        "first_name": first,
-        "firstname": first,
-        "last_name": getattr(prospect, "last_name", "") or "",
-        "lastname": getattr(prospect, "last_name", "") or "",
-        "company": getattr(prospect, "company", "") or "",
-        "title": getattr(prospect, "title", "") or "",
-    }
-    for k, v in replacements.items():
-        text = re.sub(rf"\{{\{{\s*{k}\s*\}}\}}", v, text, flags=re.IGNORECASE)
-    return text
+    """Replace template variables (including ``{{var|fallback}}``) and expand spintax cleanly."""
+    from sellbird.email_style import render_template_text
+
+    seed = f"{getattr(prospect, 'id', '') or getattr(prospect, 'email', '')}"
+    return render_template_text(text, prospect, seed=seed)
 
 
 def _names(prospect) -> list[str]:

@@ -8,7 +8,7 @@
 <meta name="description" content="VeloReach B2B outreach workspace for discovering leads, researching websites, managing approvals, and tracking inbox replies.">
 <!-- First, so the token leaves the address bar before anything else runs. -->
 <script src="/static/auth.js"></script>
-<link rel="stylesheet" href="/static/app.css?v=20261130a">
+<link rel="stylesheet" href="/static/app.css?v=20261203a">
 <link rel="icon" href="/static/sellbird-mark.svg" type="image/svg+xml">
 </head>
 <body>
@@ -115,6 +115,7 @@
         <button type="button" data-tab="company" title="Your company" onclick="showTab('company', this)"><svg class="icon" aria-hidden="true"><use href="#i-company"/></svg><span class="label">Your company</span><span class="nav-count" id="nav-company"></span></button>
         <button type="button" data-tab="settings" title="Settings" onclick="showTab('settings', this)"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span class="label">Settings</span></button>
         <button type="button" data-tab="help" title="Help" onclick="showTab('help', this)"><svg class="icon" aria-hidden="true"><use href="#i-help"/></svg><span class="label">Help</span></button>
+        <button type="button" title="Product Tour" onclick="window.open('/static/welcome.html', '_blank', 'noopener')"><svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg><span class="label">Product Tour</span></button>
       </div>
     </div>
   </nav>
@@ -484,6 +485,7 @@
     </div>
     <div class="page-actions" id="inboxes-actions"></div>
   </div>
+  <div id="domain-health-card"></div>
   <div id="inboxes-list"></div>
 </div>
 
@@ -644,8 +646,16 @@
       </div>
     </div>
     <div class="cb-steps-head">
-      <span class="form-label" style="margin:0">Sequence steps <span class="hint muted">supports {{first_name}} and {{company}}</span></span>
+      <span class="form-label" style="margin:0">Sequence steps <span class="hint muted">supports {{first_name|there}}, {{company}}, and {spintax|variants}</span></span>
       <button type="button" class="btn btn-ghost btn-sm" onclick="addBuilderStep()">+ Add step</button>
+    </div>
+    <div class="spintax-bar" aria-label="Insert merge variable or spintax">
+      <span class="apollo-segments-label">Quick insert:</span>
+      <button type="button" class="spintax-chip" onclick="insertBuilderToken('{{first_name|there}}')">{{first_name|there}}</button>
+      <button type="button" class="spintax-chip" onclick="insertBuilderToken('{{company}}')">{{company}}</button>
+      <button type="button" class="spintax-chip" onclick="insertBuilderToken('{Hi|Hello|Hey}')">{Hi|Hello|Hey}</button>
+      <button type="button" class="spintax-chip" onclick="insertBuilderToken('{quick question|quick idea|brief note}')">{quick question|quick idea}</button>
+      <button type="button" class="spintax-chip" onclick="insertBuilderToken('{Worth a quick chat?|Open to a 10-min peek?}')">{CTA spintax}</button>
     </div>
     <div id="cb-steps"></div>
   </div>
@@ -1761,6 +1771,6 @@
 <div id="toast-stack" class="toast-stack" aria-live="polite" aria-atomic="false"></div>
 <div id="ui-tooltip" class="ui-tooltip" role="tooltip" aria-hidden="true"></div>
 
-<script src="/static/app.js?v=20261201a"></script>
+<script src="/static/app.js?v=20261203a"></script>
 </body>
 </html>

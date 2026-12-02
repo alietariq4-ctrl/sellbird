@@ -2233,6 +2233,226 @@ async def get_prospects(prospect_id: str = ""):
     return rows
 
 
+# ── Apollo-Grade Multi-Facet Search, Saved Segments & Waterfall Enrichment ──
+
+
+@app.get("/api/apollo/search")
+async def apollo_search_api(
+    q: str = "",
+    seniority: str = "",
+    email_status: str = "",
+    status: str = "",
+    min_score: int = 0,
+    tech: str = "",
+    tag: str = "",
+    location: str = "",
+    industry: str = "",
+    sort: str = "score",
+    page: int = 1,
+    per_page: int = 50,
+):
+    """Multi-facet B2B people & account intelligence search with server-side pagination."""
+    state = _state()
+    await state.init_db()
+    return await state.apollo_search(
+        q=q,
+        seniority=seniority,
+        email_status=email_status,
+        status=status,
+        min_score=min_score,
+        tech=tech,
+        tag=tag,
+        location=location,
+        industry=industry,
+        sort=sort,
+        page=page,
+        per_page=per_page,
+    )
+
+
+@app.get("/api/segments")
+async def list_segments_api(entity_type: str = ""):
+    state = _state()
+    await state.init_db()
+    items = await state.list_saved_segments(entity_type=entity_type)
+    return {"items": items, "total": len(items)}
+
+
+@app.post("/api/segments")
+async def save_segment_api(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"success": False, "message": "Invalid JSON body."}, status_code=400)
+    if not isinstance(body, dict):
+        return JSONResponse({"success": False, "message": "Body must be an object."}, status_code=400)
+    name = str(body.get("name") or "").strip()[:120]
+    filters = body.get("filters") if isinstance(body.get("filters"), dict) else {}
+    entity_type = str(body.get("entity_type") or "prospect").strip().lower()
+    if not name:
+        return JSONResponse({"success": False, "message": "Segment name is required."}, status_code=400)
+    state = _state()
+    await state.init_db()
+    seg_id = await state.save_segment(name, filters, entity_type=entity_type)
+    await state.log_action("segment_saved", "dashboard", {"segment_id": seg_id, "name": name})
+    return {"success": True, "id": seg_id, "name": name}
+
+
+@app.delete("/api/segments/{segment_id}")
+async def delete_segment_api(segment_id: str):
+    state = _state()
+    await state.init_db()
+    deleted = await state.delete_segment(segment_id)
+    if not deleted:
+        return JSONResponse({"success": False, "message": "Segment not found."}, status_code=404)
+    return {"success": True, "id": segment_id}
+
+
+@app.post("/api/apollo/enrich")
+async def apollo_enrich_api(request: Request):
+    """Run waterfall email + website/tech enrichment across selected prospects or companies."""
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"success": False, "message": "Invalid JSON body."}, status_code=400)
+    if not isinstance(body, dict):
+        return JSONResponse({"success": False, "message": "Body must be an object."}, status_code=400)
+
+    prospect_ids = [str(x).strip() for x in (body.get("prospect_ids") or []) if str(x).strip()][:50]
+    if not prospect_ids:
+        return JSONResponse({"success": False, "message": "Select at least one contact to enrich."}, status_code=400)
+
+    verify_emails = bool(body.get("verify_emails", True))
+    profile_sites = bool(body.get("profile_sites", True))
+
+    from sellbird.config import load_env
+    from sellbird.integrations.email_finder import find_email, verify_published_address
+
+    state = _state()
+    await state.init_db()
+    cfg = _load_active_sellbird_config()
+    env = load_env()
+
+    verified_count = 0
+    risky_count = 0
+    profiled_companies: set[str] = set()
+    processed = 0
+
+    for pid in prospect_ids:
+        p = await state.get_prospect(pid)
+        if p is None:
+            continue
+        processed += 1
+        company = await state.get_company(p.company_id) if p.company_id else None
+        domain = ""
+        if company and getattr(company, "domain", ""):
+            domain = str(company.domain).strip().lower()
+        elif p.email and "@" in p.email:
+            dom = p.email.split("@", 1)[1].strip().lower()
+            if dom not in _FREEMAIL_DOMAINS:
+                domain = dom
+
+        if profile_sites and company and domain and company.id not in profiled_companies:
+            try:
+                from sellbird.collectors.profile import ProfileCollector
+                confirmed = await state.confirmed_signal_codes()
+                async with ProfileCollector(state, confirmed) as collector:
+                    await collector.run([{"id": company.id, "domain": domain, "name": company.name}])
+                profiled_companies.add(company.id)
+            except Exception as exc:
+                logger.debug("apollo_enrich profile skipped for %s: %s", domain, exc)
+
+        if verify_emails and domain:
+            try:
+                if p.first_name and p.last_name and (not p.email or p.email_status in ("", "guess", "invalid")):
+                    eres = await find_email(
+                        p.first_name, p.last_name, domain, verify=True, env=env, state=state
+                    )
+                    if eres.email:
+                        await state.update_prospect_email(p.id, eres.email, eres.status)
+                        if eres.status == "verified":
+                            verified_count += 1
+                        elif eres.status == "risky":
+                            risky_count += 1
+                elif p.email and p.email_status in ("", "guess"):
+                    v_status = await verify_published_address(p.email, env=env)
+                    if v_status:
+                        await state.update_prospect_email(p.id, p.email, v_status)
+                        if v_status == "verified":
+                            verified_count += 1
+                        elif v_status == "risky":
+                            risky_count += 1
+            except Exception as exc:
+                logger.debug("apollo_enrich verify skipped for %s: %s", pid, exc)
+
+    await state.log_action(
+        "apollo_waterfall_enrich",
+        "dashboard",
+        {
+            "processed": processed,
+            "verified": verified_count,
+            "risky": risky_count,
+            "profiled_companies": len(profiled_companies),
+        },
+    )
+    return {
+        "success": True,
+        "processed": processed,
+        "verified": verified_count,
+        "risky": risky_count,
+        "profiled_companies": len(profiled_companies),
+    }
+
+
+@app.get("/api/deliverability/audit")
+@app.post("/api/deliverability/audit")
+async def deliverability_audit_api(request: Request, domain: str = ""):
+    """Run live DNS (MX/SPF/DKIM/DMARC), DNSBL blacklist, and domain-age health scoring."""
+    req_domain = (domain or "").strip()
+    dkim_sel = ""
+    smtp_host = ""
+    if request.method == "POST":
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if isinstance(body, dict):
+            req_domain = str(body.get("domain") or req_domain).strip()
+            dkim_sel = str(body.get("dkim_selector") or "").strip()
+            smtp_host = str(body.get("smtp_host") or "").strip()
+
+    from sellbird.config import load_env
+    from sellbird.deliverability import deliverability_audit
+
+    cfg = _load_active_sellbird_config()
+    env = load_env()
+    if not req_domain:
+        sender_addr = (
+            getattr(env, "smtp_from", "")
+            or getattr(getattr(cfg, "persona", None), "email", "")
+            or ""
+        ).strip()
+        if "@" in sender_addr:
+            req_domain = sender_addr.split("@", 1)[1].strip()
+    if not dkim_sel:
+        dkim_sel = str(getattr(getattr(getattr(cfg, "channels", None), "email", None), "warmup", None) and getattr(cfg.channels.email.warmup, "dkim_selector", "") or "").strip()
+    if not smtp_host:
+        smtp_host = str(getattr(env, "smtp_host", "") or "").strip()
+
+    loop = asyncio.get_running_loop()
+    result = await loop.run_in_executor(
+        None,
+        lambda: deliverability_audit(
+            req_domain,
+            dkim_selector=dkim_sel,
+            smtp_host=smtp_host,
+            include_age=True,
+            include_blocklists=True,
+        ),
+    )
+    return result
+
+
 _FREEMAIL_DOMAINS = frozenset({
     "gmail.com", "yahoo.com", "outlook.com", "hotmail.com", "live.com",
     "icloud.com", "aol.com", "proton.me", "protonmail.com", "gmx.com",
@@ -3415,10 +3635,13 @@ async def outbox_test_send(request: Request):
         seq = camp.get("sequence") or []
         first_step = seq[0] if seq and isinstance(seq[0], dict) else {}
         raw_sub = str(first_step.get("subject") or f"Quick idea for {getattr(cfg.persona, 'company', 'your team')}")
-        raw_body = str(first_step.get("body") or "Hi {{first_name}},\n\nTesting our campaign outreach template for {{company}}.")
+        raw_body = str(first_step.get("body") or "Hi {{first_name|there}},\n\nTesting our campaign outreach template for {{company|your team}}.")
         demo_company = getattr(getattr(cfg, "persona", None), "company", "") or "Acme Dental"
-        subject = subject or raw_sub.replace("{{first_name}}", "Alex").replace("{{company}}", demo_company)
-        msg_body = msg_body or raw_body.replace("{{first_name}}", "Alex").replace("{{company}}", demo_company)
+        from sellbird.email_style import render_template_text
+        from types import SimpleNamespace as _DemoNS
+        demo_p = _DemoNS(first_name="Alex", last_name="Rivera", company=demo_company, title="Founder", industry="SaaS", email="alex@example.com")
+        subject = subject or render_template_text(raw_sub, demo_p, seed="test-preview")
+        msg_body = msg_body or render_template_text(raw_body, demo_p, seed="test-preview")
 
     if not subject or not msg_body:
         return JSONResponse({"success": False, "message": "Subject and body are required for test preview."}, status_code=400)
@@ -4484,8 +4707,10 @@ async def launch_campaign_api(campaign_id: str, request: Request):
             chosen_var = person_variant if has_b else "A"
             raw_subj = (getattr(step_obj, "subject_b", "") or step_obj.subject) if chosen_var == "B" else step_obj.subject
             raw_body = (getattr(step_obj, "body_b", "") or step_obj.body) if chosen_var == "B" else step_obj.body
-            subj = _fill_personal_merge_leaks(raw_subj, prospect).strip()
-            msg_body = tidy(_fill_personal_merge_leaks(raw_body, prospect))
+            from sellbird.email_style import render_template_text
+            step_seed = f"{prospect.id}:{step_obj.step}"
+            subj = render_template_text(raw_subj, prospect, seed=step_seed).strip()
+            msg_body = tidy(render_template_text(raw_body, prospect, seed=step_seed))
             if MERGE_TAG_RE.search(f"{subj}\n{msg_body}"):
                 continue
             oid = await state.add_outbox_item(
@@ -6663,7 +6888,7 @@ async def calcom_webhook(request: Request):
     return {"received": True, "matched": True, "cancelled_emails": cancelled}
 
 
-TEXT_TYPES = {".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml"}
+TEXT_TYPES = {".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml", ".html": "text/html; charset=utf-8"}
 BINARY_TYPES = {".woff2": "font/woff2", ".woff": "font/woff", ".png": "image/png"}
 
 

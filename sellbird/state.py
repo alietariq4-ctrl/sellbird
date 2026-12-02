@@ -669,6 +669,19 @@ MIGRATIONS: list[str] = [
     CREATE INDEX IF NOT EXISTS idx_outbox_campaign_step
         ON outbox(campaign_id, step, variant, status);
     """,
+    # ── v24: saved Apollo smart lists / segments ──
+    """
+    CREATE TABLE IF NOT EXISTS saved_segments (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        entity_type TEXT DEFAULT 'prospect',
+        filters_json TEXT NOT NULL DEFAULT '{}',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_saved_segments_name
+        ON saved_segments(entity_type, LOWER(name));
+    """,
 ]
 
 BRAIN_PROVIDERS = ("claude", "codex", "openrouter")
@@ -3954,5 +3967,180 @@ class StateManager:
                 await self.add_email_template(**item)
                 added += 1
         return added
+
+    # ── Apollo-style Saved Segments & Multi-Facet People Search (v24) ──
+
+    async def list_saved_segments(self, entity_type: str = "") -> list[dict]:
+        """Return saved filter lists ordered newest first."""
+        sql = "SELECT * FROM saved_segments"
+        params: list[Any] = []
+        if entity_type:
+            sql += " WHERE entity_type = ?"
+            params.append(entity_type.strip().lower())
+        sql += " ORDER BY updated_at DESC, created_at DESC"
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(sql, params) as cur:
+                out = []
+                for row in await cur.fetchall():
+                    d = dict(row)
+                    try:
+                        d["filters"] = json.loads(d.get("filters_json") or "{}")
+                    except Exception:
+                        d["filters"] = {}
+                    out.append(d)
+                return out
+
+    async def save_segment(
+        self,
+        name: str,
+        filters: dict[str, Any],
+        *,
+        entity_type: str = "prospect",
+        segment_id: str = "",
+    ) -> str:
+        """Create or update a saved Apollo smart filter segment."""
+        clean_name = (name or "").strip()[:120]
+        if not clean_name:
+            raise ValueError("Segment name cannot be empty")
+        etype = (entity_type or "prospect").strip().lower()
+        sid = segment_id or _new_id()
+        fjson = json.dumps(filters or {})
+        async with self._connect() as db:
+            await db.execute(
+                """INSERT INTO saved_segments (id, name, entity_type, filters_json, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                   ON CONFLICT(entity_type, LOWER(name)) DO UPDATE SET
+                       name = excluded.name,
+                       filters_json = excluded.filters_json,
+                       updated_at = CURRENT_TIMESTAMP""",
+                (sid, clean_name, etype, fjson),
+            )
+            await db.commit()
+            async with db.execute(
+                "SELECT id FROM saved_segments WHERE entity_type = ? AND LOWER(name) = LOWER(?)",
+                (etype, clean_name),
+            ) as cur:
+                row = await cur.fetchone()
+                return str(row[0]) if row else sid
+
+    async def delete_segment(self, segment_id: str) -> bool:
+        async with self._connect() as db:
+            cur = await db.execute("DELETE FROM saved_segments WHERE id = ?", (segment_id,))
+            await db.commit()
+            return cur.rowcount > 0
+
+    async def apollo_search(
+        self,
+        *,
+        q: str = "",
+        seniority: str = "",
+        email_status: str = "",
+        status: str = "",
+        min_score: int = 0,
+        tech: str = "",
+        tag: str = "",
+        location: str = "",
+        industry: str = "",
+        sort: str = "score",
+        page: int = 1,
+        per_page: int = 50,
+    ) -> dict[str, Any]:
+        """Multi-facet Apollo-style contact + company intelligence search with pagination."""
+        where: list[str] = []
+        params: list[Any] = []
+        if q.strip():
+            like = f"%{q.strip().lower()}%"
+            where.append(
+                "(LOWER(p.first_name || ' ' || p.last_name) LIKE ? OR LOWER(p.email) LIKE ? "
+                "OR LOWER(p.title) LIKE ? OR LOWER(p.company) LIKE ? OR LOWER(COALESCE(c.domain,'')) LIKE ? "
+                "OR LOWER(COALESCE(p.tags,'')) LIKE ?)"
+            )
+            params.extend([like] * 6)
+        if seniority.strip():
+            levels = [s.strip().lower() for s in seniority.split(",") if s.strip()]
+            if levels:
+                marks = ",".join("?" for _ in levels)
+                where.append(f"LOWER(COALESCE(p.seniority, '')) IN ({marks})")
+                params.extend(levels)
+        if email_status.strip():
+            est = [s.strip().lower() for s in email_status.split(",") if s.strip()]
+            if est:
+                marks = ",".join("?" for _ in est)
+                where.append(f"LOWER(COALESCE(p.email_status, '')) IN ({marks})")
+                params.extend(est)
+        if status.strip():
+            sts = [s.strip().lower() for s in status.split(",") if s.strip()]
+            if sts:
+                marks = ",".join("?" for _ in sts)
+                where.append(f"LOWER(COALESCE(p.status, '')) IN ({marks})")
+                params.extend(sts)
+        if int(min_score or 0) > 0:
+            where.append("COALESCE(p.score, 0) >= ?")
+            params.append(int(min_score))
+        if tech.strip():
+            tlike = f"%{tech.strip().lower()}%"
+            where.append("LOWER(COALESCE(c.tech_stack_json, '')) LIKE ?")
+            params.append(tlike)
+        if tag.strip():
+            where.append("LOWER(COALESCE(p.tags, '')) LIKE ?")
+            params.append(f"%{tag.strip().lower()}%")
+        if location.strip():
+            where.append("LOWER(COALESCE(c.location, '')) LIKE ?")
+            params.append(f"%{location.strip().lower()}%")
+        if industry.strip():
+            where.append("(LOWER(COALESCE(p.industry, '')) LIKE ? OR LOWER(COALESCE(c.industry, '')) LIKE ?)")
+            ind_like = f"%{industry.strip().lower()}%"
+            params.extend([ind_like, ind_like])
+
+        where_sql = (" WHERE " + " AND ".join(where)) if where else ""
+        order_map = {
+            "score": "p.score DESC, p.created_at DESC",
+            "newest": "p.created_at DESC",
+            "company": "LOWER(COALESCE(p.company, '')) ASC, p.score DESC",
+            "name": "LOWER(p.first_name || ' ' || p.last_name) ASC",
+        }
+        order_sql = order_map.get(sort.strip().lower(), order_map["score"])
+        cap = max(1, min(200, int(per_page or 50)))
+        pg = max(1, int(page or 1))
+        offset = (pg - 1) * cap
+
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                f"SELECT COUNT(*) FROM prospects p LEFT JOIN companies c ON c.id = p.company_id{where_sql}",
+                params,
+            ) as cur:
+                total = int((await cur.fetchone())[0] or 0)
+            sql = (
+                "SELECT p.*, COALESCE(c.domain, '') AS company_domain, "
+                "COALESCE(c.location, '') AS company_location, "
+                "COALESCE(c.tech_stack_json, '[]') AS company_tech_stack_json, "
+                "COALESCE(c.signals_json, '[]') AS company_signals_json "
+                "FROM prospects p LEFT JOIN companies c ON c.id = p.company_id"
+                f"{where_sql} ORDER BY {order_sql} LIMIT ? OFFSET ?"
+            )
+            async with db.execute(sql, [*params, cap, offset]) as cur:
+                items = []
+                for row in await cur.fetchall():
+                    d = dict(row)
+                    try:
+                        d["company_tech_stack"] = json.loads(d.pop("company_tech_stack_json", "[]") or "[]")
+                    except Exception:
+                        d["company_tech_stack"] = []
+                    try:
+                        d["company_signals"] = json.loads(d.pop("company_signals_json", "[]") or "[]")
+                    except Exception:
+                        d["company_signals"] = []
+                    items.append(d)
+
+        pages = max(1, (total + cap - 1) // cap)
+        return {
+            "items": items,
+            "total": total,
+            "page": min(pg, pages),
+            "per_page": cap,
+            "pages": pages,
+        }
 
 

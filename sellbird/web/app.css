@@ -2630,4 +2630,186 @@ dialog.cmdk-dialog::backdrop { background: var(--backdrop-scrim); backdrop-filte
 .bandit-pill {
   padding: 3px 8px; border-radius: 999px; font-size: 11px; font-family: var(--mono);
   background: var(--surface-2); border: 1px solid var(--line); color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Impeccable craft-floor polish + Apollo Explorer & Deliverability Health styles */
+.btn, .inbox-row, .seg-pill, .spintax-chip {
+  transition: transform 0.14s cubic-bezier(0.23, 1, 0.32, 1),
+              background-color 0.14s ease,
+              border-color 0.14s ease,
+              color 0.14s ease;
+}
+.btn:active:not(:disabled), .seg-pill:active, .spintax-chip:active {
+  transform: scale(0.985);
+}
+
+.apollo-segments-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+.apollo-segments-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-right: 4px;
+  white-space: nowrap;
+}
+.seg-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.seg-pill:hover { border-color: var(--line-2); color: var(--text); }
+.seg-pill.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent);
+  font-weight: 600;
+}
+.seg-pill-del {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+}
+.seg-pill-del:hover { background: var(--line); color: var(--text); }
+
+.apollo-facets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.apollo-facets .form-input { height: 34px; font-size: 12.5px; }
+.apollo-facet-input { width: 180px; min-width: 140px; }
+.apollo-facet-select { width: auto; min-width: 130px; }
+.apollo-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.apollo-pager-btns { display: inline-flex; align-items: center; gap: 6px; }
+
+.health-audit-card {
+  margin-bottom: 16px;
+  padding: 16px 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+.health-audit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.health-audit-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.health-audit-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+.health-check-item {
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.health-check-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.health-check-detail {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-family: var(--mono);
+  word-break: break-word;
+}
+.health-score-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid var(--line);
+}
+.health-score-pill.good { color: var(--good); border-color: rgba(45, 138, 86, 0.35); background: rgba(45, 138, 86, 0.08); }
+.health-score-pill.wait { color: var(--wait); border-color: rgba(183, 121, 31, 0.35); background: rgba(183, 121, 31, 0.08); }
+.health-score-pill.bad { color: var(--bad); border-color: rgba(197, 48, 48, 0.35); background: rgba(197, 48, 48, 0.08); }
+
+.spintax-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 10px;
+}
+.spintax-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: 11px;
+  cursor: pointer;
+}
+.spintax-chip:hover { border-color: var(--accent-line); color: var(--accent); background: var(--accent-soft); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

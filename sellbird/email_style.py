@@ -20,7 +20,10 @@ Curly quotes, ellipsis characters and non-breaking spaces aren't errors a
 rewrite should spend a model call on: ``tidy`` straightens them.
 """
 
+import hashlib
+import random
 import re
+from typing import Any
 
 # Word caps for the built-in cold-email shape, by sequence step. Every word
 # costs replies, so these are ceilings, not targets: the prompt aims lower.
@@ -209,3 +212,89 @@ def with_sign_off(body: str, name: str) -> str:
             continue
         break
     return "\n".join(lines).rstrip() + "\n\n" + first
+
+
+_SPINTAX_INNER_RE = re.compile(r"(?<!\{)\{([^{}\n]*\|[^{}\n]*)\}(?!\})")
+_MERGE_FALLBACK_RE = re.compile(r"\{\{\s*([a-zA-Z0-9_]+)(?:\s*\|\s*([^{}]*?))?\s*\}\}")
+
+
+def render_spintax(text: str, seed: str = "") -> str:
+    """Expand ``{option1|option2|option3}`` spintax groups without touching ``{{merge}}`` tags."""
+    if not text or "{" not in text or "|" not in text:
+        return text or ""
+    rng = (
+        random.Random(hashlib.sha256(seed.encode("utf-8")).hexdigest())
+        if seed
+        else random.Random()
+    )
+    out = text
+    for _ in range(5):
+        changed = False
+
+        def _pick(match: re.Match[str]) -> str:
+            nonlocal changed
+            changed = True
+            opts = match.group(1).split("|")
+            return rng.choice(opts) if opts else ""
+
+        nxt = _SPINTAX_INNER_RE.sub(_pick, out)
+        out = nxt
+        if not changed:
+            break
+    return out
+
+
+def render_template_text(
+    text: str,
+    prospect=None,
+    *,
+    seed: str = "",
+    defaults: dict[str, str] | None = None,
+) -> str:
+    """Render ``{{var|fallback}}`` liquid tags and ``{a|b}`` spintax into clean copy."""
+    if not text:
+        return ""
+    out = render_spintax(text, seed=seed)
+    if "{{" not in out:
+        return out
+
+    def _pget(field: str, default: Any = "") -> Any:
+        if prospect is None:
+            return default
+        if isinstance(prospect, dict):
+            return prospect.get(field, default)
+        return getattr(prospect, field, default)
+
+    first = _pget("first_name", "")
+    if not first and _pget("is_company_inbox", False):
+        first = "there"
+    email = (_pget("email", "") or "")
+    domain = email.split("@", 1)[1].lower() if "@" in email else ""
+    values = {
+        "first_name": first or "",
+        "firstname": first or "",
+        "last_name": _pget("last_name", "") or "",
+        "lastname": _pget("last_name", "") or "",
+        "company": _pget("company", "") or "",
+        "title": _pget("title", "") or "",
+        "industry": _pget("industry", "") or "",
+        "domain": domain,
+        "email": email,
+    }
+    if defaults:
+        for dk, dv in defaults.items():
+            key = str(dk).strip().lower()
+            if key and not values.get(key):
+                values[key] = str(dv or "")
+
+    def _sub(match: re.Match[str]) -> str:
+        key = match.group(1).strip().lower()
+        fallback = match.group(2)
+        if key in values:
+            val = str(values[key] or "").strip()
+            if val:
+                return val
+            return fallback.strip() if fallback is not None else match.group(0)
+        return fallback.strip() if fallback is not None else match.group(0)
+
+    return _MERGE_FALLBACK_RE.sub(_sub, out)

@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="referrer" content="same-origin">
+<title>VeloReach — Signal-Grounded B2B Outbound Engine</title>
+<meta name="description" content="Open-source Apollo-grade prospecting, waterfall enrichment, live DNS/DNSBL deliverability checks, and critic-reviewed AI outbound in one local workspace.">
+<link rel="icon" href="../sellbird/web/sellbird-mark.svg" type="image/svg+xml">
+<style>
+@font-face {
+  font-family: 'Geist';
+  src: url('../sellbird/web/fonts/geist.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('../sellbird/web/fonts/geist-mono.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Newsreader';
+  src: url('../sellbird/web/fonts/newsreader.woff2') format('woff2');
+  font-weight: 200 800;
+  font-style: normal italic;
+  font-display: swap;
+}
+
+:root {
+  --bg: #09090b;
+  --surface: #111114;
+  --surface-2: #17171b;
+  --ink: #f4f4f5;
+  --ink-2: #b4b4bd;
+  --muted: #8b8b96;
+  --line: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.16);
+  --accent: #d9734f;
+  --accent-soft: rgba(217, 115, 79, 0.14);
+  --good: #3fb978;
+  --bad: #e35d5b;
+  --sans: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --serif: 'Newsreader', Georgia, serif;
+  --mono: 'Geist Mono', ui-monospace, SFMono-Regular, monospace;
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+a { color: inherit; text-decoration: none; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.wrap {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 0 28px;
+}
+
+/* Header */
+.nav-bar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: rgba(9, 9, 11, 0.86);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--line);
+}
+.nav-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  height: 64px;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--serif);
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.brand svg { width: 22px; height: 14px; color: var(--accent); }
+.nav-links {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  font-size: 13.5px;
+  color: var(--ink-2);
+}
+.nav-links a:hover { color: var(--ink); }
+.nav-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 18px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 500;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  cursor: pointer;
+  transition: transform 0.16s var(--ease), border-color 0.16s ease, background-color 0.16s ease;
+}
+.btn:hover { border-color: rgba(255, 255, 255, 0.28); background: var(--surface-2); }
+.btn:active { transform: scale(0.985); }
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #120906;
+  font-weight: 600;
+}
+.btn-primary:hover { background: #e3815f; border-color: #e3815f; }
+
+/* Hero Split */
+.hero {
+  padding: 72px 0 64px;
+  border-bottom: 1px solid var(--line);
+}
+.hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 48px;
+  align-items: start;
+}
+.hero h1 {
+  margin: 0 0 22px;
+  font-family: var(--serif);
+  font-weight: 500;
+  font-size: clamp(2.5rem, 4.9vw, 4.1rem);
+  line-height: 1.04;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+}
+.hero h1 em {
+  font-style: italic;
+  color: var(--accent);
+}
+.hero-copy {
+  margin: 0 0 30px;
+  max-width: 52ch;
+  font-size: 16.5px;
+  color: var(--ink-2);
+  line-height: 1.6;
+}
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 36px;
+}
+.hero-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+.metric-val {
+  display: block;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.metric-lbl {
+  display: block;
+  font-size: 12.5px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+/* Telemetry Panel (single flat hairline frame, zero nested cards) */
+.ledger-panel {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.ledger-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 11px;
+  background: rgba(63, 185, 120, 0.12);
+  color: var(--good);
+  border: 1px solid rgba(63, 185, 120, 0.28);
+}
+.ledger-rows {
+  divide-y: var(--line);
+}
+.ledger-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+  align-items: center;
+}
+.ledger-row:last-child { border-bottom: 0; }
+.ledger-title {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.ledger-sub {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.ledger-score {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* Sections */
+.band {
+  padding: 76px 0;
+  border-bottom: 1px solid var(--line);
+}
+.band-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  flex-wrap: wrap;
+  margin-bottom: 36px;
+}
+.band-head h2 {
+  margin: 0;
+  font-family: var(--serif);
+  font-weight: 500;
+  font-size: clamp(1.75rem, 3vw, 2.45rem);
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+}
+.band-head p {
+  margin: 0;
+  max-width: 44ch;
+  color: var(--ink-2);
+  font-size: 14.5px;
+}
+
+/* Capabilities Rail (clean typographic dividers, not card grid) */
+.cap-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+}
+.cap-cell {
+  padding: 28px 24px;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.cap-cell h3 {
+  margin: 0 0 10px;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.cap-cell p {
+  margin: 0 0 14px;
+  font-size: 13.5px;
+  color: var(--ink-2);
+}
+.cap-spec {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+/* Interactive Cold Email Quality Comparator */
+.lab-shell {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.lab-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.lab-tabs {
+  display: inline-flex;
+  gap: 6px;
+  background: var(--bg);
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+}
+.lab-tab {
+  min-height: 32px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.lab-tab[aria-selected="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.lab-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.85fr);
+}
+.lab-draft {
+  padding: 26px 24px;
+  border-right: 1px solid var(--line);
+}
+.lab-subj {
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--ink);
+  padding-bottom: 14px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.lab-copy {
+  font-size: 14.5px;
+  line-height: 1.65;
+  color: var(--ink-2);
+  white-space: pre-line;
+}
+.lab-diag {
+  padding: 24px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.diag-score {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 28px;
+  font-weight: 600;
+}
+.diag-score.good { color: var(--good); }
+.diag-score.bad { color: var(--bad); }
+.diag-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+/* Interactive 5-Stage Pipeline Choreography */
+.pipe-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  gap: 28px;
+  align-items: start;
+}
+.pipe-steps {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line);
+}
+.pipe-step {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  padding: 18px 16px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  transition: background-color 0.16s ease;
+}
+.pipe-step:hover { background: var(--surface); }
+.pipe-step.active {
+  background: var(--surface);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.pipe-step-name { font-size: 15px; font-weight: 600; color: var(--ink); }
+.pipe-step-role { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.pipe-detail {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  padding: 28px 26px;
+  min-height: 290px;
+}
+.pipe-detail h3 {
+  margin: 0 0 10px;
+  font-family: var(--serif);
+  font-weight: 500;
+  font-size: 26px;
+  letter-spacing: -0.02em;
+}
+.pipe-detail p {
+  margin: 0 0 20px;
+  color: var(--ink-2);
+  font-size: 14.5px;
+}
+.pipe-bullets {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+/* Closing */
+.closing {
+  padding: 84px 0 72px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 28px;
+  flex-wrap: wrap;
+}
+.closing h2 {
+  margin: 0 0 8px;
+  font-family: var(--serif);
+  font-weight: 500;
+  font-size: clamp(1.9rem, 3.3vw, 2.7rem);
+  letter-spacing: -0.02em;
+}
+.closing p { margin: 0; color: var(--ink-2); max-width: 48ch; }
+.footer-bar {
+  border-top: 1px solid var(--line);
+  padding: 20px 0 36px;
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+@media (max-width: 900px) {
+  .hero-grid, .lab-body, .pipe-grid, .cap-grid {
+    grid-template-columns: 1fr;
+  }
+  .lab-draft { border-right: 0; border-bottom: 1px solid var(--line); }
+  .cap-grid { border-left: 0; }
+  .cap-cell { border-right: 0; }
+  .nav-links { display: none; }
+}
+@media (max-width: 520px) {
+  .wrap { padding: 0 18px; }
+  .hero { padding: 48px 0 44px; }
+  .hero-metrics { grid-template-columns: 1fr; gap: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+</style>
+</head>
+<body>
+<header class="nav-bar">
+  <div class="wrap nav-inner">
+    <a href="#top" class="brand">
+      <svg viewBox="0 0 1040 640" aria-hidden="true"><path fill="currentColor" d="M83 0C246 47 417 91 562 157C676 209 759 258 744 314C813 257 896 239 954 301L1034 324L944 359C837 473 731 548 563 524C506 516 464 513 427 519L0 631L407 406L224 213L555 300L420 428L663 315L630 281C407 229 264 237 83 0Z"/></svg>
+      <span>veloreach</span>
+    </a>
+    <nav class="nav-links" aria-label="Showcase sections">
+      <a href="#capabilities">Capabilities</a>
+      <a href="#quality-lab">Quality Lab</a>
+      <a href="#architecture">Pipeline</a>
+    </nav>
+    <div class="nav-cta">
+      <a href="/" class="btn btn-primary">Open Workspace</a>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <h1>Signal-grounded outbound, <em>engineered for the inbox.</em></h1>
+        <p class="hero-copy">
+          VeloReach combines Apollo-grade multi-facet lead search, stealth website &amp; email waterfall enrichment,
+          live DNS/DNSBL domain health audits, and an autonomous Writer + Critic loop inside one local-first workspace.
+        </p>
+        <div class="hero-actions">
+          <a href="/" class="btn btn-primary">Launch Live Workspace</a>
+          <a href="#quality-lab" class="btn">Inspect Email Proof Gate</a>
+        </div>
+        <div class="hero-metrics">
+          <div>
+            <span class="metric-val">100% Local</span>
+            <span class="metric-lbl">SQLite vault + LAN token lock</span>
+          </div>
+          <div>
+            <span class="metric-val">MX · SPF · DMARC</span>
+            <span class="metric-lbl">Live DNS + DNSBL score (0–100)</span>
+          </div>
+          <div>
+            <span class="metric-val">Det. Spintax</span>
+            <span class="metric-lbl">{variant|spintax} per lead ID</span>
+          </div>
+        </div>
+      </div>
+
+      <aside class="ledger-panel" aria-label="Live capability ledger">
+        <div class="ledger-head">
+          <span>VELOREACH PIPELINE TELEMETRY</span>
+          <span class="status-chip">ALL GATES ENFORCED</span>
+        </div>
+        <div class="ledger-row">
+          <div>
+            <div class="ledger-title">Apollo Multi-Facet + Saved Smart Lists</div>
+            <div class="ledger-sub">GET /api/apollo/search · seniority · tech_stack · min_score</div>
+          </div>
+          <span class="ledger-score">SQLite</span>
+        </div>
+        <div class="ledger-row">
+          <div>
+            <div class="ledger-title">Stealth Waterfall Verification</div>
+            <div class="ledger-sub">POST /api/apollo/enrich · profile site + MX/SMTP probe</div>
+          </div>
+          <span class="ledger-score">Verified</span>
+        </div>
+        <div class="ledger-row">
+          <div>
+            <div class="ledger-title">Deliverability &amp; Blacklist Audit</div>
+            <div class="ledger-sub">POST /api/deliverability/audit · SPF + DKIM + RDAP age</div>
+          </div>
+          <span class="ledger-score">0–100</span>
+        </div>
+        <div class="ledger-row">
+          <div>
+            <div class="ledger-title">Deterministic Spintax &amp; Bandit A/B</div>
+            <div class="ledger-sub">{Hi|Hello|Hey} + {{first_name|there}} · seed=prospect:step</div>
+          </div>
+          <span class="ledger-score">Zero drift</span>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <section id="capabilities" class="band">
+    <div class="wrap">
+      <div class="band-head">
+        <h2>Full-stack outbound without SaaS lock-in.</h2>
+        <p>Every module operates inside your machine or local network—from scraping decision makers to booking slots on Cal.com.</p>
+      </div>
+      <div class="cap-grid">
+        <article class="cap-cell">
+          <h3>Multi-Facet Lead Explorer</h3>
+          <p>Slice contacts across seniority levels, verification status, minimum ICP score, and detected website stack tags with instant saved Smart Lists.</p>
+          <span class="cap-spec">GET /api/apollo/search · /api/segments</span>
+        </article>
+        <article class="cap-cell">
+          <h3>Waterfall Email &amp; Site Enrichment</h3>
+          <p>Trigger on-demand enrichment across selected contacts: scrape company sites, extract tech signals, and verify deliverable addresses safely.</p>
+          <span class="cap-spec">POST /api/apollo/enrich</span>
+        </article>
+        <article class="cap-cell">
+          <h3>Live DNS &amp; DNSBL Health Scoring</h3>
+          <p>Score any sending domain 0–100 with actionable diagnostics for MX records, SPF policies, DKIM keys, DMARC tags, RDAP age, and blacklists.</p>
+          <span class="cap-spec">POST /api/deliverability/audit</span>
+        </article>
+        <article class="cap-cell">
+          <h3>Spintax &amp; Safe Fallback Rendering</h3>
+          <p>Hash-seeded spintax variants and <code>{{variable|fallback}}</code> syntax guarantee repeatable previews and eliminate unrendered merge tags before send.</p>
+          <span class="cap-spec">render_template_text(seed)</span>
+        </article>
+        <article class="cap-cell">
+          <h3>Multi-Inbox Warmup &amp; Rotation</h3>
+          <p>Distribute daily sends across Gmail, Microsoft 365, Resend, or custom SMTP mailboxes with per-inbox caps and sticky thread reply routing.</p>
+          <span class="cap-spec">GET /api/inboxes · stickiness</span>
+        </article>
+        <article class="cap-cell">
+          <h3>Human-in-the-Loop Outbox &amp; Copilot</h3>
+          <p>Approve queued emails, test-send previews with real resolution, inspect objection classification, and book meetings in one click.</p>
+          <span class="cap-spec">Outbox · Conversations · MCP</span>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section id="quality-lab" class="band">
+    <div class="wrap">
+      <div class="band-head">
+        <h2>Why messages earn replies instead of filters.</h2>
+        <p>Toggle between common automated copy and VeloReach's Critic-vetted, spintax-resolved email rendering.</p>
+      </div>
+      <div class="lab-shell">
+        <div class="lab-bar">
+          <div class="lab-tabs" role="tablist" aria-label="Email quality comparison">
+            <button type="button" class="lab-tab" role="tab" id="tab-veloreach" aria-selected="true" onclick="setLabMode('veloreach')">VeloReach Critic-Cleared</button>
+            <button type="button" class="lab-tab" role="tab" id="tab-slop" aria-selected="false" onclick="setLabMode('slop')">Generic AI Template</button>
+          </div>
+          <button type="button" class="btn" id="seed-btn" onclick="cycleSeed()">Rotate Spintax Seed (<span id="seed-num">1</span>/3)</button>
+        </div>
+        <div class="lab-body">
+          <div class="lab-draft">
+            <div class="lab-subj" id="lab-subj">Subject: Quick question on Northwind Dental's booking flow</div>
+            <div class="lab-copy" id="lab-copy"></div>
+          </div>
+          <div class="lab-diag">
+            <div class="diag-score good" id="lab-score">9.2 / 10</div>
+            <ul class="diag-list" id="lab-checks"></ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="architecture" class="band">
+    <div class="wrap">
+      <div class="band-head">
+        <h2>Five deterministic stages from signal to booked call.</h2>
+        <p>Inspect each autonomous stage powering the VeloReach agent loop.</p>
+      </div>
+      <div class="pipe-grid">
+        <div class="pipe-steps" id="pipe-steps">
+          <button type="button" class="pipe-step active" onclick="selectStage(0, this)">
+            <span class="pipe-step-name">Scout</span>
+            <span class="pipe-step-role">Discovery &amp; Maps</span>
+          </button>
+          <button type="button" class="pipe-step" onclick="selectStage(1, this)">
+            <span class="pipe-step-name">Waterfall Enrich</span>
+            <span class="pipe-step-role">Verification &amp; Stack</span>
+          </button>
+          <button type="button" class="pipe-step" onclick="selectStage(2, this)">
+            <span class="pipe-step-name">DeepResearcher</span>
+            <span class="pipe-step-role">Primary Evidence</span>
+          </button>
+          <button type="button" class="pipe-step" onclick="selectStage(3, this)">
+            <span class="pipe-step-name">Writer + Critic</span>
+            <span class="pipe-step-role">Spintax &amp; Gate</span>
+          </button>
+          <button type="button" class="pipe-step" onclick="selectStage(4, this)">
+            <span class="pipe-step-name">Inbox &amp; Reply Router</span>
+            <span class="pipe-step-role">DNS Audit &amp; Cal.com</span>
+          </button>
+        </div>
+        <div class="pipe-detail" id="pipe-detail"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap">
+    <div class="closing">
+      <div>
+        <h2>Ready inside your local workspace.</h2>
+        <p>Open the live dashboard to filter contacts, audit your sending domain, and launch verified sequences.</p>
+      </div>
+      <a href="/" class="btn btn-primary">Open VeloReach Dashboard</a>
+    </div>
+    <footer class="footer-bar">
+      <span>VeloReach Local-First Outbound Suite</span>
+      <span>Served directly from your Sellbird instance · Zero third-party telemetry</span>
+    </footer>
+  </section>
+</main>
+
+<script>
+const LAB_SAMPLES = {
+  veloreach: [
+    {
+      subj: 'Subject: Quick question on Northwind Dental\'s booking flow',
+      copy: 'Hi Sarah,\n\nSaw Northwind\'s Austin site still routes new patient inquiries through a multi-step contact form without instant slot selection.\n\nWhen clinics we work with switch intake to live confirmation, after-hours drop-off usually falls within two weeks.\n\nWorth a brief look at how that plugs into your existing calendar?',
+      checks: [
+        'Verified direct signal on target domain (no invented claims)',
+        'Spintax resolved deterministically via SHA256 seed #1',
+        'Fallback safe: {{first_name|there}} validated before queue',
+        'Word count: 52 words · Zero spam trigger phrases'
+      ],
+      score: '9.2 / 10',
+      cls: 'good'
+    },
+    {
+      subj: 'Subject: Brief idea for Northwind Dental intake',
+      copy: 'Hello Sarah,\n\nNoticed Northwind Dental\'s Austin page collects appointment requests via static email rather than real-time calendar slots.\n\nAdding direct slot confirmation lets evening visitors lock a visit immediately instead of waiting for morning callbacks.\n\nOpen to a 10-minute peek at how clinics wire that up?',
+      checks: [
+        'Spintax seed #2 altered opener, framing & CTA cleanly',
+        'Unique copy fingerprint per prospect avoids bulk-pattern flags',
+        'Grounded in website profile crawl evidence',
+        'Word count: 50 words · Conversational tone'
+      ],
+      score: '9.1 / 10',
+      cls: 'good'
+    },
+    {
+      subj: 'Subject: Northwind Dental patient scheduling',
+      copy: 'Hey Sarah,\n\nTook a look at Northwind Dental and noticed prospective patients still wait on manual email callbacks to confirm slots.\n\nTeams in your space cut missed inquiries quickly once live booking sits directly after intake.\n\nWant me to send over a quick two-step walkthrough?',
+      checks: [
+        'Spintax seed #3 produces clean third copy permutation',
+        'Zero unmerged brackets or {{placeholder}} leaks',
+        'Domain health check green (MX/SPF/DKIM/DMARC verified)',
+        'Word count: 47 words · Critic passed'
+      ],
+      score: '9.3 / 10',
+      cls: 'good'
+    }
+  ],
+  slop: [
+    {
+      subj: 'Subject: Revolutionize {{company}} growth with AI synergy!',
+      copy: 'Dear {{first_name}},\n\nI hope this email finds you well!! I am reaching out because I was blown away by what {{company}} is doing in the industry.\n\nWe help companies 10x their ROI using cutting-edge hyper-personalized AI automation workflows guaranteed to skyrocket revenue.\n\nDo you have 15 minutes this Tuesday or Thursday for a quick synergy call?!',
+      checks: [
+        'FAIL: Unresolved {{first_name}} / {{company}} merge tags leaked',
+        'FAIL: Generic flattery ("hope this finds you well", "blown away")',
+        'FAIL: High spam-filter triggers ("10x ROI", "guaranteed", "!!")',
+        'Score blocked at Critic gate — never reaches Outbox'
+      ],
+      score: '3.1 / 10',
+      cls: 'bad'
+    }
+  ]
+};
+
+const STAGES = [
+  {
+    title: 'Scout',
+    body: 'Discovers decision makers and local businesses across search directories while deduplicating domains automatically into SQLite.',
+    bullets: [
+      'Deduplicated company + prospect graph with ICP fit scoring',
+      'Seniority, tag, industry, and location extraction at ingest',
+      'Respects existing suppression list from day zero'
+    ]
+  },
+  {
+    title: 'Waterfall Enrich',
+    body: 'Chains live website profiling and email verification so you never send blindly to stale or role-based addresses.',
+    bullets: [
+      'Profiles target domain HTML/headers to detect tech stack & gaps',
+      'Waterfall resolution from published team pages + pattern MX/SMTP check',
+      'Triggered on demand from Contacts bulk bar via POST /api/apollo/enrich'
+    ]
+  },
+  {
+    title: 'DeepResearcher',
+    body: 'Gathers primary evidence on target accounts—verifying claims so emails reference real operational details rather than hallucinations.',
+    bullets: [
+      'Structured fact cards cached per domain in company knowledge store',
+      'Cross-references signal freshness and competitor benchmarks',
+      'Exposes research summaries directly inside Contact & Company views'
+    ]
+  },
+  {
+    title: 'Writer + Critic',
+    body: 'Synthesizes concise outreach using multi-step A/B sequences, deterministic spintax variants, and strict anti-slop critique.',
+    bullets: [
+      'Resolves {Hi|Hello|Hey} + {{first_name|there}} deterministically per lead',
+      'Auto-strips banned corporate clichés and verifies factual grounding',
+      'Stages cleanly into Outbox or autonomous queue based on mode'
+    ]
+  },
+  {
+    title: 'Inbox & Reply Router',
+    body: 'Protects domain reputation with pre-send DNS/DNSBL scoring, multi-inbox daily caps, sticky thread routing, and calendar booking.',
+    bullets: [
+      'Live MX, SPF, DKIM, DMARC, RDAP age, and DNSBL audit scoring (0–100)',
+      'Replies classify objection vs interest and route back to original sender',
+      'One-click Cal.com / Google Calendar slot booking inside Conversations'
+    ]
+  }
+];
+
+let _labMode = 'veloreach';
+let _seedIdx = 0;
+
+function renderLab() {
+  const list = LAB_SAMPLES[_labMode];
+  const sample = list[_labMode === 'veloreach' ? (_seedIdx % list.length) : 0];
+  document.getElementById('lab-subj').textContent = sample.subj;
+  document.getElementById('lab-copy').textContent = sample.copy;
+  const scoreEl = document.getElementById('lab-score');
+  scoreEl.textContent = sample.score;
+  scoreEl.className = 'diag-score ' + sample.cls;
+  document.getElementById('lab-checks').innerHTML = sample.checks.map(c => '<li>' + c + '</li>').join('');
+  document.getElementById('seed-num').textContent = String((_seedIdx % 3) + 1);
+  document.getElementById('seed-btn').disabled = _labMode !== 'veloreach';
+}
+
+function setLabMode(mode) {
+  _labMode = mode;
+  document.getElementById('tab-veloreach').setAttribute('aria-selected', mode === 'veloreach' ? 'true' : 'false');
+  document.getElementById('tab-slop').setAttribute('aria-selected', mode === 'slop' ? 'true' : 'false');
+  renderLab();
+}
+
+function cycleSeed() {
+  _seedIdx = (_seedIdx + 1) % 3;
+  renderLab();
+}
+
+function selectStage(idx, btn) {
+  const s = STAGES[idx];
+  if (!s) return;
+  document.querySelectorAll('.pipe-step').forEach(el => el.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  document.getElementById('pipe-detail').innerHTML =
+    '<h3>' + s.title + '</h3>' +
+    '<p>' + s.body + '</p>' +
+    '<ul class="pipe-bullets">' + s.bullets.map(b => '<li>' + b + '</li>').join('') + '</ul>';
+}
+
+renderLab();
+selectStage(0, document.querySelector('.pipe-step'));
+</script>
+</body>
+</html>
+

@@ -386,3 +386,82 @@ def check_send_history(total_sent: int, bounces: int) -> Check:
     rate = bounces / total_sent
     status = OK if rate <= MAX_BOUNCE_RATE else FAIL
     return Check("Bounce rate", status, f"{rate:.1%} ({bounces}/{total_sent}); keep it under {MAX_BOUNCE_RATE:.0%}.")
+
+
+def deliverability_audit(
+    domain: str,
+    *,
+    dkim_selector: str = "",
+    smtp_host: str = "",
+    include_age: bool = True,
+    include_blocklists: bool = True,
+) -> dict:
+    """Run full DNS + blocklist + domain-age audit and score cold-email readiness (0-100)."""
+    clean = (domain or "").strip().lower().removeprefix("www.")
+    if "@" in clean:
+        clean = clean.split("@", 1)[1].strip()
+    if not clean or not DOMAIN_RE.fullmatch(clean):
+        return {
+            "ok": False,
+            "domain": clean,
+            "score": 0,
+            "grade": "F",
+            "ready_for_cold_email": False,
+            "summary": "Enter a valid sending domain (e.g. acme.com).",
+            "checks": [],
+        }
+
+    checks: list[Check] = dns_checks(clean, dkim_selector=dkim_selector)
+    if include_blocklists:
+        checks.extend(check_domain_blocklists(clean))
+        if smtp_host:
+            checks.extend(check_ip_blocklists(smtp_host))
+    if include_age:
+        checks.append(check_domain_age(clean))
+
+    score = 100
+    for c in checks:
+        if c.unknown:
+            continue
+        lname = c.name.lower()
+        if c.status == FAIL:
+            if "blocklist" in lname or lname.startswith("ip "):
+                score -= 35
+            elif lname in ("mx", "spf", "dmarc"):
+                score -= 22
+            elif lname == "dkim":
+                score -= 15
+            else:
+                score -= 12
+        elif c.status == WARN:
+            if lname in ("spf", "dmarc", "dkim"):
+                score -= 7
+            else:
+                score -= 4
+    score = max(0, min(100, score))
+    grade = "A" if score >= 90 else "B" if score >= 80 else "C" if score >= 65 else "D" if score >= 50 else "F"
+    fails = [c for c in checks if c.status == FAIL and not c.unknown]
+    warns = [c for c in checks if c.status == WARN and not c.unknown]
+    ready = (score >= 70) and not any(
+        ("blocklist" in c.name.lower() or c.name.lower() in ("mx", "spf")) and c.status == FAIL
+        for c in checks
+    )
+    if not fails and not warns:
+        summary = f"{clean} passed all authentication & reputation checks ({score}/100)."
+    elif fails:
+        summary = f"{len(fails)} critical issue(s) on {clean}: " + "; ".join(f"{c.name}" for c in fails[:3])
+    else:
+        summary = f"{clean} is usable ({score}/100) with {len(warns)} warning(s)."
+
+    return {
+        "ok": True,
+        "domain": clean,
+        "score": score,
+        "grade": grade,
+        "ready_for_cold_email": ready,
+        "summary": summary,
+        "checks": [
+            {"name": c.name, "status": c.status, "detail": c.detail, "unknown": c.unknown}
+            for c in checks
+        ],
+    }

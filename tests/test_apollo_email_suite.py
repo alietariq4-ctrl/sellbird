@@ -1,0 +1,315 @@
+"""Regression tests for Apollo multi-facet search, saved segments, waterfall enrichment,
+Spintax + fallback template rendering, DNS/DNSBL deliverability scoring, and VeloReach showcase HTML.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+import sellbird.dashboard as dash
+import sellbird.deliverability as deliv
+from sellbird.email_style import render_spintax, render_template_text
+from sellbird.models.campaign import Campaign, EmailStep
+from sellbird.models.company import Company
+from sellbird.models.prospect import Prospect
+from sellbird.state import StateManager
+
+ORIGIN = "http://127.0.0.1:5555"
+REPO_ROOT = Path(__file__).resolve().parent.parent
+WEB_DIR = REPO_ROOT / "sellbird" / "web"
+
+
+@pytest.fixture
+def apollo_env(tmp_path, monkeypatch):
+    (tmp_path / "data").mkdir()
+    db = tmp_path / "data" / "sellbird.db"
+    env_file = tmp_path / ".env"
+    env_file.write_text("GEMINI_API_KEY=AIza-test-key\n", encoding="utf-8")
+    cfg_file = tmp_path / "sellbird.local.yaml"
+    cfg_file.write_text(
+        """persona:
+  name: Ali Tariq
+  company: VeloReach Labs
+  role: Founder
+  email: ali@veloreach.io
+  linkedin: https://linkedin.com/in/alitariq
+  tone: direct
+product:
+  name: VeloReach
+  description: Autonomous outbound intelligence & email marketing suite
+  pricing: Open source
+  key_benefits:
+    - Autonomous lead discovery and DNS deliverability checks
+  objection_responses:
+    too expensive: Self-hosted with zero per-seat markup
+icp:
+  industries:
+    - saas
+  company_size: 1-100 employees
+  titles:
+    - Founder
+  geography:
+    - United States
+sender:
+  from_name: Ali Tariq
+compliance:
+  postal_address: 100 Market St, San Francisco, CA 94105
+  unsubscribe_text: Reply stop to opt out.
+""",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(dash, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(dash, "ENV_FILE", env_file)
+    monkeypatch.setattr(dash, "CONFIG_FILE", cfg_file)
+    monkeypatch.setattr(dash, "DB_PATH", db)
+    monkeypatch.setattr(dash, "PID_FILE", tmp_path / "data" / "sellbird.pid")
+    monkeypatch.setattr(dash, "LOG_FILE", tmp_path / "data" / "sellbird.log")
+    monkeypatch.setattr(dash, "_resolve_config_file", lambda: cfg_file)
+    monkeypatch.setattr(dash, "_offer_config_file", lambda: cfg_file)
+    dash.token_store.configure(tmp_path / "data" / "dashboard-token")
+    monkeypatch.setenv("GEMINI_API_KEY", "AIza-test-key")
+
+    sm = StateManager(db_path=str(db))
+    asyncio.run(sm.init_db())
+    token = dash.token_store.get()
+    headers = {"Authorization": f"Bearer {token}", "Origin": ORIGIN}
+    with TestClient(dash.app, base_url=ORIGIN, headers=headers) as client:
+        yield client, headers, sm, db
+
+
+def test_spintax_and_fallback_merge_determinism():
+    tmpl = "{Hi|Hello|Hey} {{first_name|there}}, saw {{company|your team}} scaling {outbound|pipeline}."
+    p_full = {"first_name": "Sarah", "company": "Northwind Labs"}
+    p_blank = {"first_name": "", "company": ""}
+
+    r1 = render_template_text(tmpl, p_full, seed="lead-1:1")
+    r2 = render_template_text(tmpl, p_full, seed="lead-1:1")
+    assert r1 == r2
+    assert "Sarah" in r1
+    assert "Northwind Labs" in r1
+    assert "{{" not in r1 and "}}" not in r1
+    assert "|" not in r1
+
+    rb = render_template_text(tmpl, p_blank, seed="lead-2:1")
+    assert "there" in rb
+    assert "your team" in rb
+    assert "{{" not in rb
+
+    # Different seeds pick among valid options without mutating plain single-option text
+    assert render_spintax("Plain {only_one} stays cleanly.", seed="x") == "Plain {only_one} stays cleanly."
+
+
+def test_deliverability_audit_scoring_branches(monkeypatch):
+    bad_dom = deliv.deliverability_audit("not a valid domain!!!")
+    assert bad_dom["ok"] is False
+    assert bad_dom["score"] == 0
+    assert bad_dom["grade"] == "F"
+    assert bad_dom["ready_for_cold_email"] is False
+
+    monkeypatch.setattr(
+        deliv,
+        "dns_checks",
+        lambda d, dkim_selector="": [
+            deliv.Check("MX", deliv.OK, "mx.example.com"),
+            deliv.Check("SPF", deliv.OK, "v=spf1 include:_spf.resend.com ~all"),
+            deliv.Check("DKIM", deliv.OK, "selector resend._domainkey found"),
+            deliv.Check("DMARC", deliv.OK, "p=quarantine"),
+        ],
+    )
+    monkeypatch.setattr(deliv, "check_domain_blocklists", lambda d: [deliv.Check("Blocklist", deliv.OK, "clean")])
+    monkeypatch.setattr(deliv, "check_domain_age", lambda d: deliv.Check("Domain age", deliv.OK, "420 days"))
+
+    green = deliv.deliverability_audit("acme.io")
+    assert green["ok"] is True
+    assert green["score"] == 100
+    assert green["grade"] == "A"
+    assert green["ready_for_cold_email"] is True
+    assert len(green["checks"]) == 6
+
+    monkeypatch.setattr(
+        deliv,
+        "dns_checks",
+        lambda d, dkim_selector="": [
+            deliv.Check("MX", deliv.FAIL, "no MX records"),
+            deliv.Check("SPF", deliv.WARN, "softfail missing"),
+        ],
+    )
+    monkeypatch.setattr(
+        deliv,
+        "check_domain_blocklists",
+        lambda d: [deliv.Check("DNSBL Blocklist", deliv.FAIL, "listed on dbl.spamhaus.org")],
+    )
+    red = deliv.deliverability_audit("badmail.io", include_age=False)
+    assert red["ready_for_cold_email"] is False
+    assert red["score"] < 50
+    assert red["grade"] == "F"
+
+
+def test_apollo_search_segments_enrich_and_launch_endpoints(apollo_env, monkeypatch):
+    client, _, sm, _ = apollo_env
+
+    async def _seed():
+        await sm.add_company(
+            Company(
+                id="c-react",
+                name="ReactFlow AI",
+                domain="reactflow.ai",
+                location="Austin, TX",
+                industry="SaaS",
+                tech_stack=["react", "hubspot"],
+            )
+        )
+        await sm.add_company(
+            Company(
+                id="c-shop",
+                name="ShopifyLocal",
+                domain="shopifylocal.com",
+                location="Chicago, IL",
+                industry="Retail",
+                tech_stack=["shopify"],
+            )
+        )
+        await sm.add_prospect(
+            Prospect(
+                id="p1",
+                company_id="c-react",
+                first_name="Maya",
+                last_name="Lin",
+                email="maya@reactflow.ai",
+                email_status="verified",
+                title="Co-Founder",
+                seniority="founder",
+                company="ReactFlow AI",
+                score=92,
+                tags="saas, hot",
+                status="new",
+            )
+        )
+        await sm.add_prospect(
+            Prospect(
+                id="p2",
+                company_id="c-shop",
+                first_name="Liam",
+                last_name="Brooks",
+                email="",
+                email_status="unknown",
+                title="Marketing Manager",
+                seniority="manager",
+                company="ShopifyLocal",
+                score=54,
+                tags="retail",
+                status="new",
+            )
+        )
+
+    asyncio.run(_seed())
+
+    # Multi-facet search: seniority + tech + min_score
+    r = client.get("/api/apollo/search?seniority=founder&tech=hubspot&min_score=80")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["total"] == 1
+    assert body["items"][0]["id"] == "p1"
+    assert "hubspot" in body["items"][0]["company_tech_stack"]
+
+    # Saved smart segments CRUD
+    seg_create = client.post(
+        "/api/segments",
+        json={"name": "Hot Founders", "entity_type": "prospect", "filters": {"seniority": "founder", "min_score": 80}},
+    )
+    assert seg_create.status_code == 200
+    seg_id = seg_create.json()["id"]
+
+    segs = client.get("/api/segments?entity_type=prospect").json()
+    assert segs["total"] == 1
+    assert segs["items"][0]["filters"]["seniority"] == "founder"
+
+    assert client.delete(f"/api/segments/{seg_id}").status_code == 200
+    assert client.get("/api/segments?entity_type=prospect").json()["total"] == 0
+
+    # Waterfall enrichment updates missing email for p2
+    import sellbird.integrations.email_finder as ef
+
+    async def _fake_find(first, last, domain, verify=True, env=None, state=None):
+        return SimpleNamespace(email=f"{first.lower()}@{domain}", status="verified")
+
+    monkeypatch.setattr(ef, "find_email", _fake_find)
+    enr = client.post(
+        "/api/apollo/enrich",
+        json={"prospect_ids": ["p2"], "verify_emails": True, "profile_sites": False},
+    )
+    assert enr.status_code == 200
+    eb = enr.json()
+    assert eb["success"] is True
+    assert eb["verified"] == 1
+
+    updated_p2 = asyncio.run(sm.get_prospect("p2"))
+    assert updated_p2 is not None and updated_p2.email == "liam@shopifylocal.com"
+
+    # Deliverability endpoint
+    monkeypatch.setattr(
+        deliv,
+        "deliverability_audit",
+        lambda domain, **kw: {
+            "ok": True,
+            "domain": domain or "veloreach.io",
+            "score": 94,
+            "grade": "A",
+            "ready_for_cold_email": True,
+            "summary": "All core checks passed.",
+            "checks": [{"name": "MX", "status": "ok", "detail": "mx1.resend.com", "unknown": False}],
+        },
+    )
+    audit_res = client.post("/api/deliverability/audit", json={"domain": "veloreach.io"})
+    assert audit_res.status_code == 200
+    assert audit_res.json()["grade"] == "A"
+
+    # Campaign launch resolves spintax + fallback deterministically
+    async def _add_camp():
+        c = Campaign(
+            id="camp-spintax",
+            name="Spintax Sequence",
+            channel="email",
+            sequence=[
+                EmailStep(
+                    step=1,
+                    delay_days=0,
+                    subject="{Quick note|Hello} for {{company|your team}}",
+                    body="{Hi|Hey} {{first_name|there}}, let us connect about {{company}}.",
+                )
+            ],
+            status="draft",
+            prospect_ids=["p1"],
+            target_tags="saas",
+        )
+        return await sm.add_campaign(c)
+
+    cid = asyncio.run(_add_camp())
+    launch_res = client.post(f"/api/campaigns/{cid}/launch")
+    assert launch_res.status_code == 200
+    assert launch_res.json()["queued_emails"] >= 1
+
+    msgs = asyncio.run(sm.get_outbox(status="pending_review"))
+    launched = [m for m in msgs if m["prospect_id"] == "p1" and m["campaign_id"] == cid]
+    assert launched
+    assert "{{" not in launched[0]["subject"] and "{{" not in launched[0]["body"]
+    assert "|" not in launched[0]["subject"] and "|" not in launched[0]["body"]
+    assert "Maya" in launched[0]["body"]
+
+
+def test_welcome_showcase_served_and_csp_clean(apollo_env):
+    client, _, _, _ = apollo_env
+    r = client.get("/static/welcome.html")
+    assert r.status_code == 200
+    assert "text/html" in r.headers.get("content-type", "")
+    html = r.text
+    assert "veloreach" in html.lower()
+    assert "https://fonts.googleapis.com" not in html
+    assert "https://cdn." not in html
+    assert "/static/fonts/geist.woff2" in html
