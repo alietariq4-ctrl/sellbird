@@ -4478,6 +4478,75 @@ async def draft_campaign_steps(request: Request):
         await _close_brain(brain)
 
 
+@app.post("/api/campaigns/preview")
+async def preview_campaign_step_api(request: Request):
+    """Render Spintax + fallback merge tags against a real prospect and run anti-slop style checks."""
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"success": False, "message": "Invalid JSON body."}, status_code=400)
+    if not isinstance(body, dict):
+        return JSONResponse({"success": False, "message": "Request body must be an object."}, status_code=400)
+
+    raw_subj = str(body.get("subject") or "")
+    raw_body = str(body.get("body") or "")
+    step_num = max(1, int(body.get("step") or 1))
+    seed_val = str(body.get("seed") or "1").strip() or "1"
+    prospect_id = str(body.get("prospect_id") or "").strip()
+
+    from sellbird.email_style import render_template_text, style_problems, tidy, words
+    from sellbird.gate import MERGE_TAG_RE
+
+    state = _state()
+    await state.init_db()
+    target = await state.get_prospect(prospect_id) if prospect_id else None
+    if target is None:
+        rows = await query_db("SELECT id FROM prospects ORDER BY score DESC, created_at DESC LIMIT 1")
+        if rows:
+            target = await state.get_prospect(rows[0]["id"])
+    is_sample = False
+    if target is None:
+        is_sample = True
+        target = {
+            "id": "sample-lead",
+            "first_name": "Sarah",
+            "last_name": "Chen",
+            "company": "Northwind Labs",
+            "title": "Co-Founder",
+            "email": "sarah@northwind.io",
+            "industry": "SaaS",
+        }
+        pid = "sample-lead"
+        pname = "Sarah Chen (sample)"
+        names = ("Sarah", "Chen", "Northwind Labs")
+    else:
+        pid = target.id
+        pname = (" ".join([target.first_name or "", target.last_name or ""]).strip() or target.email or target.id)
+        if target.company:
+            pname = f"{pname} · {target.company}"
+        names = tuple(x for x in (target.first_name, target.last_name, target.company) if x)
+
+    step_seed = f"{pid}:{step_num}:{seed_val}"
+    rendered_subj = render_template_text(raw_subj, target, seed=step_seed).strip()
+    rendered_body = tidy(render_template_text(raw_body, target, seed=step_seed))
+
+    issues = []
+    if MERGE_TAG_RE.search(f"{rendered_subj}\n{rendered_body}"):
+        issues.append("contains an unresolved {{merge}} placeholder — add a fallback like {{first_name|there}}")
+    issues.extend(style_problems(rendered_subj, rendered_body, kind="cold", step=step_num, names=names))
+
+    return {
+        "success": True,
+        "subject": rendered_subj,
+        "body": rendered_body,
+        "word_count": words(rendered_body),
+        "prospect_label": pname,
+        "is_sample": is_sample,
+        "issues": issues,
+        "passed": len(issues) == 0,
+    }
+
+
 @app.post("/api/campaigns")
 async def create_campaign_api(request: Request):
     """Create a custom multi-step campaign from the dashboard."""

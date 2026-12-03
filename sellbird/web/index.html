@@ -654,9 +654,11 @@
       <button type="button" class="spintax-chip" onclick="insertBuilderToken('{{first_name|there}}')">{{first_name|there}}</button>
       <button type="button" class="spintax-chip" onclick="insertBuilderToken('{{company}}')">{{company}}</button>
       <button type="button" class="spintax-chip" onclick="insertBuilderToken('{Hi|Hello|Hey}')">{Hi|Hello|Hey}</button>
-      <button type="button" class="spintax-chip" onclick="insertBuilderToken('{quick question|quick idea|brief note}')">{quick question|quick idea}</button>
+      <button type="button" class="spintax-chip" onclick="insertBuilderToken('{scheduling idea|brief note|two-minute peek}')">{opener spintax}</button>
       <button type="button" class="spintax-chip" onclick="insertBuilderToken('{Worth a quick chat?|Open to a 10-min peek?}')">{CTA spintax}</button>
+      <button type="button" class="btn btn-secondary btn-sm" style="margin-left:auto" id="cb-preview-btn" onclick="previewBuilderStep(0, this)">Preview &amp; Lint</button>
     </div>
+    <div id="cb-preview-box"></div>
     <div id="cb-steps"></div>
   </div>
   <div class="modal-foot">
@@ -726,6 +728,8 @@
     <div id="cd-history" class="cd-history-box"></div>
   </div>
   <div class="modal-foot">
+    <button class="btn btn-secondary" id="cd-enrich-btn" onclick="enrichEditingContact(this)" title="Verify email &amp; inspect company website">Waterfall Enrich</button>
+    <div style="flex:1"></div>
     <button class="btn btn-secondary" onclick="closeContactDetailModal()">Close</button>
     <button class="btn btn-primary" id="cd-save-btn" onclick="saveContactDetail(this)">Save Changes</button>
   </div>

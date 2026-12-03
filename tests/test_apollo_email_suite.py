@@ -313,3 +313,81 @@ def test_welcome_showcase_served_and_csp_clean(apollo_env):
     assert "https://fonts.googleapis.com" not in html
     assert "https://cdn." not in html
     assert "/static/fonts/geist.woff2" in html
+
+
+def test_campaign_preview_and_explicit_bulk_enroll(apollo_env):
+    client, _, sm, _ = apollo_env
+
+    async def _seed():
+        await sm.add_prospect(
+            Prospect(
+                id="prev-1",
+                first_name="Nadia",
+                last_name="Khan",
+                email="nadia@peakcloud.io",
+                email_status="verified",
+                company="PeakCloud",
+                score=88,
+                tags="cloud",
+                status="new",
+            )
+        )
+        c = Campaign(
+            id="camp-direct",
+            name="Direct Enroll Test",
+            channel="email",
+            sequence=[
+                EmailStep(
+                    step=1,
+                    delay_days=0,
+                    subject="{Quick idea|Brief question} for {{company|your team}}",
+                    body="PeakCloud's booking flow looks fast.\n\n{Hi|Hello} {{first_name|there}}, saw {{company}} scaling outbound. Open to a quick chat?",
+                )
+            ],
+            status="draft",
+            prospect_ids=[],
+        )
+        return await sm.add_campaign(c)
+
+    cid = asyncio.run(_seed())
+
+    # Clean preview passes style gate & resolves spintax/merge tags
+    clean_prev = client.post(
+        "/api/campaigns/preview",
+        json={
+            "subject": "{Quick note|Brief idea} for {{company}}",
+            "body": "{{company}} launched two integrations recently.\n\n{Hi|Hey} {{first_name|there}}, noticed {{company}} shipping fast. Worth a brief chat?",
+            "prospect_id": "prev-1",
+            "seed": "2",
+        },
+    )
+    assert clean_prev.status_code == 200
+    cb = clean_prev.json()
+    assert cb["success"] is True
+    assert cb["passed"] is True
+    assert "PeakCloud" in cb["subject"] and "Nadia" in cb["body"]
+    assert "{{" not in cb["body"] and "|" not in cb["body"]
+
+    # AI-slop preview catches unresolved tags & style violations
+    slop_prev = client.post(
+        "/api/campaigns/preview",
+        json={
+            "subject": "Let us revolutionize your business today with synergy!!",
+            "body": "We guarantee 10x synergy!! Check {{unknown_var}} right now!",
+            "prospect_id": "prev-1",
+            "seed": "1",
+        },
+    )
+    assert slop_prev.status_code == 200
+    sb = slop_prev.json()
+    assert sb["passed"] is False
+    assert any("unresolved" in it.lower() for it in sb["issues"])
+    assert any("exclamation" in it.lower() or "ai-written" in it.lower() for it in sb["issues"])
+
+    # Direct bulk enrollment via explicit prospect_ids (used by Contacts Bulk Bar)
+    enroll = client.post(f"/api/campaigns/{cid}/launch", json={"prospect_ids": ["prev-1"]})
+    assert enroll.status_code == 200
+    eb = enroll.json()
+    assert eb["success"] is True
+    assert eb["queued_prospects"] == 1
+    assert eb["queued_emails"] == 1

@@ -4387,6 +4387,9 @@ async function loadProspects(ensureId) {
     loadSuppressions(_suppressionsOpen),
   ]);
   if (!data) { el.innerHTML = offlineState(); return; }
+  if (!(_campaigns && _campaigns.length)) {
+    api('/api/campaigns').then(c => { if (Array.isArray(c)) { _campaigns = c; renderContactsBulkBar(); } }).catch(() => {});
+  }
   if (segRes && Array.isArray(segRes.items)) _apolloSegments = segRes.items;
   let rowsList = [];
   if (useApollo && Array.isArray(data.items)) {
@@ -4736,9 +4739,18 @@ function renderContactsBulkBar() {
   if (!bar) return;
   if (!_contactSelected.size) { bar.innerHTML = ''; return; }
   const count = _contactSelected.size;
+  const campOpts = (_campaigns || []).map(c =>
+    '<option value="' + escHtml(c.id) + '">' + escHtml(c.name || 'Untitled') + ' (' + escHtml(c.status || 'draft') + ')</option>'
+  ).join('');
   bar.innerHTML = '<div class="contacts-bulk-bar">' +
     '<span class="bulk-count">' + count + ' selected</span>' +
     '<button class="btn btn-primary btn-sm" onclick="enrichSelectedContacts(this)" title="Verify emails &amp; inspect company website tech stack">Waterfall Enrich</button>' +
+    (campOpts
+      ? '<span class="bulk-enroll-group">' +
+          '<select class="form-input form-input-sm" id="bulk-campaign-select" aria-label="Target campaign">' + campOpts + '</select>' +
+          '<button type="button" class="btn btn-secondary btn-sm" onclick="bulkEnrollSelectedContacts(this)">Enroll in Campaign</button>' +
+        '</span>'
+      : '') +
     '<input type="text" class="form-input form-input-sm" id="bulk-tag-input" placeholder="tag (e.g. saas, vip)" autocomplete="off">' +
     '<button class="btn btn-secondary btn-sm" onclick="bulkContactAction(\'tag\', this)">Add Tag</button>' +
     '<button class="btn btn-ghost btn-sm" onclick="bulkContactAction(\'untag\', this)">Remove Tag</button>' +
@@ -4748,6 +4760,35 @@ function renderContactsBulkBar() {
       (_armedBulkDelete ? 'Confirm Delete ' + count + '?' : 'Delete') + '</button>' +
     '<button class="btn btn-ghost btn-sm" onclick="_contactSelected.clear();_armedBulkDelete=false;renderContacts()">Clear</button>' +
   '</div>';
+}
+
+async function bulkEnrollSelectedContacts(btn) {
+  const ids = [..._contactSelected];
+  const sel = document.getElementById('bulk-campaign-select');
+  const cid = sel ? sel.value : '';
+  if (!ids.length || !cid) {
+    showToast('Select contacts and a target campaign first.', 'error');
+    return;
+  }
+  const orig = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = 'Enrolling…'; }
+  try {
+    const res = await api('/api/campaigns/' + encodeURIComponent(cid) + '/launch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prospect_ids: ids }),
+    });
+    if (res && res.success) {
+      const msg = 'Staged ' + (res.queued_emails || 0) + ' email(s) across ' + (res.queued_prospects || 0) + ' contact(s) into Outbox' +
+        (res.skipped ? ' (' + res.skipped + ' skipped — verify email first).' : '.');
+      showToast(msg, (res.queued_emails || 0) > 0 ? 'success' : 'info');
+      await Promise.all([loadProspects(), loadCampaigns(), loadOutbox(), loadStats()]);
+    } else {
+      showToast(failMsg(res, 'Could not enroll contacts in campaign.'), 'error');
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = orig || 'Enroll in Campaign'; }
+  }
 }
 
 async function enrichSelectedContacts(btn) {
@@ -4881,6 +4922,13 @@ function renderContacts() {
           '" onclick="filterByContactTag(' + jsq(t) + ')" title="Filter by #' + escHtml(t) + '">' + escHtml(t) + '</button>'
         ).join('') + (extraTags ? '<span class="tag-pill">+' + extraTags + '</span>' : '') + '</div>'
       : '';
+    const techs = Array.isArray(p.company_tech_stack) ? p.company_tech_stack.slice(0, 2) : [];
+    const metaBadges = (p.seniority || techs.length)
+      ? '<div class="tag-pills">' +
+          (p.seniority ? '<span class="tech-pill">' + escHtml(String(p.seniority).replace(/_/g, ' ')) + '</span>' : '') +
+          techs.map(tk => '<span class="tech-pill">' + escHtml(tk) + '</span>').join('') +
+        '</div>'
+      : '';
     html += '<tr>' +
       '<td class="col-check"><input type="checkbox" aria-label="Select ' + escHtml(p.email || 'contact') + '"' +
         (_contactSelected.has(p.id) ? ' checked' : '') + ' onchange="toggleContactSelect(' + jsq(p.id) + ',this.checked)"></td>' +
@@ -4888,7 +4936,7 @@ function renderContacts() {
         '<div class="cell-stack"><span class="cell-main"><a href="#" onclick="openContactDetailModal(' + jsq(p.id) + ');return false">' +
           escHtml([p.first_name, p.last_name].filter(Boolean).join(' ') || p.email || 'Unnamed') + '</a></span>' +
         '<span class="cell-sub">' + escHtml(p.title) + '</span></div></div></td>' +
-      '<td class="col-company"><span>' + escHtml(p.company) + '</span>' + tagPills + '</td>' +
+      '<td class="col-company"><span>' + escHtml(p.company) + '</span>' + metaBadges + tagPills + '</td>' +
       '<td class="col-email"><div class="cell-stack"><span>' + escHtml(p.email) + '</span>' +
         '<span class="cell-sub">' + [emailTag(p).trim(), p.phone ? escHtml(p.phone) +
           (p.phone_verified ? ' <span class="verified" title="Phone verified">&#10003;</span>' : '') : '']
@@ -4988,6 +5036,27 @@ function closeContactDetailModal() {
   if (!d) return;
   d.addEventListener('click', e => { if (e.target === d) closeContactDetailModal(); });
 })();
+async function enrichEditingContact(btn) {
+  if (!_editingContactId) return;
+  const orig = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = 'Enriching…'; }
+  try {
+    const res = await api('/api/apollo/enrich', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prospect_ids: [_editingContactId], verify_emails: true, profile_sites: true }),
+    });
+    if (res && res.success) {
+      showToast('Enrichment finished (' + (res.verified || 0) + ' verified, ' + (res.profiled_companies || 0) + ' site profiled).', 'success');
+      await Promise.all([openContactDetailModal(_editingContactId), loadProspects()]);
+    } else {
+      showToast(failMsg(res, 'Could not enrich contact.'), 'error');
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = orig || 'Waterfall Enrich'; }
+  }
+}
+
 async function saveContactDetail(btn) {
   if (!_editingContactId) return;
   const val = id => (document.getElementById(id)?.value || '').trim();
@@ -5640,8 +5709,8 @@ function openCampaignBuilderModal(campaignId) {
           _showB: !!(s.subject_b || s.body_b),
         }))
       : [
-          { step: 1, delay_days: 0, subject: 'Quick question for {{company}}', body: 'Hi {{first_name}},\n\nNoticed {{company}}...\n', subject_b: '', body_b: '', _showB: false },
-          { step: 2, delay_days: 3, subject: 'Re: Quick question for {{company}}', body: 'Hi {{first_name}},\n\nWanted to bump this in case it got buried.\n', subject_b: '', body_b: '', _showB: false },
+          { step: 1, delay_days: 0, subject: '{Idea|Note} for {{company}}', body: '{{company}} stands out locally.\n\n{Hi|Hello} {{first_name|there}}, noticed a booking gap on your site.\n', subject_b: '', body_b: '', _showB: false },
+          { step: 2, delay_days: 3, subject: 'Re: Note for {{company}}', body: 'Hi {{first_name|there}},\n\nWanted to float this back up in case it got buried.\n', subject_b: '', body_b: '', _showB: false },
         ],
   };
   const title = document.getElementById('campaign-builder-title');
@@ -5654,6 +5723,9 @@ function openCampaignBuilderModal(campaignId) {
   if (tagsEl) tagsEl.value = existing ? (existing.target_tags || '') : '';
   if (fwEl) fwEl.value = existing ? (existing.framework || '') : '';
   if (goalEl) goalEl.value = '';
+  _cbPreviewSeed = 1;
+  const pbox = document.getElementById('cb-preview-box');
+  if (pbox) pbox.innerHTML = '';
   renderBuilderSteps();
   const d = document.getElementById('campaign-builder-dialog');
   if (d && d.showModal) d.showModal();
@@ -5722,6 +5794,7 @@ function renderBuilderSteps() {
             ? '<select class="form-input tpl-picker" aria-label="Insert template" onchange="insertTemplateIntoStep(' + idx + ',this)">' +
                 templatePickerOptions('Insert template…') + '</select>'
             : '') +
+          '<button type="button" class="btn btn-ghost btn-sm" onclick="previewBuilderStep(' + idx + ', this)">Preview</button>' +
           '<button type="button" class="btn btn-ghost btn-sm" onclick="toggleStepAbFields(' + idx + ')">' +
             (s._showB ? 'Hide A/B' : '+ A/B Test') + '</button>' +
           '<label class="hint muted" style="font-size:12px">Delay (days): ' +
@@ -5768,10 +5841,63 @@ function renderBuilderSteps() {
 
 let _lastBuilderInput = null;
 let _lastBuilderMeta = { idx: 0, field: 'body' };
+let _cbPreviewSeed = 1;
+let _cbPreviewIdx = 0;
 
 function trackBuilderField(el, idx, field) {
   _lastBuilderInput = el;
   _lastBuilderMeta = { idx, field };
+}
+
+async function previewBuilderStep(idx, btn) {
+  const steps = _campaignBuilder.steps || [];
+  const s = steps[idx] || steps[0];
+  const box = document.getElementById('cb-preview-box');
+  if (!s || !box) return;
+  _cbPreviewIdx = steps.indexOf(s);
+  const orig = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = 'Rendering…'; }
+  try {
+    const res = await api('/api/campaigns/preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        subject: s.subject || '',
+        body: s.body || '',
+        step: Number(s.step || (_cbPreviewIdx + 1)),
+        seed: String(_cbPreviewSeed),
+      }),
+    });
+    if (!res || !res.success) {
+      box.innerHTML = '<div class="cb-preview-box muted">Could not render preview.</div>';
+      return;
+    }
+    const badgeCls = res.passed ? 't-good' : 't-waiting';
+    const statusTxt = res.passed ? 'Passes style gate' : (res.issues.length + ' style alert(s)');
+    box.innerHTML = '<div class="cb-preview-box">' +
+      '<div class="cb-preview-head">' +
+        '<span><b>Step ' + (_cbPreviewIdx + 1) + ' Preview</b> · ' + escHtml(res.prospect_label || '') +
+          ' · <span class="mono">' + Number(res.word_count || 0) + ' words</span></span>' +
+        '<span class="inline-action-row">' +
+          '<span class="badge ' + badgeCls + '">' + escHtml(statusTxt) + '</span>' +
+          '<button type="button" class="btn btn-ghost btn-sm" onclick="cycleBuilderPreviewSeed()">Rotate Seed (#' + _cbPreviewSeed + ')</button>' +
+          '<button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById(\'cb-preview-box\').innerHTML=\'\'">Close</button>' +
+        '</span>' +
+      '</div>' +
+      '<div class="cb-preview-subj">Subject: ' + escHtml(res.subject || '(blank)') + '</div>' +
+      '<div class="cb-preview-body">' + escHtml(res.body || '') + '</div>' +
+      (res.issues && res.issues.length
+        ? '<ul class="cb-preview-issues">' + res.issues.map(it => '<li>' + escHtml(it) + '</li>').join('') + '</ul>'
+        : '') +
+    '</div>';
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = orig; }
+  }
+}
+
+function cycleBuilderPreviewSeed() {
+  _cbPreviewSeed = (_cbPreviewSeed % 3) + 1;
+  previewBuilderStep(_cbPreviewIdx);
 }
 
 function insertBuilderToken(token) {
@@ -6516,6 +6642,12 @@ function renderDomainHealthCard(defaultDomain) {
   const domVal = _domainHealthInput || defaultDomain || '';
   const r = _domainHealthResult;
   const tone = !r ? '' : (r.score >= 80 && r.ready_for_cold_email ? 'good' : r.score >= 60 ? 'wait' : 'bad');
+  const uniqueDomains = [...new Set(
+    ((_inboxes && _inboxes.inboxes) || [])
+      .map(ib => String(ib.address || '').split('@')[1] || '')
+      .map(d => d.trim().toLowerCase())
+      .filter(Boolean)
+  )];
   let body = '<div class="health-audit-card">' +
     '<div class="health-audit-head">' +
       '<div>' +
@@ -6530,7 +6662,14 @@ function renderDomainHealthCard(defaultDomain) {
           'aria-label="Sending domain" style="width:190px;height:34px;font-size:13px" oninput="_domainHealthInput=this.value">' +
         '<button type="submit" class="btn btn-secondary btn-sm" id="dh-audit-btn">Run DNS Audit</button>' +
       '</form>' +
-    '</div>';
+    '</div>' +
+    (uniqueDomains.length
+      ? '<div class="dh-domain-chips"><span class="apollo-segments-label">Inbox domains:</span>' +
+          uniqueDomains.map(dom =>
+            '<button type="button" class="spintax-chip" onclick="_domainHealthInput=' + jsq(dom) + ';renderDomainHealthCard(' + jsq(dom) + ');runDomainHealthAudit(document.getElementById(\'dh-audit-btn\'))">@' + escHtml(dom) + '</button>'
+          ).join('') +
+        '</div>'
+      : '');
   if (r && Array.isArray(r.checks) && r.checks.length) {
     body += '<div class="health-audit-grid">' +
       r.checks.map(c => {
