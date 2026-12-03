@@ -12,11 +12,16 @@
   font-family: 'Geist Mono'; font-style: normal; font-weight: 400 500;
   font-display: swap; src: url('/static/fonts/geist-mono.woff2') format('woff2');
 }
+@font-face {
+  font-family: 'Newsreader'; font-style: normal italic; font-weight: 300 700;
+  font-display: swap; src: url('/static/fonts/newsreader.woff2') format('woff2');
+}
 
 /* ── Tokens ──────────────────────────────────────────────────── */
 
 :root {
   --sans: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --serif: 'Newsreader', Georgia, serif;
   --mono: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace;
 
   /* Type scale: size / line-height pairs, by role. */
@@ -273,7 +278,8 @@ svg.icon { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: no
   color: var(--text); text-decoration: none; border-radius: var(--r-sm);
   padding: 4px 2px;
 }
-.brand-lockup svg { width: 22px; height: 14px; flex: none; color: var(--text); }
+.brand-lockup svg { width: 22px; height: 14px; flex: none; color: var(--accent); transition: transform 180ms var(--ease-out); }
+.brand-lockup a:hover svg { transform: translateX(1px) translateY(-0.5px); }
 .brand .tagline { display: none; }
 .rail-toggle {
   width: 28px; height: 28px; flex: none;
@@ -548,10 +554,10 @@ main.content { min-width: 0; padding: 0 0 96px; }
   display: flex; flex-direction: column; gap: 4px; min-width: 0;
 }
 .kpi-label { font-size: var(--fs-ui); color: var(--text-2); display: flex; align-items: center; gap: 6px; }
-.kpi-value { font-size: var(--fs-kpi); font-weight: 600; letter-spacing: -0.03em; line-height: 1.1; }
+.kpi-value { font-size: var(--fs-kpi); font-weight: 600; letter-spacing: -0.03em; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .kpi-value.zero { color: var(--text-3); }
 .kpi-main { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--sp-3); min-height: 32px; }
-.kpi-note { font-size: var(--fs-caption); color: var(--text-3); }
+.kpi-note { font-size: var(--fs-caption); color: var(--text-3); font-variant-numeric: tabular-nums; }
 .kpi-note b { color: var(--text-2); font-weight: 500; }
 .spark { display: flex; align-items: flex-end; gap: 2px; height: 28px; flex: 1; max-width: 140px; justify-content: flex-end; }
 .spark i { display: block; width: 5px; min-height: 2px; border-radius: 1.5px; background: var(--chart-muted); }
@@ -1486,7 +1492,7 @@ dialog.modal {
   border: none; border-radius: var(--r-lg); background: var(--surface); color: var(--text);
   box-shadow: var(--shadow-pop); overflow: auto; overscroll-behavior: contain;
 }
-dialog.modal::backdrop { background: var(--backdrop-scrim); }
+dialog.modal::backdrop { background: var(--backdrop-scrim); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
 .modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-5) var(--sp-5) var(--sp-3); }
 .modal-head h3 { font-size: var(--fs-h3); font-weight: 600; letter-spacing: -0.015em; overflow-wrap: anywhere; }
 .modal-head .sub { font-size: var(--fs-ui); color: var(--text-2); margin-top: 4px; }
@@ -1548,9 +1554,14 @@ dialog.modal {
 }
 @media (prefers-reduced-motion: no-preference) {
   .section.active { animation: sectionReveal 180ms var(--ease-out); }
+  dialog.modal[open] { animation: modalReveal 180ms var(--ease-out); }
   @keyframes sectionReveal {
     from { opacity: 0; transform: translateY(3px); }
     to   { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes modalReveal {
+    from { opacity: 0; transform: translateY(6px) scale(0.988); }
+    to   { opacity: 1; transform: translateY(0) scale(1); }
   }
 }
 :root[data-theme='dark'] .sidebar {
@@ -1918,9 +1929,10 @@ dialog.modal.modal-wide { width: calc(100% - 32px); max-width: 780px; }
 /* ── Contacts Bulk Bar & Audience Tags ── */
 .contacts-bulk-bar {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  margin-bottom: var(--sp-3); padding: 10px 12px;
-  border-radius: var(--r-md); background: var(--surface-2);
-  border: 1px solid var(--line-strong);
+  margin-bottom: var(--sp-3); padding: 10px 14px;
+  border-radius: var(--r-md); background: var(--surface);
+  border: 1px solid var(--accent-line);
+  box-shadow: var(--shadow-border);
 }
 .contacts-bulk-bar .bulk-count { font-size: var(--fs-caption); font-weight: 600; color: var(--text); margin-right: 4px; }
 .contacts-bulk-bar .form-input-sm { height: 30px; font-size: 12px; width: 170px; padding: 4px 10px; }
