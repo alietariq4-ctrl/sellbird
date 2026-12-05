@@ -551,6 +551,10 @@ class Inboxes:
     def get(self, mailbox_id: str) -> Inbox | None:
         return self.inboxes.get(mailbox_id or MAIN)
 
+    def all(self) -> list[Inbox]:
+        """Every inbox loaded for this send cycle."""
+        return list(self.inboxes.values())
+
     def sendable(self) -> list[Inbox]:
         return [i for i in self.inboxes.values() if i.connected and not i.paused_reason]
 

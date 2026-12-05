@@ -515,3 +515,192 @@ def test_apollo_facets_batch_audit_and_campaign_schedule(apollo_env, monkeypatch
     updated = next(c for c in camps2 if c["id"] == cid)
     assert updated["schedule"]["daily_limit"] == 60
     assert updated["schedule"]["days"] == ["tue", "thu"]
+
+
+class _ScheduleCfg:
+    class persona:
+        name = "Ali"
+        email = "ali@veloreach.io"
+        company = "VeloReach"
+        role = "Founder"
+        tone = "direct"
+
+    class product:
+        name = "VeloReach"
+        description = "Outbound suite"
+        pricing = "Open"
+        key_benefits = ["Speed"]
+        objection_responses = {}
+
+    class channels:
+        class email:
+            enabled = True
+            provider = "smtp"
+            max_daily_sends = 50
+            send_to_risky = False
+            require_approval = False
+            max_bounce_rate = 0.05
+
+        class linkedin:
+            enabled = False
+
+
+class _ScheduleEnv:
+    instantly_api_key = ""
+
+
+class _FakeScheduleProvider:
+    name = "fake_smtp"
+    carries_headers = False
+
+    def __init__(self):
+        self.sent: list[dict] = []
+
+    def is_configured(self):
+        return True
+
+    async def send_email(self, to_email, subject, body, thread_ref="", in_reply_to="", **kw):
+        from sellbird.integrations.mail_provider import SendResult
+        self.sent.append({
+            "to": to_email,
+            "subject": subject,
+            "body": body,
+            "text_only": kw.get("text_only", False),
+        })
+        return SendResult(ok=True, message_id=f"<sched-{len(self.sent)}@x>", thread_ref="t1")
+
+
+@pytest.mark.asyncio
+async def test_sender_campaign_daily_limit_and_day_window(tmp_path):
+    from datetime import datetime, timezone
+    from sellbird.agents.sender import Sender
+
+    sm = StateManager(str(tmp_path / "sched.db"))
+    await sm.init_db()
+    provider = _FakeScheduleProvider()
+    sender = Sender(brain=None, state=sm, config=_ScheduleCfg(), env=_ScheduleEnv())
+    sender.provider = provider
+    sender.send_pacing = False
+
+    p1 = await sm.add_prospect(Prospect(
+        first_name="Alice", last_name="Ng", title="VP", company="Northstar",
+        email="alice@northstar.test", email_status="verified", email_verified=True, status="new",
+    ))
+    p2 = await sm.add_prospect(Prospect(
+        first_name="Bob", last_name="Lee", title="CTO", company="Beacon",
+        email="bob@beacon.test", email_status="verified", email_verified=True, status="new",
+    ))
+
+    # 1. Campaign with daily_limit=1 sends only 1 item in a cycle and holds the 2nd
+    all_days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+    c1 = Campaign(
+        id="",
+        name="Capped Campaign",
+        channel="email",
+        sequence=[EmailStep(step=1, subject="Northstar ops update", body="Hi {{first_name}}, saw your hiring update.", delay_days=0)],
+        prospect_ids=[p1, p2],
+        status="draft",
+        schedule={"days": all_days, "start_hour": "00:00", "end_hour": "23:59", "timezone": "UTC", "daily_limit": 1},
+    )
+    c1.id = await sm.add_campaign(c1)
+    now_iso = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+    out_p1 = await sm.add_outbox_item(prospect_id=p1, campaign_id=c1.id, step=1, to_email="alice@northstar.test",
+                                      subject="Northstar ops update", body="Hi Alice, saw your hiring update.", status="approved", send_at=now_iso)
+    out_p2 = await sm.add_outbox_item(prospect_id=p2, campaign_id=c1.id, step=1, to_email="bob@beacon.test",
+                                      subject="Beacon ops update", body="Hi Bob, saw your hiring update.", status="approved", send_at=now_iso)
+
+    await sender._drain_due()
+    assert len(provider.sent) == 1
+    assert (await sm.get_outbox_item(out_p1))["status"] == "sent"
+    assert (await sm.get_outbox_item(out_p2))["status"] == "approved"
+
+    # 2. Campaign restricted to a weekday that is NOT today holds all items
+    today_code = all_days[datetime.now(timezone.utc).weekday()]
+    other_day = next(d for d in all_days if d != today_code)
+    c2 = Campaign(
+        id="",
+        name="Off-Day Campaign",
+        channel="email",
+        sequence=[EmailStep(step=1, subject="Hello", body="Hi there, checking timing.", delay_days=0)],
+        prospect_ids=[p2],
+        status="draft",
+        schedule={"days": [other_day], "start_hour": "00:00", "end_hour": "23:59", "timezone": "UTC", "daily_limit": 20},
+    )
+    c2.id = await sm.add_campaign(c2)
+    out_off = await sm.add_outbox_item(prospect_id=p2, campaign_id=c2.id, step=1, to_email="bob@beacon.test",
+                                       subject="Timing check", body="Hi there, checking timing.", status="approved", send_at=now_iso)
+    # Mark p2 item from c1 as cancelled so only c2 is pending
+    await sm.update_outbox_item(out_p2, status="cancelled", error="test cleanup")
+
+    await sender._drain_due()
+    assert len(provider.sent) == 1
+    assert (await sm.get_outbox_item(out_off))["status"] == "approved"
+
+
+@pytest.mark.asyncio
+async def test_sender_campaign_stop_on_reply_false_and_text_only(tmp_path):
+    from datetime import datetime, timezone
+    from sellbird.agents.sender import Sender
+
+    sm = StateManager(str(tmp_path / "stop_text.db"))
+    await sm.init_db()
+    provider = _FakeScheduleProvider()
+    sender = Sender(brain=None, state=sm, config=_ScheduleCfg(), env=_ScheduleEnv())
+    sender.provider = provider
+    sender.send_pacing = False
+
+    replied_id = await sm.add_prospect(Prospect(
+        first_name="Clara", last_name="Vance", title="Head of Ops", company="Vance Co",
+        email="clara@vance.test", email_status="verified", email_verified=True, status="replied",
+    ))
+    opted_out_id = await sm.add_prospect(Prospect(
+        first_name="Dan", last_name="Roy", title="Ops", company="Roy Co",
+        email="dan@roy.test", email_status="verified", email_verified=True, status="opted_out",
+    ))
+
+    all_days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+    camp = Campaign(
+        id="",
+        name="Nurture Plain Text",
+        channel="email",
+        sequence=[EmailStep(step=2, subject="Following up", body="<p>Hi <b>Clara</b>, saw your team update.</p>", delay_days=2)],
+        prospect_ids=[replied_id, opted_out_id],
+        status="active",
+        schedule={
+            "days": all_days,
+            "start_hour": "00:00",
+            "end_hour": "23:59",
+            "timezone": "UTC",
+            "daily_limit": 20,
+            "stop_on_reply": False,
+            "text_only": True,
+        },
+    )
+    camp.id = await sm.add_campaign(camp)
+    now_iso = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+    out_replied = await sm.add_outbox_item(
+        prospect_id=replied_id, campaign_id=camp.id, step=2, to_email="clara@vance.test",
+        subject="Following up", body="<p>Hi <b>Clara</b>, saw your team update.</p>", status="approved", send_at=now_iso,
+    )
+    out_opted = await sm.add_outbox_item(
+        prospect_id=opted_out_id, campaign_id=camp.id, step=2, to_email="dan@roy.test",
+        subject="Following up", body="Hi Dan, saw your team update.", status="approved", send_at=now_iso,
+    )
+
+    # Handler-style reply cancellation with respect_stop_on_reply=True preserves Clara's row
+    cancelled_for_replied = await sm.cancel_pending_outbox_for_prospect(replied_id, respect_stop_on_reply=True)
+    assert cancelled_for_replied == 0
+
+    await sender._drain_due()
+    assert len(provider.sent) == 1
+    assert provider.sent[0]["to"] == "clara@vance.test"
+    assert provider.sent[0]["text_only"] is True
+    assert "<p>" not in provider.sent[0]["body"]
+    assert "<b>" not in provider.sent[0]["body"]
+    assert "Hi Clara, saw your team update." in provider.sent[0]["body"]
+
+    # Opted-out prospect MUST still be cancelled even when stop_on_reply=False
+    opted_row = await sm.get_outbox_item(out_opted)
+    assert opted_row["status"] == "cancelled"
+    sent_row = await sm.get_outbox_item(out_replied)
+    assert sent_row["status"] == "sent"

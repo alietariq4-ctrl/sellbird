@@ -288,7 +288,7 @@ async def test_deep_researcher_enforces_strict_citation_verification(state, monk
     assert report["observations_written"] == 3
 
     obs = await state.get_observations(company_id=cid, latest_only=False)
-    ev_urls = {o["evidence_url"] for o in obs if o["signal_code"] == "REGISTRY_VERIFIED"}
+    ev_urls = {o["evidence_url"] for o in obs if o.get("collector") == "researcher" and o.get("evidence_url")}
     assert "https://hallucinated-url.example/soc2" not in ev_urls
     assert "https://invented.example/team" not in ev_urls
     assert ev_urls == {"https://github.com/vektorlabs", "https://vektorlabs.io/blog/series-a"}

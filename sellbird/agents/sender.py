@@ -11,6 +11,9 @@ Native flow:
 """
 
 import asyncio
+import html
+import inspect
+import json
 import logging
 import random
 import re
@@ -767,11 +770,22 @@ class Sender:
             return body
         return body.rstrip() + "\n\n" + footer
 
-    def _outgoing_body(self, item: dict) -> str:
+    @staticmethod
+    def _strip_html_plain(body: str) -> str:
+        """Convert HTML formatting to clean plain text for text-only campaigns."""
+        text = re.sub(r"(?i)<br\s*/?>", "\n", body or "")
+        text = re.sub(r"(?i)</p\s*>", "\n\n", text)
+        text = re.sub(r"<[^>]+>", "", text)
+        text = html.unescape(text)
+        text = re.sub(r"\n{3,}", "\n\n", text)
+        return text.strip()
+
+    def _outgoing_body(self, item: dict, *, text_only: bool = False) -> str:
         """The exact body that goes out: cold email gets the footer, replies don't."""
+        raw = self._strip_html_plain(item["body"]) if text_only else item["body"]
         if item["kind"] == "sequence":
-            return self._with_footer(item["body"])
-        return item["body"]
+            return self._with_footer(raw)
+        return raw
 
     async def _follow_up_order(self, item: dict, prospect=None) -> str | tuple[str, str] | None:
         """For a follow-up: "wait" until the email before it went out and its
@@ -860,7 +874,15 @@ class Sender:
             error=f"{prefix}{retry_at:%Y-%m-%d %H:%M} UTC: {reason}"[:300])
         return retry_at
 
-    async def _blocked(self, item: dict, prospect, allow_risky: bool) -> tuple[str, str] | None:
+    async def _blocked(
+        self,
+        item: dict,
+        prospect,
+        allow_risky: bool,
+        *,
+        stop_on_reply: bool = True,
+        text_only: bool = False,
+    ) -> tuple[str, str] | None:
         """Why this email must not go out, as (status, error), or None."""
         await sync_sending_mode(self.config, self.state)   # "Turn off autopilot" counts at once
         if prospect is None:
@@ -870,8 +892,10 @@ class Sender:
         if suppressed:
             return "cancelled", f"suppressed ({suppressed})"
         if item["kind"] == "sequence":
-            # Stop-on-reply / opt-out: never continue a sequence after contact.
-            if prospect.status in STOP_STATUSES:
+            # Stop-on-reply / opt-out: never continue a sequence after contact,
+            # unless the campaign explicitly disables stop_on_reply (still block opt-out/lost/meeting/closed).
+            blocked_statuses = STOP_STATUSES if stop_on_reply else (STOP_STATUSES - {"replied"})
+            if prospect.status in blocked_statuses:
                 return "cancelled", f"prospect status '{prospect.status}'"
             # The user already emailed them by hand: whatever Sellbird staged
             # (before, during or after that) would be a second email.
@@ -881,10 +905,11 @@ class Sender:
             if item["step"] == 1 and prospect.status == "contacted":
                 return "cancelled", "already contacted"
             # Someone else at their company answered: the rest of the
-            # company gets no more cold email.
-            colleague = await self.state.colleague_who_replied(prospect.id)
-            if colleague:
-                return "cancelled", f"{COLLEAGUE_REPLIED} ({colleague})"
+            # company gets no more cold email (when stop_on_reply is active).
+            if stop_on_reply:
+                colleague = await self.state.colleague_who_replied(prospect.id)
+                if colleague:
+                    return "cancelled", f"{COLLEAGUE_REPLIED} ({colleague})"
         # Sellbird's writing rules (no dashes, no exclamation marks, no AI
         # phrases): a draft that breaks them waits for an edit instead of
         # going out. Length and shape were checked when it was written, so an
@@ -896,7 +921,7 @@ class Sender:
             logger.warning(f"Sender: holding email to {item['to_email']}: {style}")
             return "pending_review", (HELD_FOR_REVIEW + "the email " + "; ".join(style))[:300]
         gate = pre_send_check(
-            item["to_email"], item["subject"], self._outgoing_body(item),
+            item["to_email"], item["subject"], self._outgoing_body(item, text_only=text_only),
             prospect=prospect, allow_risky=allow_risky, kind=item["kind"],
             postal_address=compliance_of(self.config).postal_address,
             do_not_contact=live_do_not_contact(self.config),
@@ -1032,6 +1057,7 @@ class Sender:
         sent = 0
         sent_cold = 0
         outside_window = 0
+        held_campaign_schedule = 0
         # Set when Precleared can't be asked (allowance used up, network):
         # cold emails wait for a later cycle, replies still go out.
         compliance_paused = False
@@ -1052,11 +1078,84 @@ class Sender:
         check_seconds = 0.0
         # Several inboxes: why emails waited on their inbox, by reason.
         inbox_waits: dict[str, int] = {}
+        # Campaign schedule cache & sent counters per campaign (when schedule_json configured).
+        camp_cache: dict[str, dict | None] = {}
+        camp_sent_today: dict[str, int] = {}
+
+        async def _campaign_schedule(outbox_item: dict) -> dict:
+            cid = str(outbox_item.get("campaign_id") or "").strip()
+            if not cid or outbox_item.get("kind") != "sequence":
+                return {}
+            if cid not in camp_cache:
+                camp_cache[cid] = await self.state.get_campaign(cid)
+            camp = camp_cache[cid]
+            if not camp:
+                return {}
+            raw_sched = str(camp.get("schedule_json") or "").strip()
+            if not raw_sched or raw_sched == "{}":
+                return {}
+            sched = camp.get("schedule")
+            if isinstance(sched, dict):
+                return sched
+            try:
+                parsed = json.loads(raw_sched)
+                return parsed if isinstance(parsed, dict) else {}
+            except (ValueError, TypeError):
+                return {}
+
+        async def _campaign_schedule_allows(outbox_item: dict) -> bool:
+            sched = await _campaign_schedule(outbox_item)
+            if not sched:
+                return True
+            cid = str(outbox_item.get("campaign_id") or "").strip()
+            # 1. Per-campaign daily cap
+            try:
+                camp_cap = int(sched.get("daily_limit") or 0)
+            except (TypeError, ValueError):
+                camp_cap = 0
+            if camp_cap > 0:
+                if cid not in camp_sent_today:
+                    camp_sent_today[cid] = await self.state.count_outbox_sent_today(
+                        kind="sequence", since=since, campaign_id=cid
+                    )
+                if camp_sent_today[cid] >= camp_cap:
+                    return False
+            # 2. Per-campaign active days and hour window in campaign timezone
+            days = [str(d).strip().lower()[:3] for d in (sched.get("days") or []) if str(d).strip()]
+            start_h = str(sched.get("start_hour") or "").strip()
+            end_h = str(sched.get("end_hour") or "").strip()
+            tz_name = str(sched.get("timezone") or "UTC").strip()
+            if days or (start_h and end_h):
+                from zoneinfo import ZoneInfo
+                try:
+                    tz = ZoneInfo(tz_name)
+                except Exception:
+                    tz = timezone.utc
+                local_dt = datetime.now(tz)
+                day_names = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+                if days and day_names[local_dt.weekday()] not in days:
+                    return False
+                if start_h and end_h:
+                    cur_hm = local_dt.strftime("%H:%M")
+                    if start_h <= end_h:
+                        if not (start_h <= cur_hm <= end_h):
+                            return False
+                    else:
+                        if cur_hm < start_h and cur_hm > end_h:
+                            return False
+            return True
+
         for item in due:
             if sent >= budget:
                 break
             if self.cold_only and item["kind"] != "sequence":
                 continue  # quiet hours: replies wait for the operator's hours
+            sched = await _campaign_schedule(item)
+            stop_on_reply = sched.get("stop_on_reply", True) is not False
+            text_only = bool(sched.get("text_only"))
+            if not await _campaign_schedule_allows(item):
+                held_campaign_schedule += 1
+                continue
             provider, inbox = self.provider, None
             if inboxes is not None:
                 route = await inboxes.route(item)
@@ -1080,7 +1179,9 @@ class Sender:
             needs_check = self.precleared is not None and item["kind"] == "sequence"
 
             prospect = await self.state.get_prospect(item["prospect_id"])
-            blocked = await self._blocked(item, prospect, allow_risky)
+            blocked = await self._blocked(
+                item, prospect, allow_risky, stop_on_reply=stop_on_reply, text_only=text_only
+            )
             if blocked:
                 await self.state.update_outbox_item(
                     item["id"], status=blocked[0], error=blocked[1])
@@ -1220,13 +1321,15 @@ class Sender:
             # sets the status before it cancels) is caught here, with fresh
             # data. From now on nothing else can cancel this email.
             prospect = await self.state.get_prospect(item["prospect_id"])
-            blocked = await self._blocked(item, prospect, allow_risky)
+            blocked = await self._blocked(
+                item, prospect, allow_risky, stop_on_reply=stop_on_reply, text_only=text_only
+            )
             if blocked:
                 await self.state.update_outbox_item(
                     item["id"], status=blocked[0], error=blocked[1])
                 continue
 
-            body = self._outgoing_body(item)
+            body = self._outgoing_body(item, text_only=text_only)
             try:
                 headers = extra_headers(extensions.registry().send_headers, item)
             except SendHookError as e:
@@ -1239,7 +1342,16 @@ class Sender:
                 await self.state.update_outbox_item(item["id"], status="approved",
                                                     error=f"held: {NO_HEADERS_HOLD}")
                 continue
-            extra = {"headers": headers} if headers else {}
+            extra: dict = {"headers": headers} if headers else {}
+            if text_only:
+                try:
+                    sig_params = inspect.signature(provider.send_email).parameters
+                    if "text_only" in sig_params or any(
+                        p.kind == inspect.Parameter.VAR_KEYWORD for p in sig_params.values()
+                    ):
+                        extra["text_only"] = True
+                except (TypeError, ValueError):
+                    pass
             try:
                 result = await provider.send_email(
                     item["to_email"], item["subject"], body,
@@ -1274,6 +1386,9 @@ class Sender:
             sent += 1
             if item["kind"] == "sequence":
                 sent_cold += 1
+                cid_sent = str(item.get("campaign_id") or "").strip()
+                if cid_sent:
+                    camp_sent_today[cid_sent] = camp_sent_today.get(cid_sent, 0) + 1
             if inbox is not None:
                 inbox.sent_this_cycle += 1
                 if item["kind"] == "sequence":
@@ -1355,10 +1470,13 @@ class Sender:
         self.compliance_held = compliance_paused
         for reason, count in inbox_waits.items():
             logger.info(f"Sender: {count} email(s) wait: {reason}.")
-        if outside_window:
+        if outside_window and window is not None:
             logger.info(
                 f"Sender: {outside_window} cold email(s) wait for the recipient's "
                 f"send window ({window.start}-{window.end} their time).")
+        if held_campaign_schedule:
+            logger.info(
+                f"Sender: {held_campaign_schedule} cold email(s) held by campaign delivery schedule or daily limit.")
         if unknown_held:
             logger.info(
                 f"Sender: {unknown_held} cold email(s) wait on a fact Precleared couldn't "

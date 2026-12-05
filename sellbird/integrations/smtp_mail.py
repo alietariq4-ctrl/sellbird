@@ -145,11 +145,15 @@ class SmtpImapProvider(MailProvider):
         thread_ref: str = "",
         in_reply_to: str = "",
         headers=(),
+        text_only: bool = False,
     ) -> SendResult:
-        try:
-            sig = load_signature(self.config)
-        except SignatureError as e:
-            return SendResult(ok=False, error=f"signature: {e}"[:300])
+        if text_only:
+            sig = None
+        else:
+            try:
+                sig = load_signature(self.config)
+            except SignatureError as e:
+                return SendResult(ok=False, error=f"signature: {e}"[:300])
         address = self.smtp_from or self.identity.address or self.smtp_user
         msg = EmailMessage()
         msg["To"] = to_email

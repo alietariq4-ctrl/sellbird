@@ -203,9 +203,11 @@ class MailProvider(ABC):
         thread_ref: str = "",
         in_reply_to: str = "",
         headers: Sequence[tuple[str, str]] = (),
+        text_only: bool = False,
     ) -> SendResult:
-        """Send one plain-text email. Reply threading when refs are given.
-        ``headers`` are extra headers (only passed when ``carries_headers``)."""
+        """Send one plain-text or HTML-signature email. Reply threading when refs are given.
+        ``headers`` are extra headers (only passed when ``carries_headers``).
+        When ``text_only`` is True, omit HTML signature alternatives and inline images."""
 
     @abstractmethod
     async def get_replies(self, limit: int = 50) -> list[InboundMessage]:

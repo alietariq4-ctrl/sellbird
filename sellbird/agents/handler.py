@@ -962,7 +962,14 @@ class Handler:
         if not preserve_sequence_for_ooo:
             await self.state.update_prospect_status(prospect.id, "replied")
             try:
-                cancelled = await self.state.cancel_pending_outbox_for_prospect(prospect.id)
+                fn = self.state.cancel_pending_outbox_for_prospect
+                kwargs = {}
+                if (
+                    intent not in ("unsubscribe", "escalate", "not_interested")
+                    and "respect_stop_on_reply" in inspect.signature(fn).parameters
+                ):
+                    kwargs["respect_stop_on_reply"] = True
+                cancelled = await fn(prospect.id, **kwargs)
                 if cancelled:
                     logger.info(
                         f"Handler: cancelled {cancelled} queued email(s) for "

@@ -52,8 +52,7 @@ class Campaign(BaseModel):
         return json.dumps([s.model_dump() for s in self.sequence])
 
     def schedule_json(self) -> str:
-        merged = {**DEFAULT_SCHEDULE, **(self.schedule or {})}
-        return json.dumps(merged)
+        return json.dumps(self.schedule) if self.schedule else "{}"
 
     @classmethod
     def schedule_from_json(cls, data: str | None) -> dict[str, Any]:

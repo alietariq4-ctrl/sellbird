@@ -1812,14 +1812,53 @@ class StateManager:
                 return (await cursor.fetchone())[0]
 
     async def cancel_pending_outbox_for_prospect(
-        self, prospect_id: str, reason: str = "stop_on_reply"
+        self,
+        prospect_id: str,
+        reason: str = "stop_on_reply",
+        *,
+        respect_stop_on_reply: bool = False,
     ) -> int:
-        """Stop-on-reply: cancel everything queued for a prospect who replied."""
+        """Stop-on-reply: cancel everything queued for a prospect who replied.
+        When ``respect_stop_on_reply`` is True, keep sequence items belonging to
+        campaigns whose saved ``schedule_json`` explicitly sets ``stop_on_reply`` to false."""
+        now_iso = _utcnow().isoformat()
         async with self._connect() as db:
+            if not respect_stop_on_reply:
+                cursor = await db.execute(
+                    "UPDATE outbox SET status = 'cancelled', error = ?, updated_at = ? "
+                    "WHERE prospect_id = ? AND status IN ('pending_review', 'approved')",
+                    (reason, now_iso, prospect_id),
+                )
+                await db.commit()
+                return cursor.rowcount
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                "SELECT o.id, c.schedule_json FROM outbox o "
+                "LEFT JOIN campaigns c ON o.campaign_id = c.id "
+                "WHERE o.prospect_id = ? AND o.status IN ('pending_review', 'approved')",
+                (prospect_id,),
+            ) as cursor:
+                rows = await cursor.fetchall()
+            cancel_ids: list[str] = []
+            for r in rows:
+                raw_sched = (r["schedule_json"] or "").strip()
+                keep = False
+                if raw_sched and raw_sched != "{}":
+                    try:
+                        parsed = json.loads(raw_sched)
+                        if isinstance(parsed, dict) and parsed.get("stop_on_reply") is False:
+                            keep = True
+                    except (ValueError, TypeError):
+                        pass
+                if not keep:
+                    cancel_ids.append(r["id"])
+            if not cancel_ids:
+                return 0
+            placeholders = ",".join("?" for _ in cancel_ids)
             cursor = await db.execute(
-                "UPDATE outbox SET status = 'cancelled', error = ?, updated_at = ? "
-                "WHERE prospect_id = ? AND status IN ('pending_review', 'approved')",
-                (reason, _utcnow().isoformat(), prospect_id),
+                f"UPDATE outbox SET status = 'cancelled', error = ?, updated_at = ? "
+                f"WHERE id IN ({placeholders})",
+                (reason, now_iso, *cancel_ids),
             )
             await db.commit()
             return cursor.rowcount
@@ -2050,10 +2089,10 @@ class StateManager:
 
     async def count_outbox_sent_today(self, kind: str | None = None,
                                       since: str | None = None,
-                                      mailbox_id: str | None = None) -> int:
+                                      mailbox_id: str | None = None,
+                                      campaign_id: str | None = None) -> int:
         """Emails sent today (the UTC day, or since `since`, a naive UTC
-        ISO time); only one kind ("sequence", "reply") if given, and only
-        from one inbox if `mailbox_id` is given ('' = the main mailbox)."""
+        ISO time); filtered by kind, mailbox_id, or campaign_id if given."""
         if since:
             sql = "SELECT COUNT(*) FROM outbox WHERE status = 'sent' AND datetime(sent_at) >= datetime(?)"
             params: tuple = (since,)
@@ -2067,6 +2106,9 @@ class StateManager:
         if mailbox_id is not None:
             sql += " AND COALESCE(mailbox_id, '') = ?"
             params += (mailbox_id,)
+        if campaign_id is not None:
+            sql += " AND COALESCE(campaign_id, '') = ?"
+            params += (campaign_id,)
         async with self._connect() as db:
             async with db.execute(sql, params) as cursor:
                 return (await cursor.fetchone())[0]
