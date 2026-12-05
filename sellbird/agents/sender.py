@@ -35,7 +35,7 @@ from sellbird.integrations.precleared import (
     UNKNOWN_ATTEMPTS, UNKNOWN_RETRY_AFTER, PreclearedClient, clear_hold, record_hold,
 )
 from sellbird.integrations.signature import signature_problem
-from sellbird.email_style import style_problems
+from sellbird.email_style import render_template_text, style_problems
 from sellbird.mailboxes import Inboxes, load_inboxes
 from sellbird.sending_mode import SIGNATURE_HOLD_PREFIX, sync_sending_mode
 from sellbird.state import (
@@ -627,26 +627,33 @@ class Sender:
         return await load_inboxes(self.state, self.config, self.env, self.provider,
                                   secrets=self.secrets, cache=self._inbox_providers)
 
-    def _render(self, text: str, prospect) -> str:
-        """Fill merge variables. The pre-send gate rejects any leftovers."""
-        replacements = {
-            # A company inbox has no name; "there" keeps "Hi {{first_name}}," readable.
-            "first_name": prospect.first_name or ("there" if prospect.is_company_inbox else ""),
-            "last_name": prospect.last_name,
-            "company": prospect.company,
-            "title": prospect.title,
-            "personalization": prospect.personalization_notes,
-        }
-        # "{{company}}'s" for "Parkes Builders" should read "Builders'".
-        company = prospect.company or ""
+    def _render(self, text: str, prospect, seed: str = "") -> str:
+        """Fill merge variables, fallback tags, and spintax cleanly."""
+        company = getattr(prospect, "company", "") or ""
         if company.endswith(("s", "S")):
             for tag in ("{{company}}", "{{ company }}"):
                 text = text.replace(tag + "'s", company + "'")
                 text = text.replace(tag + "’s", company + "’")
-        for key, value in replacements.items():
-            text = text.replace("{{" + key + "}}", value or "")
-            text = text.replace("{{ " + key + " }}", value or "")
-        return text.strip()
+        notes = getattr(prospect, "personalization_notes", "") or ""
+        out = render_template_text(
+            text,
+            prospect,
+            seed=seed,
+            defaults={"personalization": notes},
+        )
+        # Preserve legacy replacement when empty fields had no explicit fallback:
+        for key, value in {
+            "first_name": (
+                getattr(prospect, "first_name", "")
+                or ("there" if getattr(prospect, "is_company_inbox", False) else "")
+            ),
+            "last_name": getattr(prospect, "last_name", "") or "",
+            "company": company,
+            "title": getattr(prospect, "title", "") or "",
+            "personalization": notes,
+        }.items():
+            out = out.replace("{{" + key + "}}", value).replace("{{ " + key + " }}", value)
+        return out.strip()
 
     async def _stage_campaign_native(self, campaign):
         """Render + schedule a draft campaign's emails into the outbox."""
@@ -671,6 +678,7 @@ class Sender:
         now = _utcnow()
         seen_emails: set[str] = set()
         window = send_window_of(self.config)
+        stage_idx = 0
 
         for prospect_id in campaign.prospect_ids:
             prospect = await self.state.get_prospect(prospect_id)
@@ -690,6 +698,8 @@ class Sender:
                 answered += 1     # their company already answered
                 continue
             seen_emails.add(email)
+            person_variant = "B" if (stage_idx % 2 == 1) else "A"
+            stage_idx += 1
 
             # With a send window, each email is planned for the recipient's
             # office hours; follow-ups keep their delay, then move into it.
@@ -704,17 +714,34 @@ class Sender:
                 send_at = now + timedelta(days=cumulative_days)
                 if window is not None:
                     send_at = next_send_time(send_at, zone, window)
+                has_b = bool(
+                    (getattr(step, "subject_b", "") or "").strip()
+                    or (getattr(step, "body_b", "") or "").strip()
+                )
+                chosen_var = person_variant if has_b else "A"
+                raw_subj = (
+                    (getattr(step, "subject_b", "") or step.subject)
+                    if chosen_var == "B"
+                    else step.subject
+                )
+                raw_body = (
+                    (getattr(step, "body_b", "") or step.body)
+                    if chosen_var == "B"
+                    else step.body
+                )
+                step_seed = f"{prospect.id}:{step.step}:{chosen_var}"
                 item_id = await self.state.add_outbox_item(
                     prospect_id=prospect.id,
                     campaign_id=campaign.id,
                     step=step.step,
                     to_email=email,
-                    subject=self._render(step.subject, prospect),
-                    body=self._render(step.body, prospect),
+                    subject=self._render(raw_subj, prospect, seed=step_seed),
+                    body=self._render(raw_body, prospect, seed=step_seed),
                     send_at=send_at.isoformat(),
                     status=initial_status,
                     provider=self.provider.name,
                     approved_by="" if require_approval else "autopilot",
+                    variant=chosen_var,
                 )
                 if item_id:
                     staged += 1

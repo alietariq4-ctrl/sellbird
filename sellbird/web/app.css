@@ -2006,7 +2006,7 @@ dialog.modal.modal-wide { width: calc(100% - 32px); max-width: 780px; }
 }
 .ca-stat {
   padding: 8px 10px; border-radius: var(--r-md);
-  background: var(--surface-2); border: 1px solid var(--line);
+  background: var(--surface); border: 1px solid var(--line);
 }
 .ca-stat .v { font-size: var(--fs-h3); font-weight: 600; color: var(--text); }
 .ca-stat .k { font-size: var(--fs-caption); color: var(--text-2); }
@@ -3102,6 +3102,98 @@ dialog.cmdk-dialog::backdrop { background: var(--backdrop-scrim); backdrop-filte
   color: var(--text-3);
   font-family: var(--mono);
   font-size: 10.5px;
+}
+
+.ab-step-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 6px;
+}
+.ab-variant-box {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  padding: 10px 12px;
+  min-width: 0;
+}
+.ab-variant-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.ab-variant-box .subject {
+  font-size: var(--fs-ui);
+  font-weight: 600;
+  margin: 0 0 6px;
+  color: var(--text);
+}
+.ab-variant-box .ab-copy {
+  font-size: var(--fs-ui);
+  color: var(--text-2);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.ab-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+.ab-compare-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  padding: 10px 12px;
+}
+.ab-compare-card.winner {
+  border-color: var(--accent-line);
+}
+.ab-compare-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--text);
+}
+.ab-bar-track {
+  height: 6px;
+  border-radius: 99px;
+  background: var(--surface-2);
+  overflow: hidden;
+  margin: 8px 0 6px;
+}
+.ab-bar-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: var(--accent);
+  transition: width 200ms var(--ease-out);
+}
+.clay-presets-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.co-contacts-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+@media (max-width: 760px) {
+  .ab-step-grid,
+  .ab-compare-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

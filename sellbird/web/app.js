@@ -4148,19 +4148,38 @@ async function showCompanyContacts(index) {
   companyDrill = true;
   const el = document.getElementById('companies-list');
   el.innerHTML = loadingState();
-  const [data, profile] = await Promise.all([
+  const needCamps = !_campaigns || !_campaigns.length;
+  const [data, profile, campList] = await Promise.all([
     api('/api/companies/' + encodeURIComponent(company.id) + '/contacts'),
     api('/api/companies/' + encodeURIComponent(company.id) + '/profile'),
+    needCamps ? api('/api/campaigns') : Promise.resolve(null),
   ]);
+  if (Array.isArray(campList)) _campaigns = campList;
   if (!data) {
     el.innerHTML = '<button class="btn btn-ghost btn-sm" onclick="loadCompanies()" style="margin-bottom:12px">' +
       '&larr; All companies</button>' + offlineState();
     return;
   }
+  const pids = (data || []).map(p => p.id).filter(Boolean);
+  const campOpts = (_campaigns || []).map(c =>
+    '<option value="' + escHtml(c.id) + '">' + escHtml(c.name || 'Untitled') + ' (' + escHtml(c.status || 'draft') + ')</option>'
+  ).join('');
+  const contactActionsHtml = pids.length
+    ? '<div class="co-contacts-toolbar">' +
+        '<button type="button" class="btn btn-secondary btn-sm" onclick="enrichCompanyContacts(' + jsq(pids) + ', this)">Verify &amp; Enrich (' + pids.length + ')</button>' +
+        (campOpts
+          ? '<select id="co-enroll-camp" class="form-input toolbar-select" aria-label="Target campaign for company contacts" style="height:30px;font-size:12px">' +
+              '<option value="">Enroll in campaign…</option>' + campOpts +
+            '</select>' +
+            '<button type="button" class="btn btn-primary btn-sm" onclick="enrollCompanyContacts(' + jsq(pids) + ', this)">Enroll All</button>'
+          : '') +
+      '</div>'
+    : '';
   let html = '<button class="btn btn-ghost btn-sm" onclick="loadCompanies()" style="margin-bottom:12px">' +
     '&larr; All companies</button>' + companyInfoCard(company, profile) +
-    '<div class="card flush"><div class="card-head"><h3>Contacts</h3>' +
-    '<span class="meta">' + escHtml([company.industry, company.location].filter(Boolean).join(' · ')) + '</span></div>';
+    '<div class="card flush"><div class="card-head"><div><h3>Contacts</h3>' +
+    '<span class="meta">' + escHtml([company.industry, company.location].filter(Boolean).join(' · ')) + '</span></div>' +
+    contactActionsHtml + '</div>';
   if (!data || !data.length) {
     html += emptyState(icon('contacts'), 'No contacts here yet',
       'VeloReach hasn\'t found a person at this company. It reads the team and about ' +
@@ -4182,6 +4201,52 @@ async function showCompanyContacts(index) {
     html += '</tbody></table></div>';
   }
   el.innerHTML = html;
+}
+
+async function enrichCompanyContacts(pids, btn) {
+  if (!Array.isArray(pids) || !pids.length) return;
+  const orig = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = 'Enriching…'; }
+  try {
+    const res = await api('/api/apollo/enrich', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prospect_ids: pids, verify_emails: true, profile_sites: true }),
+    });
+    if (res && res.success) {
+      showToast('Enriched ' + (res.processed || 0) + ' contact(s): ' + (res.verified || 0) + ' verified, ' + (res.risky || 0) + ' risky.', 'success');
+      if (companyDrill && _currentCompanyIndex >= 0) showCompanyContacts(_currentCompanyIndex);
+    } else {
+      showToast(failMsg(res, 'Company contact enrichment failed.'), 'error');
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = orig; }
+  }
+}
+
+async function enrollCompanyContacts(pids, btn) {
+  const sel = document.getElementById('co-enroll-camp');
+  const cid = sel ? sel.value : '';
+  if (!cid) { showToast('Pick a target campaign first.', 'error'); return; }
+  if (!Array.isArray(pids) || !pids.length) return;
+  const orig = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = 'Enrolling…'; }
+  try {
+    const res = await api('/api/campaigns/' + encodeURIComponent(cid) + '/launch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prospect_ids: pids }),
+    });
+    if (res && res.success) {
+      showToast('Staged ' + (res.queued_emails || 0) + ' email(s) for ' + (res.queued_prospects || 0) + ' contact(s) into Outbox.', (res.queued_emails || 0) > 0 ? 'success' : 'info');
+      await Promise.all([loadOutbox(), loadStats()]);
+      if (companyDrill && _currentCompanyIndex >= 0) showCompanyContacts(_currentCompanyIndex);
+    } else {
+      showToast(failMsg(res, 'Could not enroll company contacts.'), 'error');
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = orig || 'Enroll All'; }
+  }
 }
 
 async function submitFeedback(entityType, entityId, promptText) {
@@ -6301,6 +6366,15 @@ function renderCampaignAnalyticsPanel(c) {
   const hint = !an.sent
     ? '<div class="muted" style="margin-top:8px">No emails sent yet — stage drafts with <b>Launch to Outbox</b> and approve in <b>Outbox</b> to collect live reply &amp; A/B winner stats.</div>'
     : '';
+  const abCard = (label, v, isWin) => {
+    const rate = Math.max(0, Math.min(100, Number(v.reply_rate_pct || 0)));
+    const barW = rate > 0 ? Math.max(6, rate) : 0;
+    return '<div class="ab-compare-card' + (isWin ? ' winner' : '') + '">' +
+      '<div class="ab-compare-top"><span>Variant ' + label + (isWin ? ' · Leading' : '') + '</span><span>' + rate + '% reply</span></div>' +
+      '<div class="ab-bar-track"><div class="ab-bar-fill" style="width:' + barW + '%"></div></div>' +
+      '<div class="muted">' + Number(v.sent || 0) + ' sent &middot; ' + Number(v.pending || 0) + ' pending &middot; ' + Number(v.replies || 0) + ' replies</div>' +
+    '</div>';
+  };
   return '<div class="ca-panel" id="ca-panel-' + escHtml(c.id) + '">' +
     '<div class="campaign-analytics-grid">' +
       '<div class="ca-stat"><div class="v">' + (an.sent || 0) + '</div><div class="k">Emails sent</div></div>' +
@@ -6308,10 +6382,12 @@ function renderCampaignAnalyticsPanel(c) {
       '<div class="ca-stat"><div class="v">' + (an.interested || 0) + '</div><div class="k">Interested</div></div>' +
       '<div class="ca-stat"><div class="v">' + (an.meetings || 0) + '</div><div class="k">Meetings</div></div>' +
     '</div>' +
-    '<div style="margin-top:10px;display:flex;gap:12px;flex-wrap:wrap;align-items:center">' +
-      '<span><b>A/B Split:</b> Variant A (' + va.sent + ' sent, ' + va.pending + ' pending, ' + va.replies + ' replies / ' + va.reply_rate_pct + '%)</span>' +
-      '<span>Variant B (' + vb.sent + ' sent, ' + vb.pending + ' pending, ' + vb.replies + ' replies / ' + vb.reply_rate_pct + '%)</span>' +
-      win +
+    '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;flex-wrap:wrap">' +
+      '<b>A/B Split: Performance</b>' + win +
+    '</div>' +
+    '<div class="ab-compare-grid">' +
+      abCard('A', va, an.winning_variant === 'A') +
+      abCard('B', vb, an.winning_variant === 'B') +
     '</div>' +
     (steps.length
       ? '<div style="margin-top:8px"><b>Per-step funnel:</b> ' +
@@ -6412,12 +6488,25 @@ function renderCampaignsList() {
           '<label><input type="checkbox" onchange="markSent(' + i + ',' + ri + ',this.checked)"> Mark as sent</label>'
       }).filter(Boolean).map(x => '<div class="rcpt">' + x + '</div>').join('');
       const hasB = !!(step.subject_b || step.body_b);
+      const stepContentHtml = hasB
+        ? '<div class="ab-step-grid">' +
+            '<div class="ab-variant-box">' +
+              '<div class="ab-variant-head"><span>Variant A</span><span class="tag">50% traffic</span></div>' +
+              '<div class="subject">' + escHtml(step.subject) + '</div>' +
+              '<div class="ab-copy">' + escHtml(step.body) + '</div>' +
+            '</div>' +
+            '<div class="ab-variant-box">' +
+              '<div class="ab-variant-head"><span>Variant B</span><span class="tag accent">50% traffic</span></div>' +
+              '<div class="subject">' + escHtml(step.subject_b || step.subject) + '</div>' +
+              '<div class="ab-copy">' + escHtml(step.body_b || step.body) + '</div>' +
+            '</div>' +
+          '</div>'
+        : '<div class="subject">' + escHtml(step.subject) + '</div><div class="body">' + escHtml(step.body) + '</div>';
       stepsHtml += '<div class="email-step"><span class="step-dot">' + escHtml(String(step.step || '?')) + '</span>' +
         '<div><div class="step-num">' + (s === 0 ? 'First email' : 'Follow-up') +
         (step.delay_days ? ' · ' + escHtml(String(step.delay_days)) + ' days after the last' : '') +
         (hasB ? ' <span class="tag accent">A/B Split</span>' : '') + '</div>' +
-        '<div class="subject">' + escHtml(step.subject) + '</div>' +
-        '<div class="body">' + escHtml(step.body) + '</div>' +
+        stepContentHtml +
         (sendBtns ? '<div class="step-actions">' + sendBtns + '</div>' : '') +
         '</div></div>';
     });
@@ -8637,6 +8726,81 @@ async function runBrainProbe() {
 // Clay AI Custom Columns
 // ═══════════════════════════════════════════════════════════════════════════
 
+const ENRICHMENT_PRESETS = [
+  {
+    key: 'tech_stack',
+    name: 'Tech Stack & Tools',
+    output_type: 'text',
+    use_web_search: false,
+    prompt: 'List visible booking tools, CRMs, chat widgets, analytics, or payments software used on this company site.',
+  },
+  {
+    key: 'hiring_signals',
+    name: 'Hiring & Growth',
+    output_type: 'text',
+    use_web_search: false,
+    prompt: 'Summarize open roles, new locations, or expansion signals visible on the company website.',
+  },
+  {
+    key: 'personalization_hook',
+    name: 'Personalization Hook',
+    output_type: 'text',
+    use_web_search: false,
+    prompt: 'Write one crisp cold-email opening observation anchored in specific facts visible on their website.',
+  },
+  {
+    key: 'buyer_pain',
+    name: 'Buyer Pain Angle',
+    output_type: 'text',
+    use_web_search: false,
+    prompt: 'Identify the highest-leverage workflow or lead-conversion bottleneck suggested by their site.',
+  },
+];
+
+function renderEnrichmentPresetsHtml(existingCols) {
+  const existingKeys = new Set((existingCols || []).map(c => String(c.key || c.id || '').toLowerCase()));
+  return '<div class="clay-presets-strip">' +
+    '<span class="muted" style="font-size:12px;font-weight:500;">1-Click Starter Columns:</span>' +
+    ENRICHMENT_PRESETS.map(p => {
+      const exists = existingKeys.has(p.key);
+      return exists
+        ? '<span class="tag accent">' + escHtml(p.name) + ' &#10003;</span>'
+        : '<button type="button" class="btn btn-secondary btn-sm" onclick="addPresetEnrichmentCol(' + jsq(p.key) + ', this)">+ ' + escHtml(p.name) + '</button>';
+    }).join('') +
+  '</div>';
+}
+
+async function addPresetEnrichmentCol(presetKey, btn) {
+  const p = ENRICHMENT_PRESETS.find(x => x.key === presetKey);
+  if (!p) return;
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/enrichment/columns', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: p.name,
+        key: p.key,
+        prompt: p.prompt,
+        output_type: p.output_type,
+        output_format: p.output_type,
+        value_type: p.output_type,
+        use_web_search: p.use_web_search,
+      }),
+    });
+    if (res && res.success) {
+      const drawer = document.getElementById('enrichment-cols-drawer');
+      if (drawer) drawer.open = true;
+      showToast('Added "' + p.name + '" AI column.', 'success');
+      await loadEnrichment();
+    } else {
+      showToast((res && res.message) || 'Could not add preset column.', 'error');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 async function loadEnrichment() {
   const list = document.getElementById('clay-column-list');
   const matrixEl = document.getElementById('clay-matrix-table');
@@ -8650,12 +8814,12 @@ async function loadEnrichment() {
   const cols = data.columns || [];
   const vals = data.values || {};
   const companiesMap = data.companies || {};
+  const presetsHtml = renderEnrichmentPresetsHtml(cols);
   if (!cols.length) {
-    list.innerHTML = emptyState(icon('enrichment'), 'No AI columns yet',
-      'Define a prompt once and VeloReach runs it against every company it has read. ' +
-      'Click <b>+ Add AI Column</b> to create the first one.');
+    list.innerHTML = presetsHtml + emptyState(icon('enrichment'), 'No AI columns yet',
+      'Pick a 1-click starter column above or click <b>+ Add AI Column</b> to define a custom prompt.');
   } else {
-    list.innerHTML = cols.map(col => {
+    list.innerHTML = presetsHtml + cols.map(col => {
       const colId = col.id || col.key || '';
       const colKey = col.key || col.id || '';
       const colType = col.output_type || col.output_format || col.value_type || 'text';
@@ -8684,8 +8848,9 @@ async function loadEnrichment() {
       if (!Object.prototype.hasOwnProperty.call(companiesMap, cid)) companyIds.push(cid);
     }
     if (!companyIds.length || !cols.length) {
-      matrixEl.innerHTML = emptyState(icon('enrichment'), 'No matrix rows yet',
-        'Add at least one AI column and discover companies to view and export enriched matrix data.');
+      matrixEl.innerHTML = (!cols.length ? presetsHtml : '') +
+        emptyState(icon('enrichment'), 'No matrix rows yet',
+          'Add an AI column above and discover companies to view and export enriched matrix data.');
       return;
     }
     let mHtml = '<div class="table-card" style="overflow-x:auto"><table class="clay-table nowrap"><thead><tr>' +

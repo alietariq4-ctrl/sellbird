@@ -704,3 +704,61 @@ async def test_sender_campaign_stop_on_reply_false_and_text_only(tmp_path):
     assert opted_row["status"] == "cancelled"
     sent_row = await sm.get_outbox_item(out_replied)
     assert sent_row["status"] == "sent"
+
+
+@pytest.mark.asyncio
+async def test_sender_native_staging_renders_spintax_and_ab_split(tmp_path):
+    from sellbird.agents.sender import Sender
+
+    sm = StateManager(str(tmp_path / "native_ab.db"))
+    await sm.init_db()
+    provider = _FakeScheduleProvider()
+    sender = Sender(brain=None, state=sm, config=_ScheduleCfg(), env=_ScheduleEnv())
+    sender.provider = provider
+    sender.send_pacing = False
+
+    p1 = await sm.add_prospect(Prospect(
+        first_name="Elena", last_name="Park", title="Founder", company="Park Dental",
+        email="elena@parkdental.test", email_status="verified", email_verified=True, status="new",
+    ))
+    p2 = await sm.add_prospect(Prospect(
+        first_name="", last_name="Ops", title="Director", company="Harbor Clinics",
+        email="ops@harbor.test", email_status="verified", email_verified=True, status="new",
+    ))
+
+    camp = Campaign(
+        id="",
+        name="Native AB Spintax",
+        channel="email",
+        sequence=[
+            EmailStep(
+                step=1,
+                delay_days=0,
+                subject="{Idea|Note} for {{company}}",
+                body="{Hi|Hello} {{first_name|there}}, noticed {{company}} opened another clinic.",
+                subject_b="Different angle for {{company}}",
+                body_b="{Hey|Hi} {{first_name|team}}, saw {{company}}'s hiring update.",
+            )
+        ],
+        prospect_ids=[p1, p2],
+        status="draft",
+    )
+    camp.id = await sm.add_campaign(camp)
+
+    await sender._stage_campaign_native(camp)
+    rows = await sm.get_outbox(status="approved")
+    assert len(rows) == 2
+
+    by_email = {r["to_email"]: r for r in rows}
+    row_a = by_email["elena@parkdental.test"]
+    row_b = by_email["ops@harbor.test"]
+
+    assert row_a["variant"] == "A"
+    assert row_b["variant"] == "B"
+    # Spintax & fallback tags resolved completely (no braces left)
+    assert "{" not in row_a["subject"] and "{" not in row_a["body"]
+    assert "Park Dental" in row_a["subject"] and "Elena" in row_a["body"]
+    assert row_b["subject"] == "Different angle for Harbor Clinics"
+    assert "{" not in row_b["body"] and "team" in row_b["body"]
+    # Possessive grammar preserved when company ends in 's'
+    assert "Harbor Clinics' hiring update" in row_b["body"]
