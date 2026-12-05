@@ -391,3 +391,127 @@ def test_campaign_preview_and_explicit_bulk_enroll(apollo_env):
     assert eb["success"] is True
     assert eb["queued_prospects"] == 1
     assert eb["queued_emails"] == 1
+
+
+def test_apollo_facets_batch_audit_and_campaign_schedule(apollo_env, monkeypatch):
+    client, _, sm, _ = apollo_env
+
+    async def _seed():
+        await sm.add_company(
+            Company(
+                id="co- Austin",
+                name="Austin Tech Co",
+                domain="austintech.io",
+                location="Austin, TX",
+                industry="SaaS",
+                tech_stack=["nextjs", "stripe"],
+            )
+        )
+        await sm.add_prospect(
+            Prospect(
+                id="p-fac-1",
+                company_id="co- Austin",
+                first_name="Elena",
+                last_name="Rostova",
+                email="elena@austintech.io",
+                email_status="verified",
+                title="CEO",
+                seniority="c_suite",
+                company="Austin Tech Co",
+                score=89,
+                tags="vip, saas",
+                status="new",
+            )
+        )
+        await sm.add_prospect(
+            Prospect(
+                id="p-fac-2",
+                company_id="co- Austin",
+                first_name="Omar",
+                last_name="Shah",
+                email="omar@austintech.io",
+                email_status="risky",
+                title="VP Sales",
+                seniority="vp",
+                company="Austin Tech Co",
+                score=72,
+                tags="saas",
+                status="replied",
+            )
+        )
+
+    asyncio.run(_seed())
+
+    fac_res = client.get("/api/apollo/facets")
+    assert fac_res.status_code == 200
+    fb = fac_res.json()
+    assert fb["total"] == 2
+    assert fb["seniority"]["c_suite"] == 1
+    assert fb["seniority"]["vp"] == 1
+    assert fb["email_status"]["verified"] == 1
+    assert fb["score_buckets"]["85"] == 1
+    assert fb["score_buckets"]["70"] == 2
+    assert any(t["value"] == "nextjs" and t["count"] == 2 for t in fb["top_techs"])
+    assert any(l["value"] == "Austin, TX" and l["count"] == 2 for l in fb["top_locations"])
+
+    monkeypatch.setattr(
+        deliv,
+        "deliverability_audit",
+        lambda domain, **kw: {
+            "ok": True,
+            "domain": domain,
+            "score": 92 if "primary" in domain else 84,
+            "grade": "A" if "primary" in domain else "B",
+            "ready_for_cold_email": True,
+            "summary": f"{domain} clean",
+            "checks": [],
+        },
+    )
+    batch_res = client.post(
+        "/api/deliverability/audit-batch",
+        json={"domains": ["primarymail.io", "backupmail.io"]},
+    )
+    assert batch_res.status_code == 200
+    bb = batch_res.json()
+    assert bb["ok"] is True
+    assert bb["total"] == 2
+    assert bb["avg_score"] == 88
+    assert bb["ready_count"] == 2
+    assert bb["domains"]["primarymail.io"]["grade"] == "A"
+
+    # Create campaign with Instantly schedule_json persistence
+    create_res = client.post(
+        "/api/campaigns",
+        json={
+            "name": "Scheduled Outbound",
+            "target_tags": "saas",
+            "schedule": {
+                "days": ["mon", "wed", "fri"],
+                "start_hour": "09:00",
+                "end_hour": "17:00",
+                "timezone": "America/Chicago",
+                "daily_limit": 25,
+                "stop_on_reply": True,
+                "text_only": True,
+            },
+            "sequence": [{"step": 1, "delay_days": 0, "subject": "Hello", "body": "Checking in cleanly."}],
+        },
+    )
+    assert create_res.status_code == 200
+    cid = create_res.json()["id"]
+
+    camps = client.get("/api/campaigns").json()
+    saved = next(c for c in camps if c["id"] == cid)
+    assert saved["schedule"]["days"] == ["mon", "wed", "fri"]
+    assert saved["schedule"]["daily_limit"] == 25
+    assert saved["schedule"]["text_only"] is True
+
+    patch_res = client.patch(
+        f"/api/campaigns/{cid}",
+        json={"schedule": {"daily_limit": 60, "days": ["tue", "thu"]}},
+    )
+    assert patch_res.status_code == 200
+    camps2 = client.get("/api/campaigns").json()
+    updated = next(c for c in camps2 if c["id"] == cid)
+    assert updated["schedule"]["daily_limit"] == 60
+    assert updated["schedule"]["days"] == ["tue", "thu"]

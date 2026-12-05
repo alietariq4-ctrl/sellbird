@@ -8,7 +8,7 @@
 <meta name="description" content="VeloReach B2B outreach workspace for discovering leads, researching websites, managing approvals, and tracking inbox replies.">
 <!-- First, so the token leaves the address bar before anything else runs. -->
 <script src="/static/auth.js"></script>
-<link rel="stylesheet" href="/static/app.css?v=20261203a">
+<link rel="stylesheet" href="/static/app.css?v=20261205a">
 <link rel="icon" href="/static/sellbird-mark.svg" type="image/svg+xml">
 </head>
 <body>
@@ -414,6 +414,10 @@
       </details>
     </div>
   </div>
+  <div class="subtabs" id="prospects-subtabs" role="tablist" aria-label="Contacts views">
+    <button type="button" class="subtab-btn active" role="tab" aria-selected="true" data-prospects-view="table" onclick="setProspectsView('table', this)">People Explorer</button>
+    <button type="button" class="subtab-btn" role="tab" aria-selected="false" data-prospects-view="board" onclick="setProspectsView('board', this)">Pipeline Board</button>
+  </div>
   <div id="suppressions-panel" style="display:none;margin-bottom:14px"></div>
   <div id="prospects-table"></div>
 </div>
@@ -660,6 +664,44 @@
     </div>
     <div id="cb-preview-box"></div>
     <div id="cb-steps"></div>
+    <details class="more-fields" id="cb-schedule-details" style="margin-top:12px">
+      <summary>Delivery Schedule &amp; Guardrails (Instantly rules)</summary>
+      <div class="cb-schedule-grid">
+        <div class="form-group">
+          <label class="form-label">Sending Days</label>
+          <div class="cb-days-row" id="cb-sched-days">
+            <label><input type="checkbox" value="mon" checked> Mon</label>
+            <label><input type="checkbox" value="tue" checked> Tue</label>
+            <label><input type="checkbox" value="wed" checked> Wed</label>
+            <label><input type="checkbox" value="thu" checked> Thu</label>
+            <label><input type="checkbox" value="fri" checked> Fri</label>
+            <label><input type="checkbox" value="sat"> Sat</label>
+            <label><input type="checkbox" value="sun"> Sun</label>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label class="form-label" for="cb-sched-start">Start hour</label>
+            <input type="time" class="form-input" id="cb-sched-start" value="08:00"></div>
+          <div class="form-group"><label class="form-label" for="cb-sched-end">End hour</label>
+            <input type="time" class="form-input" id="cb-sched-end" value="18:00"></div>
+          <div class="form-group"><label class="form-label" for="cb-sched-limit">Daily cap</label>
+            <input type="number" min="1" max="2000" class="form-input" id="cb-sched-limit" value="40"></div>
+          <div class="form-group"><label class="form-label" for="cb-sched-tz">Timezone</label>
+            <select class="form-input" id="cb-sched-tz">
+              <option value="America/New_York">America/New_York</option>
+              <option value="America/Chicago">America/Chicago</option>
+              <option value="America/Los_Angeles">America/Los_Angeles</option>
+              <option value="UTC">UTC</option>
+              <option value="Europe/London">Europe/London</option>
+              <option value="Asia/Karachi">Asia/Karachi</option>
+            </select></div>
+        </div>
+        <div class="cb-days-row" style="margin-top:4px">
+          <label><input type="checkbox" id="cb-sched-stop-reply" checked> Stop sequence automatically on reply</label>
+          <label><input type="checkbox" id="cb-sched-text-only"> Send plain-text only (higher primary inbox placement)</label>
+        </div>
+      </div>
+    </details>
   </div>
   <div class="modal-foot">
     <button class="btn btn-secondary" onclick="closeCampaignBuilderModal()">Cancel</button>
@@ -1775,6 +1817,6 @@
 <div id="toast-stack" class="toast-stack" aria-live="polite" aria-atomic="false"></div>
 <div id="ui-tooltip" class="ui-tooltip" role="tooltip" aria-hidden="true"></div>
 
-<script src="/static/app.js?v=20261203a"></script>
+<script src="/static/app.js?v=20261205a"></script>
 </body>
 </html>

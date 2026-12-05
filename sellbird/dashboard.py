@@ -2270,6 +2270,14 @@ async def apollo_search_api(
     )
 
 
+@app.get("/api/apollo/facets")
+async def apollo_facets_api():
+    """Return real-time Apollo filter facet counts (seniority, email_status, scores, techs, locations)."""
+    state = _state()
+    await state.init_db()
+    return await state.apollo_facets()
+
+
 @app.get("/api/segments")
 async def list_segments_api(entity_type: str = ""):
     state = _state()
@@ -2451,6 +2459,86 @@ async def deliverability_audit_api(request: Request, domain: str = ""):
         ),
     )
     return result
+
+
+@app.post("/api/deliverability/audit-batch")
+async def deliverability_audit_batch_api(request: Request):
+    """Audit all unique sending mailbox domains in parallel and compute fleet deliverability average."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    body = body if isinstance(body, dict) else {}
+
+    from sellbird.config import load_env
+    from sellbird.deliverability import deliverability_audit
+
+    raw_domains = [
+        str(d or "").strip().lower().removeprefix("www.")
+        for d in (body.get("domains") or [])
+        if str(d or "").strip()
+    ]
+
+    try:
+        cfg = _load_active_sellbird_config()
+    except Exception:
+        cfg = None
+    env = load_env()
+
+    if not raw_domains:
+        seen: set[str] = set()
+        main_addr = (
+            getattr(env, "smtp_from", "")
+            or getattr(getattr(cfg, "persona", None), "email", "")
+            or ""
+        ).strip()
+        if "@" in main_addr:
+            seen.add(main_addr.split("@", 1)[1].strip().lower())
+        try:
+            mb_rows = await query_db("SELECT address FROM mailboxes WHERE state != 'retired'")
+            for mr in mb_rows:
+                addr = str(mr.get("address") or "").strip()
+                if "@" in addr:
+                    seen.add(addr.split("@", 1)[1].strip().lower())
+        except Exception:
+            pass
+        raw_domains = sorted(d for d in seen if d)
+
+    raw_domains = list(dict.fromkeys(raw_domains))[:25]
+    dkim_sel = str(
+        getattr(getattr(getattr(cfg, "channels", None), "email", None), "warmup", None)
+        and getattr(cfg.channels.email.warmup, "dkim_selector", "")
+        or ""
+    ).strip() if cfg else ""
+    smtp_host = str(getattr(env, "smtp_host", "") or "").strip()
+
+    loop = asyncio.get_running_loop()
+
+    async def _run_one(dom: str) -> tuple[str, dict]:
+        res = await loop.run_in_executor(
+            None,
+            lambda d=dom: deliverability_audit(
+                d,
+                dkim_selector=dkim_sel,
+                smtp_host=smtp_host,
+                include_age=True,
+                include_blocklists=True,
+            ),
+        )
+        return dom, res
+
+    pairs = await asyncio.gather(*(_run_one(d) for d in raw_domains)) if raw_domains else []
+    results = {dom: res for dom, res in pairs}
+    valid_scores = [int(r.get("score") or 0) for r in results.values() if r.get("ok")]
+    avg_score = round(sum(valid_scores) / len(valid_scores)) if valid_scores else 0
+    ready_count = sum(1 for r in results.values() if r.get("ready_for_cold_email"))
+    return {
+        "ok": True,
+        "total": len(results),
+        "avg_score": avg_score,
+        "ready_count": ready_count,
+        "domains": results,
+    }
 
 
 _FREEMAIL_DOMAINS = frozenset({
@@ -4250,10 +4338,12 @@ async def get_campaigns():
     committed = await _sellbird_committed_ids()
     hand_sent = await _hand_sent_ids()
     for row in rows:
+        from sellbird.models.campaign import Campaign as _CampModel
         try:
             row["sequence"] = json.loads(row.get("sequence_json", "[]"))
         except (json.JSONDecodeError, TypeError):
             row["sequence"] = []
+        row["schedule"] = _CampModel.schedule_from_json(row.get("schedule_json"))
         try:
             row["prospect_ids"] = json.loads(row.get("prospect_ids_json", "[]"))
         except (json.JSONDecodeError, TypeError):
@@ -4547,6 +4637,36 @@ async def preview_campaign_step_api(request: Request):
     }
 
 
+def _normalize_campaign_schedule(raw=None) -> dict:
+    from sellbird.models.campaign import DEFAULT_SCHEDULE
+    if not isinstance(raw, dict):
+        return dict(DEFAULT_SCHEDULE)
+    valid_days = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+    days_raw = raw.get("days")
+    if isinstance(days_raw, list):
+        days = [str(d).strip().lower()[:3] for d in days_raw if str(d).strip().lower()[:3] in valid_days]
+    else:
+        days = list(DEFAULT_SCHEDULE["days"])
+    if not days:
+        days = list(DEFAULT_SCHEDULE["days"])
+    start_h = str(raw.get("start_hour") or DEFAULT_SCHEDULE["start_hour"]).strip()[:10]
+    end_h = str(raw.get("end_hour") or DEFAULT_SCHEDULE["end_hour"]).strip()[:10]
+    tz = str(raw.get("timezone") or DEFAULT_SCHEDULE["timezone"]).strip()[:64] or "America/New_York"
+    try:
+        daily_limit = max(1, min(2000, int(raw.get("daily_limit") or DEFAULT_SCHEDULE["daily_limit"])))
+    except (TypeError, ValueError):
+        daily_limit = int(DEFAULT_SCHEDULE["daily_limit"])
+    return {
+        "days": list(dict.fromkeys(days)),
+        "start_hour": start_h,
+        "end_hour": end_h,
+        "timezone": tz,
+        "daily_limit": daily_limit,
+        "stop_on_reply": bool(raw.get("stop_on_reply", True)),
+        "text_only": bool(raw.get("text_only", False)),
+    }
+
+
 @app.post("/api/campaigns")
 async def create_campaign_api(request: Request):
     """Create a custom multi-step campaign from the dashboard."""
@@ -4570,6 +4690,7 @@ async def create_campaign_api(request: Request):
     raw_tags = str(body.get("target_tags") or "").strip()
     target_tags = ", ".join(sorted({t.strip().lower() for t in raw_tags.split(",") if t.strip()}))
     framework = str(body.get("framework") or "").strip()[:80]
+    schedule = _normalize_campaign_schedule(body.get("schedule"))
 
     state = _state()
     await state.init_db()
@@ -4582,6 +4703,7 @@ async def create_campaign_api(request: Request):
         prospect_ids=[],
         framework=framework,
         target_tags=target_tags,
+        schedule=schedule,
     )
     cid = await state.add_campaign(camp)
     await state.log_action("campaign_created", "dashboard", {"campaign_id": cid, "name": name, "steps": len(sequence)})
@@ -4621,6 +4743,8 @@ async def update_campaign_api(campaign_id: str, request: Request):
         except ValueError as exc:
             return JSONResponse({"success": False, "message": str(exc)}, status_code=400)
         updates["sequence_json"] = json.dumps([s.model_dump() for s in seq])
+    if "schedule" in body:
+        updates["schedule_json"] = json.dumps(_normalize_campaign_schedule(body.get("schedule")))
     if "status" in body:
         st = str(body.get("status") or "").strip().lower()
         if st not in ("draft", "active", "paused", "completed"):

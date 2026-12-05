@@ -679,34 +679,34 @@ button { font: inherit; color: inherit; }
       </div>
       <div class="cap-grid">
         <article class="cap-cell">
-          <h3>Multi-Facet Lead Explorer</h3>
-          <p>Slice contacts across seniority levels, verification status, minimum ICP score, and detected website stack tags with instant saved Smart Lists.</p>
-          <span class="cap-spec">GET /api/apollo/search · /api/segments</span>
+          <h3>Apollo 2-Pane Facet Explorer &amp; Pipeline</h3>
+          <p>Filter contacts in a dedicated left-rail facet drawer with live database counts (Seniority, Email Status, Score, Location, Industry, Tech Stack) or manage leads visually in a 5-stage Pipeline Board.</p>
+          <span class="cap-spec">GET /api/apollo/search · /facets · Kanban</span>
         </article>
         <article class="cap-cell">
-          <h3>Waterfall Email &amp; Direct Enroll</h3>
+          <h3>Waterfall Enrich &amp; Direct Enroll</h3>
           <p>Trigger on-demand website and email verification across selected contacts, then enroll verified leads straight into active sequences.</p>
           <span class="cap-spec">POST /api/apollo/enrich · bulk enroll</span>
         </article>
         <article class="cap-cell">
-          <h3>Live DNS &amp; DNSBL Health Scoring</h3>
-          <p>Score any sending domain 0–100 with actionable diagnostics for MX records, SPF policies, DKIM keys, DMARC tags, RDAP age, and blacklists.</p>
-          <span class="cap-spec">POST /api/deliverability/audit</span>
+          <h3>Fleet DNS &amp; Batch Domain Audit</h3>
+          <p>Score every connected sender domain 0–100 in one parallel sweep for MX, SPF, DKIM, DMARC, RDAP domain age, and DNSBL blacklists, with inline inbox Pause/Resume.</p>
+          <span class="cap-spec">POST /api/deliverability/audit-batch</span>
         </article>
         <article class="cap-cell">
-          <h3>Spintax Preview &amp; Style Linter</h3>
-          <p>Inspect seed-accurate Spintax permutations against real prospect data alongside automated anti-slop style checks before staging into Outbox.</p>
-          <span class="cap-spec">POST /api/campaigns/preview</span>
+          <h3>Schedule Rules, Spintax &amp; Style Linter</h3>
+          <p>Configure per-campaign send days, timezone windows, daily caps, stop-on-reply, and inspect deterministic Spintax + anti-slop linting live before queue launch.</p>
+          <span class="cap-spec">POST /api/campaigns/preview · schedule_json</span>
         </article>
         <article class="cap-cell">
           <h3>Multi-Inbox Warmup &amp; Rotation</h3>
-          <p>Distribute daily sends across Gmail, Microsoft 365, Resend, or custom SMTP mailboxes with per-inbox caps and sticky thread reply routing.</p>
-          <span class="cap-spec">GET /api/inboxes · stickiness</span>
+          <p>Distribute daily sends across Gmail, Microsoft 365, Resend, or custom SMTP mailboxes with per-inbox fleet KPIs and sticky thread reply routing.</p>
+          <span class="cap-spec">GET /api/inboxes · Fleet KPI strip</span>
         </article>
         <article class="cap-cell">
-          <h3>Human-in-the-Loop Outbox &amp; Copilot</h3>
-          <p>Approve queued emails, test-send previews with real resolution, inspect objection classification, and book meetings in one click.</p>
-          <span class="cap-spec">Outbox · Conversations · MCP</span>
+          <h3>3-Pane Unibox CRM &amp; Cal.com Booking</h3>
+          <p>Read threaded prospect replies beside an inline Lead &amp; Deal CRM inspector to mark Interested, change pipeline stages, draft AI replies, and book slots in one click.</p>
+          <span class="cap-spec">Unibox CRM · Conversations · Cal.com</span>
         </article>
       </div>
     </div>

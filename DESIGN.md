@@ -28,6 +28,7 @@ A unified design token & component standard synthesizing Linear's precision mono
 
 ## 5. Domain-Specific Modules
 
-- **Apollo Prospect Explorer (`#prospects`):** Multi-facet search (`q`, `seniority`, `email_status`, `min_score`, `tech`), horizontal **Saved Smart Segments** pill bar (`GET/POST/DELETE /api/segments`), paginated server view, and bulk **Waterfall Enrich Selected** (`POST /api/apollo/enrich`).
-- **Deliverability Health Audit (`#inboxes`):** On-demand domain DNS/SPF/DKIM/DMARC + DNSBL blacklist + domain age check (`POST /api/deliverability/audit`) rendered with an explicit `0–100` readiness meter and A–F grade badge.
-- **Campaign Spintax & Fallbacks (`#campaign-builder-dialog`):** Deterministic `{variant A|variant B}` spintax and `{{first_name|there}}` fallback chips with live seed-accurate preview.
+- **Apollo Split-Facet Explorer & Pipeline Board (`#prospects`):** 2-pane split layout pairing a sticky vertical facet sidebar (live counts from `GET /api/apollo/facets`, Seniority, Verification, ICP Score thresholds, Location, Industry, Tech Stack + Saved Smart Lists) with a full-height People table and a 5-stage Kanban Pipeline Board (`New` -> `Queued` -> `Contacted` -> `Replied` -> `Interested/Meeting`) plus bulk **Waterfall Enrich** and **Enroll in Campaign**.
+- **Instantly Fleet Command & Deliverability Health (`#inboxes`):** 4-KPI Fleet Capacity strip, batch domain health check (`POST /api/deliverability/audit-batch`), per-mailbox cached DNS readiness pills, quick Pause/Resume toggles, and per-domain MX/SPF/DKIM/DMARC/DNSBL/RDAP inspection.
+- **Instantly 3-Pane Unibox CRM (`#conversations`):** Conversation list rail, central email thread + Cal.com booking composer, and sticky right-hand **Lead & Deal Context** panel for instant stage updates.
+- **Campaign Spintax, Delivery Schedule & Linter (`#campaign-builder-dialog`):** Deterministic `{variant A|variant B}` spintax, `{{first_name|there}}` fallbacks, live `POST /api/campaigns/preview` anti-slop style linting, and Instantly-style Delivery Schedule guardrails (`schedule_json`: days, send hours, timezone, daily cap, stop-on-reply, text-only).

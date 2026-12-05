@@ -39,6 +39,7 @@ AGENT_ROUTES: tuple[tuple[str, str], ...] = (
     ("GET", r"/api/prospects/[^/]+"),
     ("GET", r"/api/prospects/[^/]+/opt-out"),
     ("GET", r"/api/apollo/search"),
+    ("GET", r"/api/apollo/facets"),
     ("GET", r"/api/segments"),
     ("GET", r"/api/deliverability/audit"),
     ("GET", r"/api/templates"),

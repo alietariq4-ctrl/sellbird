@@ -682,6 +682,10 @@ MIGRATIONS: list[str] = [
     CREATE UNIQUE INDEX IF NOT EXISTS uq_saved_segments_name
         ON saved_segments(entity_type, LOWER(name));
     """,
+    # ── v25: campaign delivery schedule & guardrail policy ──
+    """
+    ALTER TABLE campaigns ADD COLUMN schedule_json TEXT DEFAULT '{}';
+    """,
 ]
 
 BRAIN_PROVIDERS = ("claude", "codex", "openrouter")
@@ -704,7 +708,7 @@ _LAST_PROFILED = (
 # Column whitelists for dynamic UPDATEs (prevents SQL injection via kwargs).
 _CAMPAIGN_COLUMNS = frozenset({
     "name", "channel", "instantly_campaign_id",
-    "sequence_json", "prospect_ids_json", "status", "framework", "target_tags",
+    "sequence_json", "prospect_ids_json", "status", "framework", "target_tags", "schedule_json",
 })
 _CONVERSATION_COLUMNS = frozenset({
     "prospect_id", "campaign_id", "channel",
@@ -3278,14 +3282,15 @@ class StateManager:
             await db.execute(
                 """INSERT INTO campaigns
                    (id, name, channel, instantly_campaign_id, sequence_json,
-                    prospect_ids_json, status, framework, target_tags, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    prospect_ids_json, status, framework, target_tags, schedule_json, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     campaign.id, campaign.name, campaign.channel,
                     campaign.instantly_campaign_id, campaign.sequence_json(),
                     json.dumps(campaign.prospect_ids), campaign.status,
                     getattr(campaign, "framework", "") or "",
                     getattr(campaign, "target_tags", "") or "",
+                    campaign.schedule_json() if hasattr(campaign, "schedule_json") else "{}",
                     campaign.created_at.isoformat(),
                 ),
             )
@@ -3304,6 +3309,7 @@ class StateManager:
                 d = dict(row)
                 d["sequence"] = json.loads(d.get("sequence_json") or "[]")
                 d["prospect_ids"] = json.loads(d.get("prospect_ids_json") or "[]")
+                d["schedule"] = Campaign.schedule_from_json(d.get("schedule_json"))
                 return d
 
     async def delete_campaign(self, campaign_id: str) -> bool:
@@ -4141,6 +4147,81 @@ class StateManager:
             "page": min(pg, pages),
             "per_page": cap,
             "pages": pages,
+        }
+
+    async def apollo_facets(self) -> dict[str, Any]:
+        """Return live Apollo-style filter counts across seniority, verification, scores, tech & locations."""
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                "SELECT p.seniority, p.email_status, p.status, p.score, p.tags, "
+                "COALESCE(p.industry, c.industry, '') AS eff_industry, "
+                "COALESCE(c.location, '') AS location, "
+                "COALESCE(c.tech_stack_json, '[]') AS tech_stack_json "
+                "FROM prospects p LEFT JOIN companies c ON c.id = p.company_id"
+            ) as cur:
+                rows = await cur.fetchall()
+
+        seniority: dict[str, int] = {}
+        email_status: dict[str, int] = {}
+        status: dict[str, int] = {}
+        industries: dict[str, int] = {}
+        locations: dict[str, int] = {}
+        tags: dict[str, int] = {}
+        techs: dict[str, int] = {}
+        score_buckets = {"50": 0, "70": 0, "85": 0}
+
+        for r in rows:
+            sen = str(r["seniority"] or "").strip().lower()
+            if sen:
+                seniority[sen] = seniority.get(sen, 0) + 1
+            est = str(r["email_status"] or "unknown").strip().lower() or "unknown"
+            email_status[est] = email_status.get(est, 0) + 1
+            st = str(r["status"] or "new").strip().lower() or "new"
+            status[st] = status.get(st, 0) + 1
+            sc = int(r["score"] or 0)
+            if sc >= 50:
+                score_buckets["50"] += 1
+            if sc >= 70:
+                score_buckets["70"] += 1
+            if sc >= 85:
+                score_buckets["85"] += 1
+            ind = str(r["eff_industry"] or "").strip()
+            if ind:
+                industries[ind] = industries.get(ind, 0) + 1
+            loc = str(r["location"] or "").strip()
+            if loc:
+                locations[loc] = locations.get(loc, 0) + 1
+            for tg in str(r["tags"] or "").split(","):
+                t = tg.strip().lower()
+                if t:
+                    tags[t] = tags.get(t, 0) + 1
+            try:
+                tlist = json.loads(r["tech_stack_json"] or "[]")
+                if isinstance(tlist, list):
+                    for tk in tlist:
+                        tk_clean = str(tk or "").strip()
+                        if tk_clean:
+                            techs[tk_clean] = techs.get(tk_clean, 0) + 1
+            except Exception:
+                pass
+
+        def _top(d: dict[str, int], limit: int = 12) -> list[dict[str, Any]]:
+            return [
+                {"value": k, "count": v}
+                for k, v in sorted(d.items(), key=lambda kv: (-kv[1], kv[0]))[:limit]
+            ]
+
+        return {
+            "total": len(rows),
+            "seniority": seniority,
+            "email_status": email_status,
+            "status": status,
+            "score_buckets": score_buckets,
+            "top_tags": _top(tags, 15),
+            "top_techs": _top(techs, 12),
+            "top_locations": _top(locations, 12),
+            "top_industries": _top(industries, 12),
         }
 
 

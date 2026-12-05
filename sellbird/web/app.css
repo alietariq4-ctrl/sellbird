@@ -2670,7 +2670,7 @@ dialog.cmdk-dialog::backdrop { background: var(--backdrop-scrim); backdrop-filte
 .apollo-segments-label {
   font-size: 11.5px;
   font-weight: 600;
-  color: var(--muted);
+  color: var(--text-3);
   margin-right: 4px;
   white-space: nowrap;
 }
@@ -2686,7 +2686,7 @@ dialog.cmdk-dialog::backdrop { background: var(--backdrop-scrim); backdrop-filte
   font-size: 12px;
   cursor: pointer;
 }
-.seg-pill:hover { border-color: var(--line-2); color: var(--text); }
+.seg-pill:hover { border-color: var(--line-strong); color: var(--text); }
 .seg-pill.active {
   background: var(--accent-soft);
   border-color: var(--accent-line);
@@ -2702,13 +2702,238 @@ dialog.cmdk-dialog::backdrop { background: var(--backdrop-scrim); backdrop-filte
   border-radius: 999px;
   border: 0;
   background: transparent;
-  color: var(--muted);
+  color: var(--text-3);
   font-size: 12px;
   line-height: 1;
   cursor: pointer;
   padding: 0;
 }
 .seg-pill-del:hover { background: var(--line); color: var(--text); }
+
+/* Apollo 2-Pane Split Explorer */
+.apollo-split {
+  display: grid;
+  grid-template-columns: 244px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.apollo-split.board-mode {
+  grid-template-columns: minmax(0, 1fr);
+}
+.apollo-split.board-mode .apollo-facet-rail {
+  display: none;
+}
+.apollo-facet-rail {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-border);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  position: sticky;
+  top: 64px;
+}
+.apollo-main { min-width: 0; }
+.facet-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.facet-group:first-child { padding-top: 0; border-top: 0; }
+.facet-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.facet-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+.facet-opt:hover { background: var(--surface-2); color: var(--text); }
+.facet-opt.on {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-fg, var(--accent));
+  font-weight: 600;
+}
+.facet-count {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+}
+.facet-opt.on .facet-count { color: var(--accent-fg, var(--accent)); }
+@media (max-width: 1080px) {
+  .apollo-split { grid-template-columns: minmax(0, 1fr); }
+  .apollo-facet-rail { position: static; }
+}
+
+/* Apollo / Instantly Pipeline Kanban Board */
+.kanban-board {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(175px, 1fr));
+  gap: 10px;
+  align-items: start;
+  overflow-x: auto;
+  padding-bottom: 8px;
+}
+.kanban-col {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  padding: 10px;
+  min-height: 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.kanban-col-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 4px 8px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.kanban-card {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 0.14s ease, transform 0.14s var(--ease-out);
+}
+.kanban-card:hover { border-color: var(--accent-line); }
+.kanban-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+.kanban-name:hover { text-decoration: underline; }
+.kanban-sub { font-size: 12px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kanban-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 2px;
+}
+.kanban-stage-sel {
+  height: 24px;
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text-2);
+}
+
+/* Instantly 3-Pane Unibox CRM */
+.unibox.unibox-3pane {
+  grid-template-columns: 270px minmax(0, 1fr) 256px;
+}
+.unibox-ctx {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-border);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  position: sticky;
+  top: 64px;
+}
+.unibox-ctx-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.unibox-ctx-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+}
+.unibox-ctx-lbl { color: var(--text-3); font-size: 11px; font-weight: 500; }
+@media (max-width: 1220px) {
+  .unibox.unibox-3pane { grid-template-columns: 270px minmax(0, 1fr); }
+  .unibox-ctx { grid-column: 1 / -1; position: static; }
+}
+@media (max-width: 960px) {
+  .unibox.unibox-3pane { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Instantly Fleet Command Center & Schedule */
+.inbox-fleet-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+@media (max-width: 780px) { .inbox-fleet-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.inbox-row-shell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.inbox-row-shell .inbox-row { flex: 1; min-width: 0; }
+.inbox-quick-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.inbox-quick-actions .btn {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  height: 32px;
+}
+.cb-schedule-grid {
+  padding: 10px 0 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cb-days-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.cb-days-row label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
 
 .apollo-facets {
   display: flex;
@@ -2728,7 +2953,7 @@ dialog.cmdk-dialog::backdrop { background: var(--backdrop-scrim); backdrop-filte
   flex-wrap: wrap;
   margin-top: 10px;
   font-size: 12.5px;
-  color: var(--muted);
+  color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
 .apollo-pager-btns { display: inline-flex; align-items: center; gap: 6px; }
@@ -2778,7 +3003,7 @@ dialog.cmdk-dialog::backdrop { background: var(--backdrop-scrim); backdrop-filte
 }
 .health-check-detail {
   font-size: 11.5px;
-  color: var(--muted);
+  color: var(--text-3);
   font-family: var(--mono);
   word-break: break-word;
 }
@@ -2794,9 +3019,9 @@ dialog.cmdk-dialog::backdrop { background: var(--backdrop-scrim); backdrop-filte
   font-variant-numeric: tabular-nums;
   border: 1px solid var(--line);
 }
-.health-score-pill.good { color: var(--good); border-color: rgba(45, 138, 86, 0.35); background: rgba(45, 138, 86, 0.08); }
-.health-score-pill.wait { color: var(--wait); border-color: rgba(183, 121, 31, 0.35); background: rgba(183, 121, 31, 0.08); }
-.health-score-pill.bad { color: var(--bad); border-color: rgba(197, 48, 48, 0.35); background: rgba(197, 48, 48, 0.08); }
+.health-score-pill.good { color: var(--good); border-color: var(--good-line); background: var(--good-bg); }
+.health-score-pill.wait { color: var(--wait); border-color: var(--wait-line); background: var(--wait-bg); }
+.health-score-pill.bad { color: var(--bad); border-color: var(--bad-line); background: var(--bad-bg); }
 
 .spintax-bar {
   display: flex;
@@ -2874,7 +3099,7 @@ dialog.cmdk-dialog::backdrop { background: var(--backdrop-scrim); backdrop-filte
   border-radius: 4px;
   border: 1px solid var(--line);
   background: var(--surface-2);
-  color: var(--muted);
+  color: var(--text-3);
   font-family: var(--mono);
   font-size: 10.5px;
 }
