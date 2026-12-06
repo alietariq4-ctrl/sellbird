@@ -2175,6 +2175,333 @@ class FreeMultiSourceProvider(DiscoveryProvider):
         return merged[:limit]
 
 
+class SerperMaps(DiscoveryProvider):
+    """Google Maps business profiles via Serper.dev (ratings, reviews, phones, websites)."""
+
+    key = "serper_maps"
+    label = "Serper Google Maps"
+    kind = "maps"
+    rank_codes = ("MAPS_RANK",)
+    blurb = ("Google Business Profile search via Serper: returns phone numbers, "
+             "addresses, star ratings, review counts, and websites.")
+    cost_note = "~$0.001 per Maps query"
+    free_tier = "2,500 queries free, shares SERPER_API_KEY"
+    signup_url = "https://serper.dev"
+    env_keys = ("serper_api_key",)
+    caveat = "Returns up to 20 Maps listings per query."
+
+    def estimate(self, queries):
+        return 0.001 * len(queries)
+
+    async def fetch(self, client: httpx.AsyncClient, env: dict, query: DiscoveryQuery) -> list[Business]:
+        api_key = str(env.get("serper_api_key") or "").strip()
+        if not api_key:
+            raise RuntimeError("Serper Maps needs SERPER_API_KEY in .env")
+        r = await client.post(
+            "https://google.serper.dev/maps",
+            headers={"X-API-KEY": api_key, "Content-Type": "application/json"},
+            json={"q": query.keyword()},
+        )
+        if r.status_code in (401, 402, 403, 429):
+            raise ProviderExhausted(f"Serper Maps {r.status_code}: invalid key or credits exhausted")
+        r.raise_for_status()
+        self.last_cost = 0.001
+        data = r.json() if isinstance(r.json(), dict) else {}
+        out: list[Business] = []
+        for idx, item in enumerate(data.get("places") or [], start=1):
+            if not isinstance(item, dict):
+                continue
+            website = str(item.get("website") or "").strip()
+            domain = normalize_domain(website)
+            cid = str(item.get("cid") or item.get("placeId") or f"{idx}")
+            title = str(item.get("title") or "").strip()
+            if not (title or domain):
+                continue
+            rating = item.get("rating")
+            rev = item.get("ratingCount")
+            out.append(Business(
+                name=title or business_name("", domain),
+                raw_title=title,
+                domain=domain,
+                website=website,
+                phone=str(item.get("phoneNumber") or "").strip(),
+                address=str(item.get("address") or "").strip(),
+                location=query.location,
+                category=str(item.get("type") or item.get("category") or "").strip(),
+                rating=float(rating) if rating is not None else None,
+                review_count=int(rev) if rev is not None else None,
+                has_website=bool(website),
+                maps_rank=item.get("position") or idx,
+                external_id=f"serper_maps:{cid}",
+                source_url=website or "https://maps.google.com",
+                provider=self.key,
+                keyword=query.keyword(),
+            ))
+        return out
+
+
+class ExaSearch(DiscoveryProvider):
+    """Exa.ai neural search API for high-signal B2B companies and SaaS websites."""
+
+    key = "exa"
+    label = "Exa Neural Search"
+    kind = "serp"
+    rank_codes = ()
+    blurb = ("Semantic neural web search that finds B2B companies by product model, "
+             "tech stack, or niche positioning.")
+    cost_note = "~$0.005 per search after free credits"
+    free_tier = "$10 free API credits (~2,000 searches)"
+    signup_url = "https://exa.ai"
+    env_keys = ("exa_api_key",)
+    caveat = "Semantic relevance ordering; does not measure Google SERP_RANK."
+
+    def estimate(self, queries):
+        return 0.005 * len(queries)
+
+    async def fetch(self, client: httpx.AsyncClient, env: dict, query: DiscoveryQuery) -> list[Business]:
+        api_key = str(env.get("exa_api_key") or "").strip()
+        if not api_key:
+            raise RuntimeError("Exa needs EXA_API_KEY in .env")
+        keyword = query.keyword()
+        r = await client.post(
+            "https://api.exa.ai/search",
+            headers={"x-api-key": api_key, "Content-Type": "application/json"},
+            json={
+                "query": keyword,
+                "numResults": max(1, min(query.depth, 25)),
+                "type": "auto",
+            },
+        )
+        if r.status_code in (401, 402, 403, 429):
+            raise ProviderExhausted(f"Exa {r.status_code}: invalid key or credits exhausted")
+        r.raise_for_status()
+        self.last_cost = 0.005
+        data = r.json() if isinstance(r.json(), dict) else {}
+        out: list[Business] = []
+        for item in data.get("results") or []:
+            if not isinstance(item, dict):
+                continue
+            url = str(item.get("url") or "").strip()
+            domain = normalize_domain(url)
+            if not domain:
+                continue
+            title = str(item.get("title") or "").strip()
+            out.append(Business(
+                name=business_name(title, domain),
+                raw_title=title,
+                domain=domain,
+                website=url,
+                location=query.location,
+                has_website=True,
+                source_url=url,
+                provider=self.key,
+                keyword=keyword,
+            ))
+        return out
+
+
+class BraveSearch(DiscoveryProvider):
+    """Brave Web Search API — clean independent index with 2,000 free queries/month."""
+
+    key = "brave"
+    label = "Brave Web Search"
+    kind = "serp"
+    rank_codes = ()
+    blurb = ("Independent web index with 2,000 free queries/month and clean B2B domain extraction.")
+    cost_note = "$0 up to 2,000 queries/mo, ~$0.005/query after"
+    free_tier = "2,000 free queries/month"
+    signup_url = "https://brave.com/search/api/"
+    env_keys = ("brave_api_key",)
+    caveat = "Independent Brave index; does not measure Google SERP_RANK."
+
+    def estimate(self, queries):
+        return 0.003 * len(queries)
+
+    async def fetch(self, client: httpx.AsyncClient, env: dict, query: DiscoveryQuery) -> list[Business]:
+        api_key = str(env.get("brave_api_key") or "").strip()
+        if not api_key:
+            raise RuntimeError("Brave Search needs BRAVE_API_KEY in .env")
+        keyword = query.keyword()
+        r = await client.get(
+            "https://api.search.brave.com/res/v1/web/search",
+            headers={"X-Subscription-Token": api_key, "Accept": "application/json"},
+            params={"q": keyword, "count": max(1, min(query.depth, 20))},
+        )
+        if r.status_code in (401, 402, 403, 429):
+            raise ProviderExhausted(f"Brave Search {r.status_code}: invalid key or rate limited")
+        r.raise_for_status()
+        self.last_cost = 0.0
+        data = r.json() if isinstance(r.json(), dict) else {}
+        results = ((data.get("web") or {}).get("results") or [])
+        out: list[Business] = []
+        for item in results:
+            if not isinstance(item, dict):
+                continue
+            url = str(item.get("url") or "").strip()
+            domain = normalize_domain(url)
+            if not domain:
+                continue
+            title = str(item.get("title") or "").strip()
+            out.append(Business(
+                name=business_name(title, domain),
+                raw_title=title,
+                domain=domain,
+                website=url,
+                location=query.location,
+                has_website=True,
+                source_url=url,
+                provider=self.key,
+                keyword=keyword,
+            ))
+        return out
+
+
+class GooglePlaces(DiscoveryProvider):
+    """Official Google Places Text Search (New) API."""
+
+    key = "google_places"
+    label = "Google Places API"
+    kind = "maps"
+    rank_codes = ("MAPS_RANK",)
+    blurb = ("Direct Google Business Profiles API with verified websites, phones, "
+             "addresses, ratings, and review counts.")
+    cost_note = "~$0.032 per Text Search ($200/mo free Google Cloud credit)"
+    free_tier = "$200/month recurring Google Cloud Maps credit"
+    signup_url = "https://console.cloud.google.com/apis/library/places-backend.googleapis.com"
+    env_keys = ("google_places_api_key",)
+    caveat = "Returns up to 20 Places per request."
+
+    def estimate(self, queries):
+        return 0.032 * len(queries)
+
+    async def fetch(self, client: httpx.AsyncClient, env: dict, query: DiscoveryQuery) -> list[Business]:
+        api_key = str(env.get("google_places_api_key") or "").strip()
+        if not api_key:
+            raise RuntimeError("Google Places needs GOOGLE_PLACES_API_KEY in .env")
+        r = await client.post(
+            "https://places.googleapis.com/v1/places:searchText",
+            headers={
+                "X-Goog-Api-Key": api_key,
+                "X-Goog-FieldMask": (
+                    "places.id,places.displayName,places.formattedAddress,"
+                    "places.nationalPhoneNumber,places.websiteUri,places.rating,"
+                    "places.userRatingCount,places.primaryTypeDisplayName"
+                ),
+                "Content-Type": "application/json",
+            },
+            json={
+                "textQuery": query.keyword(),
+                "maxResultCount": max(1, min(query.depth, 20)),
+            },
+        )
+        if r.status_code in (401, 403, 429):
+            raise ProviderExhausted(f"Google Places {r.status_code}: invalid key or quota exhausted")
+        r.raise_for_status()
+        self.last_cost = 0.032
+        data = r.json() if isinstance(r.json(), dict) else {}
+        out: list[Business] = []
+        for idx, pl in enumerate(data.get("places") or [], start=1):
+            if not isinstance(pl, dict):
+                continue
+            website = str(pl.get("websiteUri") or "").strip()
+            domain = normalize_domain(website)
+            name = str(((pl.get("displayName") or {}).get("text")) or "").strip()
+            pid = str(pl.get("id") or idx)
+            if not (name or domain):
+                continue
+            ptype = pl.get("primaryTypeDisplayName")
+            category = str(ptype.get("text") if isinstance(ptype, dict) else (ptype or "")).strip()
+            rating = pl.get("rating")
+            rev = pl.get("userRatingCount")
+            out.append(Business(
+                name=name or business_name("", domain),
+                raw_title=name,
+                domain=domain,
+                website=website,
+                phone=str(pl.get("nationalPhoneNumber") or "").strip(),
+                address=str(pl.get("formattedAddress") or "").strip(),
+                location=query.location,
+                category=category,
+                rating=float(rating) if rating is not None else None,
+                review_count=int(rev) if rev is not None else None,
+                has_website=bool(website),
+                maps_rank=idx,
+                external_id=f"gplaces:{pid}",
+                source_url=website or "https://maps.google.com",
+                provider=self.key,
+                keyword=query.keyword(),
+            ))
+        return out
+
+
+class ApolloSearch(DiscoveryProvider):
+    """Apollo.io Organization B2B Database Search API."""
+
+    key = "apollo"
+    label = "Apollo.io B2B Database"
+    kind = "database"
+    rank_codes = ()
+    blurb = ("Structured B2B organization database search by industry, keyword, "
+             "and location with verified corporate domains.")
+    cost_note = "Uses Apollo.io API plan credits"
+    free_tier = "Apollo API key required"
+    signup_url = "https://developer.apollo.io/"
+    env_keys = ("apollo_api_key",)
+    caveat = "Returns structured B2B companies (domains & metadata); pair with Contacts enrichment for decision makers."
+
+    def estimate(self, queries):
+        return 0.0
+
+    async def fetch(self, client: httpx.AsyncClient, env: dict, query: DiscoveryQuery) -> list[Business]:
+        api_key = str(env.get("apollo_api_key") or "").strip()
+        if not api_key:
+            raise RuntimeError("Apollo.io needs APOLLO_API_KEY in .env")
+        payload: dict = {
+            "q_organization_keyword_tags": [query.term] if query.term else [],
+            "page": 1,
+            "per_page": max(1, min(query.limit, 25)),
+        }
+        if query.location:
+            payload["organization_locations"] = [query.location]
+        r = await client.post(
+            "https://api.apollo.io/api/v1/mixed_companies/search",
+            headers={"X-Api-Key": api_key, "Content-Type": "application/json"},
+            json=payload,
+        )
+        if r.status_code in (401, 402, 403, 429):
+            raise ProviderExhausted(f"Apollo.io {r.status_code}: invalid key or credits exhausted")
+        r.raise_for_status()
+        data = r.json() if isinstance(r.json(), dict) else {}
+        orgs = data.get("organizations") or data.get("accounts") or []
+        out: list[Business] = []
+        for idx, org in enumerate(orgs, start=1):
+            if not isinstance(org, dict):
+                continue
+            website = str(org.get("website_url") or "").strip()
+            dom_raw = str(org.get("primary_domain") or website or "").strip()
+            domain = normalize_domain(dom_raw if "://" in dom_raw else f"https://{dom_raw}") if dom_raw else ""
+            name = str(org.get("name") or "").strip()
+            if not (name or domain):
+                continue
+            loc = ", ".join(p for p in (org.get("city"), org.get("state"), org.get("country")) if p) or query.location
+            oid = str(org.get("id") or idx)
+            out.append(Business(
+                name=name or business_name("", domain),
+                raw_title=name,
+                domain=domain,
+                website=website or (f"https://{domain}" if domain else ""),
+                phone=str(org.get("phone") or "").strip(),
+                location=loc,
+                category=str(org.get("industry") or "").strip(),
+                has_website=bool(website or domain),
+                external_id=f"apollo:{oid}",
+                source_url=str(org.get("linkedin_url") or website or (f"https://{domain}" if domain else "")),
+                provider=self.key,
+                keyword=query.keyword(),
+            ))
+        return out
+
+
 PROVIDERS: dict[str, DiscoveryProvider] = {
     p.key: p for p in (
         FreeMultiSourceProvider(),
@@ -2188,6 +2515,11 @@ PROVIDERS: dict[str, DiscoveryProvider] = {
         DataForSEOSerp(),
         DataForSEOMaps(),
         Serper(),
+        SerperMaps(),
+        GooglePlaces(),
+        ApolloSearch(),
+        ExaSearch(),
+        BraveSearch(),
         TavilySearch(),
         FirecrawlSearch(),
         ScavioMaps(),
@@ -2762,10 +3094,13 @@ def _observations(biz: Business, company_id: str, confirmed: set[str],
 
 
 def _hydrate_env(env: dict) -> dict:
-    """Fill new open-source provider keys from os.environ when absent from EnvConfig."""
+    """Fill new open-source & lead-gen provider keys from os.environ when absent from EnvConfig."""
     out = dict(env)
-    for extra_key in ("searxng_url", "tavily_api_key", "firecrawl_api_key", "firecrawl_api_url"):
-        if extra_key not in out:
+    for extra_key in (
+        "searxng_url", "tavily_api_key", "firecrawl_api_key", "firecrawl_api_url",
+        "exa_api_key", "brave_api_key", "google_places_api_key", "apollo_api_key",
+    ):
+        if not str(out.get(extra_key) or "").strip():
             out[extra_key] = os.getenv(extra_key.upper(), "")
     return out
 

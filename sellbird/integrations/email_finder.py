@@ -650,6 +650,122 @@ async def verify_zerobounce(email: str, api_key: str) -> Optional[dict]:
     return {"status": status, "catch_all": sub == "catch-all" or status == "catch-all"}
 
 
+async def verify_millionverifier(email: str, api_key: str) -> Optional[dict]:
+    """MillionVerifier v3 email validation API."""
+    try:
+        async with httpx.AsyncClient(timeout=API_TIMEOUT) as client:
+            resp = await client.get(
+                "https://api.millionverifier.com/api/v3/",
+                params={"api": api_key, "email": email, "timeout": 10},
+            )
+    except httpx.HTTPError as e:
+        logger.debug(f"MillionVerifier request failed for {email}: {_redact(e, api_key)}")
+        return None
+    if resp.status_code != 200:
+        return None
+    try:
+        data = resp.json()
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    result = str(data.get("result") or "").lower()
+    if result in ("ok", "valid"):
+        return {"status": "valid", "catch_all": False}
+    if result in ("catch_all", "catch-all", "accept_all"):
+        return {"status": "catch_all", "catch_all": True}
+    if result in ("invalid", "disposable"):
+        return {"status": "invalid", "catch_all": False}
+    return None
+
+
+async def find_prospeo_email(
+    first_name: str, last_name: str, domain: str, api_key: str
+) -> Optional[dict]:
+    """Prospeo email-finder lookup by person name + company domain."""
+    if not (first_name and last_name and domain and api_key):
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=API_TIMEOUT) as client:
+            resp = await client.post(
+                "https://api.prospeo.io/email-finder",
+                headers={"X-KEY": api_key, "Content-Type": "application/json"},
+                json={
+                    "first_name": first_name,
+                    "last_name": last_name,
+                    "company": domain,
+                },
+            )
+    except httpx.HTTPError as e:
+        logger.debug(f"Prospeo lookup failed for {domain}: {_redact(e, api_key)}")
+        return None
+    if resp.status_code != 200:
+        return None
+    try:
+        payload = resp.json() or {}
+    except ValueError:
+        return None
+    res = payload.get("response") if isinstance(payload, dict) else None
+    if not isinstance(res, dict):
+        return None
+    email = str(res.get("email") or "").strip().lower()
+    if not email or "@" not in email:
+        return None
+    raw_status = str(res.get("email_status") or "").lower()
+    catch_all = raw_status in ("catch_all", "catch-all", "risky")
+    status = "risky" if catch_all else ("verified" if raw_status in ("valid", "verified") else "guess")
+    return {"email": email, "status": status}
+
+
+async def find_apollo_email(
+    first_name: str, last_name: str, domain: str, api_key: str
+) -> Optional[dict]:
+    """Apollo.io People Match enrichment lookup returning email and optional profile fields."""
+    if not (first_name and last_name and domain and api_key):
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=API_TIMEOUT) as client:
+            resp = await client.post(
+                "https://api.apollo.io/api/v1/people/match",
+                headers={"X-Api-Key": api_key, "Content-Type": "application/json"},
+                json={
+                    "first_name": first_name,
+                    "last_name": last_name,
+                    "domain": domain,
+                    "reveal_personal_emails": False,
+                },
+            )
+    except httpx.HTTPError as e:
+        logger.debug(f"Apollo match failed for {domain}: {_redact(e, api_key)}")
+        return None
+    if resp.status_code != 200:
+        return None
+    try:
+        payload = resp.json() or {}
+    except ValueError:
+        return None
+    person = payload.get("person") if isinstance(payload, dict) else None
+    if not isinstance(person, dict):
+        return None
+    email = str(person.get("email") or "").strip().lower()
+    if not email or "@" not in email:
+        return None
+    est = str(person.get("email_status") or "").lower()
+    status = "verified" if est == "verified" else ("risky" if est in ("likely to engage", "catch_all", "guessed") else "guess")
+    phones = person.get("phone_numbers") or []
+    phone = ""
+    if isinstance(phones, list) and phones and isinstance(phones[0], dict):
+        phone = str(phones[0].get("sanitized_number") or phones[0].get("raw_number") or "").strip()
+    return {
+        "email": email,
+        "status": status,
+        "title": str(person.get("title") or "").strip(),
+        "seniority": str(person.get("seniority") or "").strip(),
+        "linkedin_url": str(person.get("linkedin_url") or "").strip(),
+        "phone": phone,
+    }
+
+
 async def verify_hunter(email: str, api_key: str) -> Optional[dict]:
     try:
         async with httpx.AsyncClient(timeout=API_TIMEOUT) as client:
@@ -741,12 +857,13 @@ async def _verify_candidate(email: str, mx_type: str, env) -> tuple[Optional[str
     """
     reoon_key = getattr(env, "reoon_api_key", "") if env else ""
     zerobounce_key = getattr(env, "zerobounce_api_key", "") if env else ""
+    mv_key = getattr(env, "millionverifier_api_key", "") if env else ""
     hunter_key = _resolve_hunter_key(env)
 
     catch_all_seen = False
 
     # Big providers: ZeroBounce first (its engine cracks their catch-alls),
-    # then Reoon, then self-hosted Reacher ($0 unlimited), then Hunter.
+    # then Reoon, MillionVerifier, self-hosted Reacher ($0 unlimited), then Hunter.
     reacher_url = getattr(env, "reacher_url", "") if env else ""
     if mx_type in ("google", "microsoft", "gateway"):
         channels = []
@@ -754,6 +871,8 @@ async def _verify_candidate(email: str, mx_type: str, env) -> tuple[Optional[str
             channels.append(lambda: verify_zerobounce(email, zerobounce_key))
         if reoon_key:
             channels.append(lambda: verify_reoon(email, reoon_key))
+        if mv_key:
+            channels.append(lambda: verify_millionverifier(email, mv_key))
         if reacher_url:
             channels.append(lambda: verify_reacher(email, reacher_url))
         if hunter_key:
@@ -769,11 +888,12 @@ async def _verify_candidate(email: str, mx_type: str, env) -> tuple[Optional[str
                 return status, catch_all_seen
         return None, catch_all_seen
 
-    # Small / self-hosted: Reoon → Reacher (self-hosted, if configured) →
-    # SMTP (still works here) → Hunter.
+    # Small / self-hosted: Reoon -> MillionVerifier -> Reacher -> SMTP -> Hunter.
     channels = []
     if reoon_key:
         channels.append(lambda: verify_reoon(email, reoon_key))
+    if mv_key:
+        channels.append(lambda: verify_millionverifier(email, mv_key))
     if reacher_url:
         channels.append(lambda: verify_reacher(email, reacher_url))
     for channel in channels:
@@ -882,11 +1002,13 @@ async def find_email(
     )
     candidate = build_email(pattern, first_name, last_name, domain)
     own = _clean_name_part(first_name), _clean_name_part(last_name)
+    known_match = False
     for email, first, last in known_emails or []:
         if (_clean_name_part(first), _clean_name_part(last)) == own \
                 and email.split("@")[-1].lower() == domain:
             candidate = email.strip().lower()
             pattern = infer_pattern_from_email(candidate, first, last) or pattern
+            known_match = True
             break
     if _belongs_to_someone_else(candidate, pattern, (first_name, last_name), domain,
                                 other_people, known_emails):
@@ -908,7 +1030,35 @@ async def find_email(
                 logger.debug(f"Pattern cache write failed for {domain}: {e}")
         return EmailResult(email=candidate, status="guess", pattern=pattern, mx_type=mx_type)
 
+    # B2B people databases (Apollo / Prospeo) when configured & not already published on site
+    provider_status = None
+    if not known_match and env is not None:
+        apollo_key = str(getattr(env, "apollo_api_key", "") or "").strip()
+        prospeo_key = str(getattr(env, "prospeo_api_key", "") or "").strip()
+        ext_hit = None
+        ext_src = ""
+        if apollo_key:
+            ext_hit = await find_apollo_email(first_name, last_name, domain, apollo_key)
+            ext_src = "apollo"
+        if ext_hit is None and prospeo_key:
+            ext_hit = await find_prospeo_email(first_name, last_name, domain, prospeo_key)
+            ext_src = "prospeo"
+        if ext_hit and ext_hit.get("email") and ext_hit["email"].endswith(f"@{domain}"):
+            ext_pat = infer_pattern_from_email(ext_hit["email"], first_name, last_name) or pattern
+            if not _belongs_to_someone_else(
+                ext_hit["email"], ext_pat, (first_name, last_name), domain, other_people, known_emails
+            ):
+                candidate = ext_hit["email"]
+                pattern = ext_pat
+                source = ext_src
+                if ext_hit.get("status") in ("verified", "risky"):
+                    provider_status = ext_hit["status"]
+                    confidence = 0.9 if provider_status == "verified" else 0.55
+
     status, catch_all = await _verify_candidate(candidate, mx_type, env)
+    if status is None and provider_status in ("verified", "risky"):
+        status = provider_status
+        catch_all = provider_status == "risky"
 
     # When the first candidate came from a low-confidence default guess and came back
     # explicitly invalid (not catch-all), cascade through common corporate alternatives.

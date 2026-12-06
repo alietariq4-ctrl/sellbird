@@ -1236,7 +1236,11 @@ class EnvConfig(BaseModel):
     linkedin_email: str = ""
     linkedin_password: str = ""
     hunter_api_key: str = ""
+    apollo_api_key: str = ""
+    prospeo_api_key: str = ""
     serper_api_key: str = ""
+    brave_api_key: str = ""
+    google_places_api_key: str = ""
     scavio_api_key: str = ""
     tinyfish_api_key: str = ""
     firecrawl_api_key: str = ""
@@ -1245,6 +1249,7 @@ class EnvConfig(BaseModel):
     searxng_url: str = ""
     reoon_api_key: str = ""
     zerobounce_api_key: str = ""
+    millionverifier_api_key: str = ""
     # A self-hosted Reacher backend (github.com/reacherhq/check-if-email-exists),
     # as http://host:8080. Reacher probes SMTP itself, so this only works
     # from a VPS/cloud host with outbound port 25 open.

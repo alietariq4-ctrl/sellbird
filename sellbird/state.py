@@ -686,6 +686,59 @@ MIGRATIONS: list[str] = [
     """
     ALTER TABLE campaigns ADD COLUMN schedule_json TEXT DEFAULT '{}';
     """,
+    # ── v26: Lead Management System (CRM deal value, tasks, notes, static lists) ──
+    """
+    ALTER TABLE prospects ADD COLUMN deal_value REAL DEFAULT 0;
+    ALTER TABLE prospects ADD COLUMN owner TEXT DEFAULT '';
+    ALTER TABLE prospects ADD COLUMN lead_quality TEXT DEFAULT '';
+    ALTER TABLE prospects ADD COLUMN next_follow_up TEXT DEFAULT '';
+    ALTER TABLE prospects ADD COLUMN lost_reason TEXT DEFAULT '';
+    ALTER TABLE prospects ADD COLUMN custom_fields_json TEXT DEFAULT '{}';
+    CREATE TABLE IF NOT EXISTS lead_notes (
+        id TEXT PRIMARY KEY,
+        prospect_id TEXT NOT NULL,
+        author TEXT DEFAULT '',
+        kind TEXT DEFAULT 'note',
+        content TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (prospect_id) REFERENCES prospects(id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_lead_notes_prospect
+        ON lead_notes(prospect_id, created_at);
+    CREATE TABLE IF NOT EXISTS lead_tasks (
+        id TEXT PRIMARY KEY,
+        prospect_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        due_at TEXT DEFAULT '',
+        priority TEXT DEFAULT 'medium',
+        status TEXT DEFAULT 'open',
+        assigned_to TEXT DEFAULT '',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        completed_at TEXT DEFAULT '',
+        FOREIGN KEY (prospect_id) REFERENCES prospects(id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_lead_tasks_prospect
+        ON lead_tasks(prospect_id, status);
+    CREATE INDEX IF NOT EXISTS idx_lead_tasks_due
+        ON lead_tasks(status, due_at);
+    CREATE TABLE IF NOT EXISTS lead_lists (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT DEFAULT '',
+        color TEXT DEFAULT '#0d9488',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_lead_lists_name
+        ON lead_lists(LOWER(name));
+    CREATE TABLE IF NOT EXISTS lead_list_members (
+        list_id TEXT NOT NULL,
+        prospect_id TEXT NOT NULL,
+        added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (list_id, prospect_id),
+        FOREIGN KEY (list_id) REFERENCES lead_lists(id),
+        FOREIGN KEY (prospect_id) REFERENCES prospects(id)
+    );
+    """,
 ]
 
 BRAIN_PROVIDERS = ("claude", "codex", "openrouter")
@@ -1039,6 +1092,12 @@ class StateManager:
         d["phone_verified"] = bool(d.get("phone_verified", 0))
         d["email_status"] = d.get("email_status") or ""
         d["timezone"] = d.get("timezone") or ""
+        d["deal_value"] = float(d.get("deal_value") or 0.0)
+        d["owner"] = d.get("owner") or ""
+        d["lead_quality"] = d.get("lead_quality") or ""
+        d["next_follow_up"] = d.get("next_follow_up") or ""
+        d["lost_reason"] = d.get("lost_reason") or ""
+        d["custom_fields_json"] = d.get("custom_fields_json") or "{}"
         return Prospect(**d)
 
     async def add_prospect(self, prospect: Prospect) -> str:
@@ -1054,9 +1113,10 @@ class StateManager:
                    (id, company_id, first_name, last_name, email, email_verified,
                     email_status, phone, phone_verified, linkedin_url, title,
                     seniority, department, source, source_url, status, score,
-                    personalization_notes, tags, company, industry, company_size,
-                    created_at, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    personalization_notes, tags, deal_value, owner, lead_quality,
+                    next_follow_up, lost_reason, custom_fields_json,
+                    company, industry, company_size, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     prospect.id, prospect.company_id,
                     prospect.first_name, prospect.last_name,
@@ -1069,6 +1129,12 @@ class StateManager:
                     prospect.status, prospect.score,
                     prospect.personalization_notes,
                     getattr(prospect, "tags", "") or "",
+                    float(getattr(prospect, "deal_value", 0.0) or 0.0),
+                    getattr(prospect, "owner", "") or "",
+                    getattr(prospect, "lead_quality", "") or "",
+                    getattr(prospect, "next_follow_up", "") or "",
+                    getattr(prospect, "lost_reason", "") or "",
+                    getattr(prospect, "custom_fields_json", "{}") or "{}",
                     prospect.company, prospect.industry, prospect.company_size,
                     prospect.created_at.isoformat(),
                     prospect.updated_at.isoformat(),
@@ -1225,10 +1291,8 @@ class StateManager:
                 "WHERE prospect_id = ? AND status IN ('pending_review', 'approved')",
                 ("contact_deleted", now, prospect_id),
             )
-            await db.execute(
-                "DELETE FROM linkedin_touches WHERE prospect_id = ?",
-                (prospect_id,),
-            )
+            for tbl in ("linkedin_touches", "lead_notes", "lead_tasks", "lead_list_members"):
+                await db.execute(f"DELETE FROM {tbl} WHERE prospect_id = ?", (prospect_id,))
             await db.execute(
                 "DELETE FROM settings WHERE key IN (?, ?, ?)",
                 (
@@ -1259,10 +1323,11 @@ class StateManager:
                 f"WHERE prospect_id IN ({placeholders}) AND status IN ('pending_review', 'approved')",
                 ["contact_deleted", now, *ids],
             )
-            await db.execute(
-                f"DELETE FROM linkedin_touches WHERE prospect_id IN ({placeholders})",
-                ids,
-            )
+            for tbl in ("linkedin_touches", "lead_notes", "lead_tasks", "lead_list_members"):
+                await db.execute(
+                    f"DELETE FROM {tbl} WHERE prospect_id IN ({placeholders})",
+                    ids,
+                )
             if setting_keys:
                 await db.execute(
                     f"DELETE FROM settings WHERE key IN ({s_placeholders})",
@@ -3872,6 +3937,8 @@ class StateManager:
         allowed = {
             "first_name", "last_name", "email", "title", "company",
             "phone", "email_status", "status", "tags", "linkedin_url",
+            "seniority", "department", "score", "deal_value", "owner",
+            "lead_quality", "next_follow_up", "lost_reason", "custom_fields_json",
         }
         fields: dict[str, object] = {}
         for k, v in kwargs.items():
@@ -3882,6 +3949,19 @@ class StateManager:
             elif k == "tags":
                 norm_tags = ", ".join(sorted({t.strip().lower() for t in str(v).split(",") if t.strip()}))
                 fields[k] = norm_tags
+            elif k == "deal_value":
+                try:
+                    fields[k] = max(0.0, float(v))
+                except (TypeError, ValueError):
+                    fields[k] = 0.0
+            elif k == "score":
+                try:
+                    fields[k] = max(0, min(100, int(v)))
+                except (TypeError, ValueError):
+                    pass
+            elif k == "lead_quality":
+                qval = str(v).strip().upper()[:1]
+                fields[k] = qval if qval in ("A", "B", "C", "D") else ""
             else:
                 fields[k] = str(v).strip()
         if not fields:
@@ -4090,6 +4170,8 @@ class StateManager:
         tag: str = "",
         location: str = "",
         industry: str = "",
+        list_id: str = "",
+        lead_quality: str = "",
         sort: str = "score",
         page: int = 1,
         per_page: int = 50,
@@ -4140,10 +4222,22 @@ class StateManager:
             where.append("(LOWER(COALESCE(p.industry, '')) LIKE ? OR LOWER(COALESCE(c.industry, '')) LIKE ?)")
             ind_like = f"%{industry.strip().lower()}%"
             params.extend([ind_like, ind_like])
+        if list_id.strip():
+            where.append(
+                "EXISTS (SELECT 1 FROM lead_list_members llm WHERE llm.prospect_id = p.id AND llm.list_id = ?)"
+            )
+            params.append(list_id.strip())
+        if lead_quality.strip():
+            qgrades = [g.strip().upper()[:1] for g in lead_quality.split(",") if g.strip()]
+            if qgrades:
+                marks = ",".join("?" for _ in qgrades)
+                where.append(f"UPPER(COALESCE(p.lead_quality, '')) IN ({marks})")
+                params.extend(qgrades)
 
         where_sql = (" WHERE " + " AND ".join(where)) if where else ""
         order_map = {
             "score": "p.score DESC, p.created_at DESC",
+            "deal_value": "COALESCE(p.deal_value, 0) DESC, p.score DESC",
             "newest": "p.created_at DESC",
             "company": "LOWER(COALESCE(p.company, '')) ASC, p.score DESC",
             "name": "LOWER(p.first_name || ' ' || p.last_name) ASC",
@@ -4164,7 +4258,8 @@ class StateManager:
                 "SELECT p.*, COALESCE(c.domain, '') AS company_domain, "
                 "COALESCE(c.location, '') AS company_location, "
                 "COALESCE(c.tech_stack_json, '[]') AS company_tech_stack_json, "
-                "COALESCE(c.signals_json, '[]') AS company_signals_json "
+                "COALESCE(c.signals_json, '[]') AS company_signals_json, "
+                "COALESCE((SELECT COUNT(*) FROM lead_tasks lt WHERE lt.prospect_id = p.id AND lt.status = 'open'), 0) AS open_tasks_count "
                 "FROM prospects p LEFT JOIN companies c ON c.id = p.company_id"
                 f"{where_sql} ORDER BY {order_sql} LIMIT ? OFFSET ?"
             )

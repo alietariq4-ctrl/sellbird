@@ -2092,6 +2092,7 @@ async function loadSettings() {
   savedPh('instantly-key', data.instantly_api_key_set, 'Enter your Instantly API key');
   savedPh('reoon-key', data.reoon_api_key_set, '600 free/mo at reoon.com/email-verifier');
   savedPh('zerobounce-key', data.zerobounce_api_key_set, '100 free/mo (best for M365/Workspace)');
+  savedPh('millionverifier-key', data.millionverifier_api_key_set, 'High-throughput verifier key');
   savedPh('hunter-key', data.hunter_api_key_set, '50 free/mo + email-pattern lookup');
   savedPh('linkedin-password', data.linkedin_password_set, 'Enter password');
   savedPh('cf-api-token', data.cloudflare_api_token_set, 'Your Cloudflare API Token');
@@ -2120,12 +2121,13 @@ async function loadSettings() {
   }
   tag('reoon-status', data.reoon_api_key_set, 'set');
   tag('zerobounce-status', data.zerobounce_api_key_set, 'set');
+  tag('millionverifier-status', data.millionverifier_api_key_set, 'set');
   tag('hunter-status', data.hunter_api_key_set, 'set');
   setValSafe('reacher-url', data.reacher_url);
   tag('reacher-status', Boolean((data.reacher_url || '').trim()), 'connected');
-  const verifierCount = [data.reoon_api_key_set, data.zerobounce_api_key_set, data.hunter_api_key_set, Boolean((data.reacher_url || '').trim())].filter(Boolean).length;
+  const verifierCount = [data.reoon_api_key_set, data.zerobounce_api_key_set, data.millionverifier_api_key_set, data.hunter_api_key_set, Boolean((data.reacher_url || '').trim())].filter(Boolean).length;
   const sumVer = document.getElementById('settings-sum-verifiers');
-  if (sumVer) sumVer.textContent = verifierCount + ' / 4 ready';
+  if (sumVer) sumVer.textContent = verifierCount + ' / 5 ready';
 
   // AI & Universal endpoints
   setValSafe('openai-base-url', data.openai_base_url);
@@ -2148,9 +2150,14 @@ async function loadSettings() {
   savedPh('cerebras-key', data.cerebras_api_key_set, 'csk-...');
   savedPh('anthropic-key', data.anthropic_api_key_set, 'sk-ant-...');
 
+  savedPh('apollo-key', data.apollo_api_key_set, 'B2B companies + people match');
+  savedPh('prospeo-key', data.prospeo_api_key_set, 'Verified B2B work emails');
+  savedPh('exa-key', data.exa_api_key_set, '$10 free credits (~2k searches)');
+  savedPh('brave-key', data.brave_api_key_set, 'BSA...');
+  savedPh('google-places-key', data.google_places_api_key_set, 'AIza... ($200/mo free credit)');
   savedPh('tavily-key', data.tavily_api_key_set, 'tvly-...');
   savedPh('firecrawl-key', data.firecrawl_api_key_set, 'fc-...');
-  savedPh('serper-key', data.serper_api_key_set, 'Enter key');
+  savedPh('serper-key', data.serper_api_key_set, '2,500 free queries');
   savedPh('calcom-key', data.calcom_api_key_set, 'cal_live_...');
   savedPh('calcom-webhook-secret', data.calcom_webhook_secret_set, 'Enter webhook signing secret');
   savedPh('twenty-key', data.twenty_api_key_set, 'Enter API key');
@@ -2179,6 +2186,11 @@ async function loadSettings() {
   const sumAi = document.getElementById('settings-sum-ai');
   if (sumAi) sumAi.textContent = aiKeyCount + ' / 10 set';
 
+  tag('apollo-status', data.apollo_api_key_set, 'set');
+  tag('prospeo-status', data.prospeo_api_key_set, 'set');
+  tag('exa-status', data.exa_api_key_set, 'set');
+  tag('brave-status', data.brave_api_key_set, 'set');
+  tag('google-places-status', data.google_places_api_key_set, 'set');
   tag('tavily-status', data.tavily_api_key_set, 'set');
   tag('firecrawl-status', data.firecrawl_api_key_set, 'set');
   tag('serper-status', data.serper_api_key_set, 'set');
@@ -2369,13 +2381,46 @@ function saveSearchTools() {
     SEARXNG_URL: ((document.getElementById('searxng-url') || {}).value || '').trim(),
     FETCH_BACKEND: ((document.getElementById('fetch-backend-select') || {}).value || 'auto').trim(),
   };
-  const tv = (document.getElementById('tavily-key') || {}).value;
-  const fc = (document.getElementById('firecrawl-key') || {}).value;
-  const sp = (document.getElementById('serper-key') || {}).value;
-  if (tv) payload.TAVILY_API_KEY = tv;
-  if (fc) payload.FIRECRAWL_API_KEY = fc;
-  if (sp) payload.SERPER_API_KEY = sp;
-  saveEnv(payload, 'Search & stealth fetch settings updated.').then(loadSettings);
+  const keyMap = [
+    ['apollo-key', 'APOLLO_API_KEY'],
+    ['prospeo-key', 'PROSPEO_API_KEY'],
+    ['exa-key', 'EXA_API_KEY'],
+    ['brave-key', 'BRAVE_API_KEY'],
+    ['google-places-key', 'GOOGLE_PLACES_API_KEY'],
+    ['tavily-key', 'TAVILY_API_KEY'],
+    ['firecrawl-key', 'FIRECRAWL_API_KEY'],
+    ['serper-key', 'SERPER_API_KEY'],
+  ];
+  for (const [elId, envName] of keyMap) {
+    const val = ((document.getElementById(elId) || {}).value || '').trim();
+    if (val) payload[envName] = val;
+  }
+  saveEnv(payload, 'Lead Gen API & stealth fetch settings updated.').then(loadSettings);
+}
+
+async function testLeadGenApi(btn) {
+  const svc = ((document.getElementById('lead-api-test-select') || {}).value || '').trim();
+  const keyFieldMap = {
+    apollo: 'apollo-key', prospeo: 'prospeo-key', serper: 'serper-key',
+    exa: 'exa-key', brave: 'brave-key', google_places: 'google-places-key',
+    tavily: 'tavily-key', firecrawl: 'firecrawl-key',
+  };
+  const typedKey = keyFieldMap[svc] ? ((document.getElementById(keyFieldMap[svc]) || {}).value || '').trim() : '';
+  const outEl = document.getElementById('searxng-test-result');
+  if (btn) btn.disabled = true;
+  if (outEl) { outEl.className = 'muted'; outEl.textContent = 'Testing ' + svc + '…'; }
+  try {
+    const res = await api('/api/settings/test-lead-api', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({service: svc, api_key: typedKey}),
+    });
+    const ok = !!(res && res.success);
+    const msg = (res && res.message) || 'API test failed.';
+    if (outEl) { outEl.className = ok ? 'email-tag verified' : 'email-tag invalid'; outEl.textContent = msg; }
+    showToast(msg, ok ? 'success' : 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 async function testSearxngUrl(btn) {
@@ -2597,12 +2642,35 @@ function saveVerifiers() {
   if (reacherEl) payload.REACHER_URL = (reacherEl.value || '').trim();
   const r = (document.getElementById('reoon-key') || {}).value;
   const z = (document.getElementById('zerobounce-key') || {}).value;
+  const mv = (document.getElementById('millionverifier-key') || {}).value;
   const h = (document.getElementById('hunter-key') || {}).value;
   if (r) payload.REOON_API_KEY = r;
   if (z) payload.ZEROBOUNCE_API_KEY = z;
+  if (mv) payload.MILLIONVERIFIER_API_KEY = mv;
   if (h) payload.HUNTER_API_KEY = h;
   if (!Object.keys(payload).length) { showToast('Enter at least one key or URL first.', 'error'); return; }
   saveEnv(payload, 'Verification settings saved.').then(loadSettings);
+}
+
+async function testVerifierApi(btn) {
+  const svc = ((document.getElementById('verifier-api-test-select') || {}).value || '').trim();
+  const map = { reoon: 'reoon-key', zerobounce: 'zerobounce-key', millionverifier: 'millionverifier-key', hunter: 'hunter-key' };
+  const typedKey = map[svc] ? ((document.getElementById(map[svc]) || {}).value || '').trim() : '';
+  const outEl = document.getElementById('reacher-test-result');
+  if (btn) btn.disabled = true;
+  if (outEl) { outEl.className = 'muted'; outEl.textContent = 'Checking ' + svc + '…'; }
+  try {
+    const res = await api('/api/settings/test-lead-api', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({service: svc, api_key: typedKey}),
+    });
+    const ok = !!(res && res.success);
+    const msg = (res && res.message) || 'Verifier check failed.';
+    if (outEl) { outEl.className = ok ? 'email-tag verified' : 'email-tag invalid'; outEl.textContent = msg; }
+    showToast(msg, ok ? 'success' : 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 async function testReacherUrl(btn) {
@@ -4277,13 +4345,18 @@ function fbCampaign(i) {
 let _contactQuery = '', _contactFilter = 'all', _contactTag = '';
 let _contactSelected = new Set();
 let _armedBulkDelete = false;
-let _prospectsView = 'table'; // 'table' | 'board'
-let _apolloFacets = { seniority: '', email_status: '', min_score: 0, tech: '', location: '', industry: '', sort: 'score', page: 1, per_page: 50 };
+let _prospectsView = 'table'; // 'table' | 'board' | 'tasks' | 'lists'
+let _apolloFacets = { seniority: '', email_status: '', min_score: 0, tech: '', location: '', industry: '', list_id: '', lead_quality: '', sort: 'score', page: 1, per_page: 50 };
 let _apolloFacetsData = null;
 let _apolloMeta = { total: 0, page: 1, per_page: 50, pages: 1, active: false };
 let _apolloSegments = [];
 let _apolloActiveSegId = '';
 let _apolloSaveOpen = false;
+let _lmsSummary = null;
+let _lmsLists = [];
+let _lmsTasks = [];
+let _lmsTasksFilter = 'open';
+let _lmsDuplicates = [];
 const CONTACT_FILTERS = [
   ['all', 'All', null],
   ['todo', 'To write', ['new', 'queued']],
@@ -4300,6 +4373,19 @@ function parseTags(str) {
   return String(str || '').split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
 }
 
+function lmsGradeOf(p) {
+  const g = String((p && p.lead_quality) || '').trim().toUpperCase();
+  if (g === 'A' || g === 'B' || g === 'C' || g === 'D') return g;
+  const sc = Number((p && p.score) || 0);
+  return sc >= 75 ? 'A' : (sc >= 50 ? 'B' : (sc >= 30 ? 'C' : 'D'));
+}
+
+function fmtUsd(val) {
+  const n = Number(val || 0);
+  if (!Number.isFinite(n) || n <= 0) return '$0';
+  return '$' + Math.round(n).toLocaleString();
+}
+
 function hasApolloServerFilters() {
   return Boolean(
     _apolloFacets.seniority ||
@@ -4308,6 +4394,8 @@ function hasApolloServerFilters() {
     (_apolloFacets.tech || '').trim() ||
     (_apolloFacets.location || '').trim() ||
     (_apolloFacets.industry || '').trim() ||
+    (_apolloFacets.list_id || '').trim() ||
+    (_apolloFacets.lead_quality || '').trim() ||
     (_apolloFacets.sort && _apolloFacets.sort !== 'score') ||
     Number(_apolloFacets.page || 1) > 1
   );
@@ -4323,6 +4411,8 @@ function buildApolloQueryParams() {
   if ((_apolloFacets.tech || '').trim()) params.set('tech', _apolloFacets.tech.trim());
   if ((_apolloFacets.location || '').trim()) params.set('location', _apolloFacets.location.trim());
   if ((_apolloFacets.industry || '').trim()) params.set('industry', _apolloFacets.industry.trim());
+  if ((_apolloFacets.list_id || '').trim()) params.set('list_id', _apolloFacets.list_id.trim());
+  if ((_apolloFacets.lead_quality || '').trim()) params.set('lead_quality', _apolloFacets.lead_quality.trim());
   if (_apolloFacets.sort) params.set('sort', _apolloFacets.sort);
   params.set('page', String(_apolloFacets.page || 1));
   params.set('per_page', String(_apolloFacets.per_page || 50));
@@ -4330,14 +4420,30 @@ function buildApolloQueryParams() {
 }
 
 function setProspectsView(mode, btn) {
-  _prospectsView = mode === 'board' ? 'board' : 'table';
+  const allowed = ['table', 'board', 'tasks', 'lists'];
+  _prospectsView = allowed.includes(mode) ? mode : 'table';
   document.querySelectorAll('#prospects-subtabs .subtab-btn').forEach(b => {
     const active = b.getAttribute('data-prospects-view') === _prospectsView || b === btn;
     b.classList.toggle('active', active);
     b.setAttribute('aria-selected', active ? 'true' : 'false');
   });
+  const tblWrap = document.getElementById('prospects-table');
+  const tasksEl = document.getElementById('prospects-tasks-view');
+  const listsEl = document.getElementById('prospects-lists-view');
+  const isExplore = _prospectsView === 'table' || _prospectsView === 'board';
+  if (tblWrap) tblWrap.style.display = isExplore ? '' : 'none';
+  if (tasksEl) tasksEl.style.display = _prospectsView === 'tasks' ? '' : 'none';
+  if (listsEl) listsEl.style.display = _prospectsView === 'lists' ? '' : 'none';
   const split = document.getElementById('apollo-split-shell');
   if (split) split.classList.toggle('board-mode', _prospectsView === 'board');
+  if (_prospectsView === 'tasks') {
+    loadLmsTasksView();
+    return;
+  }
+  if (_prospectsView === 'lists') {
+    loadLmsListsAndDedupView();
+    return;
+  }
   renderContacts();
 }
 
@@ -4444,6 +4550,21 @@ function renderApolloFacetRail() {
             '<button type="button" class="tag-pill' + (_apolloFacets.location === l.value ? ' active' : '') + '" onclick="updateApolloFacet(\'location\',' + jsq(_apolloFacets.location === l.value ? '' : l.value) + ')">' + escHtml(l.value) + '</button>'
           ).join('') + '</div>'
         : '') +
+    '</div>' +
+    '<div class="facet-group">' +
+      '<div class="facet-title"><span>Lead Grade &amp; Lists</span></div>' +
+      '<div class="tag-pills" style="margin-bottom:6px">' +
+        ['A', 'B', 'C', 'D'].map(gr => {
+          const on = _apolloFacets.lead_quality === gr;
+          return '<button type="button" class="tag-pill' + (on ? ' active' : '') + '" onclick="updateApolloFacet(\'lead_quality\',' + jsq(on ? '' : gr) + ')">Grade ' + gr + '</button>';
+        }).join('') +
+      '</div>' +
+      '<select class="form-input" id="apollo-list-filter" aria-label="Filter by lead list" style="height:30px;font-size:12px" onchange="updateApolloFacet(\'list_id\', this.value)">' +
+        '<option value="">All lead lists</option>' +
+        (_lmsLists || []).map(l =>
+          '<option value="' + escHtml(l.id) + '"' + (_apolloFacets.list_id === l.id ? ' selected' : '') + '>' + escHtml(l.name) + ' (' + Number(l.member_count || 0) + ')</option>'
+        ).join('') +
+      '</select>' +
     '</div>';
 }
 
@@ -4466,6 +4587,8 @@ async function applyApolloSegment(id) {
     tech: String(f.tech || ''),
     location: String(f.location || ''),
     industry: String(f.industry || ''),
+    list_id: String(f.list_id || ''),
+    lead_quality: String(f.lead_quality || ''),
     sort: String(f.sort || 'score'),
     page: 1,
     per_page: 50,
@@ -4479,7 +4602,7 @@ function resetApolloFilters() {
   _contactQuery = '';
   _contactTag = '';
   _contactFilter = 'all';
-  _apolloFacets = { seniority: '', email_status: '', min_score: 0, tech: '', location: '', industry: '', sort: 'score', page: 1, per_page: 50 };
+  _apolloFacets = { seniority: '', email_status: '', min_score: 0, tech: '', location: '', industry: '', list_id: '', lead_quality: '', sort: 'score', page: 1, per_page: 50 };
   syncApolloInputs();
   loadProspects();
 }
@@ -4561,18 +4684,58 @@ async function moveProspectStage(prospectId, nextStatus) {
   }
 }
 
+function renderLmsKpiStrip() {
+  const strip = document.getElementById('lms-kpi-strip');
+  const s = _lmsSummary;
+  const tasksBadge = document.getElementById('nav-lms-tasks');
+  if (tasksBadge) tasksBadge.textContent = (s && s.open_tasks) ? String(s.open_tasks) : '';
+  if (!strip) return;
+  if (!s) { strip.innerHTML = ''; return; }
+  const grades = s.grades || {};
+  const overdueNote = s.overdue_tasks ? (s.overdue_tasks + ' overdue') : 'all on track';
+  const dupNote = s.duplicate_clusters ? (s.duplicate_clusters + ' duplicate cluster(s)') : '0 duplicates';
+  strip.innerHTML =
+    '<div class="lms-kpi-pill"><span class="k">Active Pipeline</span><span class="v">' + fmtUsd(s.total_pipeline_value) + '</span><span class="s">Won / Booked: ' + fmtUsd(s.won_value) + '</span></div>' +
+    '<div class="lms-kpi-pill"><span class="k">Grade A Priority</span><span class="v">' + Number(grades.A || 0) + '</span><span class="s">B: ' + Number(grades.B || 0) + ' · C: ' + Number(grades.C || 0) + ' · ' + Number(s.verified_leads || 0) + ' verified</span></div>' +
+    '<div class="lms-kpi-pill" style="cursor:pointer" onclick="setProspectsView(\'tasks\')"><span class="k">Follow-Up Tasks</span><span class="v">' + Number(s.open_tasks || 0) + '</span><span class="s">' + escHtml(overdueNote) + '</span></div>' +
+    '<div class="lms-kpi-pill" style="cursor:pointer" onclick="setProspectsView(\'lists\')"><span class="k">Lead Lists &amp; Hygiene</span><span class="v">' + Number(s.lists_count || 0) + ' lists</span><span class="s">' + escHtml(dupNote) + '</span></div>' +
+    '<button type="button" class="btn btn-secondary btn-sm" style="align-self:center" onclick="recomputeLmsScores(this)" title="Re-grade all contacts by email reachability, seniority, LinkedIn, phone, and company fit">Re-Score Leads</button>';
+}
+
+async function recomputeLmsScores(btn) {
+  const orig = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = 'Scoring…'; }
+  try {
+    const res = await api('/api/lms/score-recompute', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}' });
+    if (res && res.success) {
+      const g = res.grades || {};
+      showToast('Graded ' + (res.updated || 0) + ' leads (A: ' + (g.A || 0) + ', B: ' + (g.B || 0) + ').', 'success');
+      await loadProspects();
+    } else {
+      showToast(failMsg(res, 'Could not recompute scores.'), 'error');
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = orig || 'Re-Score Leads'; }
+  }
+}
+
 async function loadProspects(ensureId) {
   _armedDeleteContactId = null;
   _armedBulkDelete = false;
   const el = document.getElementById('prospects-table');
   const useApollo = !ensureId && hasApolloServerFilters();
   const qs = ensureId ? '?prospect_id=' + encodeURIComponent(ensureId) : '';
-  const [data, segRes, facetRes] = await Promise.all([
+  const [data, segRes, facetRes, lmsSumRes, lmsListsRes] = await Promise.all([
     useApollo ? api('/api/apollo/search?' + buildApolloQueryParams()) : api('/api/prospects' + qs),
     api('/api/segments?entity_type=prospect'),
     api('/api/apollo/facets'),
+    api('/api/lms/summary'),
+    api('/api/lms/lists'),
     loadSuppressions(_suppressionsOpen),
   ]);
+  if (lmsSumRes && typeof lmsSumRes.total_leads === 'number') _lmsSummary = lmsSumRes;
+  if (lmsListsRes && Array.isArray(lmsListsRes.items)) _lmsLists = lmsListsRes.items;
+  renderLmsKpiStrip();
   if (!data) { el.innerHTML = offlineState(); return; }
   if (!(_campaigns && _campaigns.length)) {
     api('/api/campaigns').then(c => { if (Array.isArray(c)) { _campaigns = c; renderContactsBulkBar(); } }).catch(() => {});
@@ -4615,7 +4778,7 @@ async function loadProspects(ensureId) {
               'onchange="_contactTag=this.value;renderContacts()"><option value="">All tags</option></select>' +
             '<div class="segmented" id="contact-filters" role="group" aria-label="Filter by status"></div>' +
             '<select class="form-input toolbar-select" id="apollo-sort" aria-label="Sort contacts" onchange="updateApolloFacet(\'sort\', this.value)">' +
-              '<option value="score">Sort: Best Score</option><option value="newest">Sort: Newest</option><option value="company">Sort: Company</option><option value="name">Sort: Name</option>' +
+              '<option value="score">Sort: Best Score</option><option value="deal_value">Sort: Deal Value ($)</option><option value="newest">Sort: Newest</option><option value="company">Sort: Company</option><option value="name">Sort: Name</option>' +
             '</select>' +
           '</div>' +
           '<div id="contacts-bulk-bar"></div><div id="contact-rows"></div>' +
@@ -4923,6 +5086,9 @@ function renderContactsBulkBar() {
   const campOpts = (_campaigns || []).map(c =>
     '<option value="' + escHtml(c.id) + '">' + escHtml(c.name || 'Untitled') + ' (' + escHtml(c.status || 'draft') + ')</option>'
   ).join('');
+  const listOpts = (_lmsLists || []).map(l =>
+    '<option value="' + escHtml(l.id) + '">' + escHtml(l.name) + '</option>'
+  ).join('');
   bar.innerHTML = '<div class="contacts-bulk-bar">' +
     '<span class="bulk-count">' + count + ' selected</span>' +
     '<button class="btn btn-primary btn-sm" onclick="enrichSelectedContacts(this)" title="Verify emails &amp; inspect company website tech stack">Waterfall Enrich</button>' +
@@ -4930,6 +5096,12 @@ function renderContactsBulkBar() {
       ? '<span class="bulk-enroll-group">' +
           '<select class="form-input form-input-sm" id="bulk-campaign-select" aria-label="Target campaign">' + campOpts + '</select>' +
           '<button type="button" class="btn btn-secondary btn-sm" onclick="bulkEnrollSelectedContacts(this)">Enroll in Campaign</button>' +
+        '</span>'
+      : '') +
+    (listOpts
+      ? '<span class="bulk-enroll-group">' +
+          '<select class="form-input form-input-sm" id="bulk-list-select" aria-label="Target lead list">' + listOpts + '</select>' +
+          '<button type="button" class="btn btn-secondary btn-sm" onclick="bulkAddToLeadList(this)">Add to List</button>' +
         '</span>'
       : '') +
     '<input type="text" class="form-input form-input-sm" id="bulk-tag-input" placeholder="tag (e.g. saas, vip)" autocomplete="off">' +
@@ -4941,6 +5113,32 @@ function renderContactsBulkBar() {
       (_armedBulkDelete ? 'Confirm Delete ' + count + '?' : 'Delete') + '</button>' +
     '<button class="btn btn-ghost btn-sm" onclick="_contactSelected.clear();_armedBulkDelete=false;renderContacts()">Clear</button>' +
   '</div>';
+}
+
+async function bulkAddToLeadList(btn) {
+  const ids = [..._contactSelected];
+  const sel = document.getElementById('bulk-list-select');
+  const lid = sel ? sel.value : '';
+  if (!ids.length || !lid) {
+    showToast('Select contacts and a lead list first.', 'error');
+    return;
+  }
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/lms/lists/' + encodeURIComponent(lid) + '/members', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({prospect_ids: ids, action: 'add'}),
+    });
+    if (res && res.success) {
+      showToast('Added ' + (res.count || ids.length) + ' contact(s) to list.', 'success');
+      await loadProspects();
+    } else {
+      showToast(failMsg(res, 'Could not add contacts to list.'), 'error');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 async function bulkEnrollSelectedContacts(btn) {
@@ -5087,23 +5285,29 @@ function renderContacts() {
       ['queued', 'In Sequence', ['queued']],
       ['contacted', 'Contacted', ['contacted']],
       ['replied', 'Replied', ['replied']],
-      ['interested', 'Interested / Meeting', ['interested', 'meeting', 'accepted_offer']],
+      ['interested', 'Interested / Meeting', ['interested', 'meeting', 'accepted_offer', 'closed']],
     ];
     rowsEl.innerHTML = '<div class="kanban-board">' +
       stages.map(([stKey, stLbl, stList]) => {
         const cards = rows.filter(([p]) => stList.includes(String(p.status || 'new').toLowerCase()));
+        const colUsd = cards.reduce((acc, [p]) => acc + Number(p.deal_value || 0), 0);
         return '<div class="kanban-col">' +
-          '<div class="kanban-col-head"><span>' + escHtml(stLbl) + '</span><span class="facet-count">' + cards.length + '</span></div>' +
+          '<div class="kanban-col-head"><div><span>' + escHtml(stLbl) + '</span>' +
+            (colUsd > 0 ? '<div class="kanban-col-val">' + fmtUsd(colUsd) + '</div>' : '') +
+          '</div><span class="facet-count">' + cards.length + '</span></div>' +
           (cards.length
             ? cards.map(([p]) => {
                 const nm = [p.first_name, p.last_name].filter(Boolean).join(' ') || p.email || 'Unnamed';
+                const gr = lmsGradeOf(p);
+                const dv = Number(p.deal_value || 0);
                 return '<div class="kanban-card">' +
                   '<div class="kanban-name" onclick="openContactDetailModal(' + jsq(p.id) + ')">' + escHtml(nm) + '</div>' +
-                  '<div class="kanban-sub">' + escHtml(p.company || p.email || '') + '</div>' +
+                  '<div class="kanban-sub">' + escHtml(p.company || p.email || '') + (dv > 0 ? ' &middot; ' + fmtUsd(dv) : '') + '</div>' +
                   '<div class="kanban-foot">' +
-                    '<span class="facet-count">Score ' + Number(p.score || 0) + '</span>' +
+                    '<span class="lms-grade g-' + gr + '">' + gr + '</span>' +
+                    '<span class="facet-count">' + Number(p.score || 0) + '</span>' +
                     '<select class="kanban-stage-sel" aria-label="Change pipeline stage" onchange="moveProspectStage(' + jsq(p.id) + ', this.value)">' +
-                      [['new', 'New'], ['queued', 'Queued'], ['contacted', 'Contacted'], ['replied', 'Replied'], ['interested', 'Interested'], ['meeting', 'Meeting'], ['closed', 'Closed']].map(([v, l]) =>
+                      [['new', 'New'], ['queued', 'Queued'], ['contacted', 'Contacted'], ['replied', 'Replied'], ['interested', 'Interested'], ['meeting', 'Meeting'], ['closed', 'Closed'], ['lost', 'Lost']].map(([v, l]) =>
                         '<option value="' + v + '"' + (p.status === v ? ' selected' : '') + '>' + l + '</option>'
                       ).join('') +
                     '</select>' +
@@ -5126,7 +5330,7 @@ function renderContacts() {
     '<th class="col-check"><input type="checkbox" aria-label="Select all visible contacts"' +
       (allVisibleSelected ? ' checked' : '') + ' onchange="toggleSelectAllVisibleContacts(this.checked)"></th>' +
     '<th class="col-name">Name</th><th class="col-company">Company &amp; Tags</th><th class="col-email">Email</th>' +
-    '<th>Score</th><th>Status</th><th>Source</th><th></th></tr></thead><tbody>';
+    '<th>Grade / Score</th><th>Status &amp; Deal</th><th>Source</th><th></th></tr></thead><tbody>';
 
   for (const [p, i] of rows) {
     const tags = parseTags(p.tags);
@@ -5145,6 +5349,9 @@ function renderContacts() {
           techs.map(tk => '<span class="tech-pill">' + escHtml(tk) + '</span>').join('') +
         '</div>'
       : '';
+    const gr = lmsGradeOf(p);
+    const dv = Number(p.deal_value || 0);
+    const taskNote = p.next_follow_up ? '<span class="cell-sub">Due ' + escHtml(String(p.next_follow_up).slice(0, 10)) + '</span>' : '';
     html += '<tr>' +
       '<td class="col-check"><input type="checkbox" aria-label="Select ' + escHtml(p.email || 'contact') + '"' +
         (_contactSelected.has(p.id) ? ' checked' : '') + ' onchange="toggleContactSelect(' + jsq(p.id) + ',this.checked)"></td>' +
@@ -5158,8 +5365,11 @@ function renderContacts() {
           (p.phone_verified ? ' <span class="verified" title="Phone verified">&#10003;</span>' : '') : '']
           .filter(Boolean).join(' · ') + '</span>' +
         '</div></td>' +
-      '<td>' + (p.score || p.score === 0 ? meterHtml(p.score) : '') + '</td>' +
-      '<td>' + badge(p.status) + '</td>' +
+      '<td><div class="cell-row"><span class="lms-grade g-' + gr + '" title="Lead Quality Grade ' + gr + '">' + gr + '</span>' +
+        (p.score || p.score === 0 ? meterHtml(p.score) : '') + '</div></td>' +
+      '<td><div class="cell-stack"><span>' + badge(p.status) + '</span>' +
+        (dv > 0 ? '<span class="cell-sub">' + fmtUsd(dv) + (p.owner ? ' · ' + escHtml(p.owner) : '') + '</span>' : (p.owner ? '<span class="cell-sub">' + escHtml(p.owner) + '</span>' : '')) +
+        taskNote + '</div></td>' +
       '<td class="muted"><div class="cell-stack"><span>' + sourceLabel(p.source) + '</span>' +
         '<span class="cell-sub">' + relTime(p.created_at) + '</span></div></td>' +
       '<td class="actions-td"><div class="cell-row">' +
@@ -5197,8 +5407,195 @@ function renderContacts() {
 }
 
 let _editingContactId = null;
+let _cdTab = 'emails';
+
+function setContactDetailTab(tab, btn) {
+  const allowed = ['emails', 'timeline', 'notes', 'tasks', 'lists'];
+  _cdTab = allowed.includes(tab) ? tab : 'emails';
+  document.querySelectorAll('#cd-tabs .subtab-btn').forEach(b => {
+    const active = (typeof b.getAttribute === 'function' ? b.getAttribute('data-cd-tab') : '') === _cdTab || b === btn;
+    b.classList.toggle('active', active);
+  });
+  const map = {
+    emails: 'cd-history',
+    timeline: 'cd-timeline-pane',
+    notes: 'cd-notes-pane',
+    tasks: 'cd-tasks-pane',
+    lists: 'cd-lists-pane',
+  };
+  Object.entries(map).forEach(([k, id]) => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = k === _cdTab ? '' : 'none';
+  });
+  if (_cdTab === 'timeline' && _editingContactId) loadCdTimeline(_editingContactId);
+}
+
+async function loadCdTimeline(prospectId) {
+  const tlEl = document.getElementById('cd-timeline-pane');
+  if (!tlEl) return;
+  tlEl.innerHTML = '<div class="hint muted">Loading 360° timeline…</div>';
+  const res = await api('/api/lms/leads/' + encodeURIComponent(prospectId) + '/timeline');
+  if (!res || !res.success) {
+    tlEl.innerHTML = '<div class="hint muted">Could not load activity timeline.</div>';
+    return;
+  }
+  const sb = res.score_breakdown || {};
+  const factorsHtml = Array.isArray(sb.factors) && sb.factors.length
+    ? '<div class="tag-pills" style="margin-bottom:8px"><span class="lms-grade g-' + escHtml(sb.grade || 'D') + '">Grade ' + escHtml(sb.grade || 'D') + ' (' + Number(sb.score || 0) + ')</span>' +
+        sb.factors.map(f => '<span class="tag-pill">' + escHtml(f.label) + ' (' + (f.points >= 0 ? '+' : '') + Number(f.points) + ')</span>').join('') +
+      '</div>'
+    : '';
+  const evs = res.events || [];
+  tlEl.innerHTML = factorsHtml + (evs.length
+    ? evs.map(e =>
+        '<div class="lms-timeline-item">' +
+          '<span class="lms-tl-badge t-' + escHtml(e.type || 'note') + '">' + escHtml(e.type || 'event') + '</span>' +
+          '<div style="flex:1;min-width:0">' +
+            '<div style="display:flex;justify-content:space-between;gap:8px"><b>' + escHtml(e.title || '') + '</b><span class="muted">' + relTime(e.at) + '</span></div>' +
+            (e.detail ? '<div class="muted">' + escHtml(String(e.detail).slice(0, 180)) + '</div>' : '') +
+          '</div>' +
+        '</div>'
+      ).join('')
+    : '<div class="hint muted">No timeline events recorded yet.</div>');
+}
+
+function renderCdNotesPane(notes) {
+  const el = document.getElementById('cd-notes-pane');
+  if (!el) return;
+  const formHtml =
+    '<div class="lms-inline-composer">' +
+      '<select id="cd-note-kind" class="form-input" style="width:auto;height:30px;font-size:12px">' +
+        '<option value="note">Note</option><option value="call">Call Log</option><option value="meeting">Meeting</option>' +
+      '</select>' +
+      '<input type="text" id="cd-note-input" class="form-input" placeholder="Log call outcome, objection, or context…" style="flex:1;min-width:180px;height:30px;font-size:12.5px">' +
+      '<button type="button" class="btn btn-primary btn-sm" onclick="submitCdNote(this)">Add Note</button>' +
+    '</div>';
+  const rows = (notes || []).map(n =>
+    '<div class="cd-hist-item"><div class="cd-hist-head"><b>' + escHtml(String(n.kind || 'note').toUpperCase()) + ' · ' + escHtml(n.author || 'Operator') + '</b>' +
+      '<span style="display:inline-flex;align-items:center;gap:6px"><span class="muted">' + relTime(n.created_at) + '</span>' +
+      '<button type="button" class="btn btn-ghost btn-sm" onclick="deleteCdNote(' + jsq(n.id) + ')">Delete</button></span></div>' +
+      '<div>' + escHtml(n.content || '') + '</div></div>'
+  ).join('');
+  el.innerHTML = formHtml + (rows || '<div class="hint muted">No CRM notes yet. Add a note or call log above.</div>');
+}
+
+function renderCdTasksPane(tasks) {
+  const el = document.getElementById('cd-tasks-pane');
+  if (!el) return;
+  const formHtml =
+    '<div class="lms-inline-composer">' +
+      '<input type="text" id="cd-task-title" class="form-input" placeholder="Follow up on pricing / call…" style="flex:1;min-width:180px;height:30px;font-size:12.5px">' +
+      '<input type="date" id="cd-task-due" class="form-input" style="width:auto;height:30px;font-size:12px">' +
+      '<select id="cd-task-prio" class="form-input" style="width:auto;height:30px;font-size:12px">' +
+        '<option value="medium">Medium</option><option value="high">High</option><option value="low">Low</option>' +
+      '</select>' +
+      '<button type="button" class="btn btn-primary btn-sm" onclick="submitCdTask(this)">Add Task</button>' +
+    '</div>';
+  const rows = (tasks || []).map(t =>
+    '<div class="lms-task-row' + (t.status === 'done' ? ' is-done' : '') + '">' +
+      '<input type="checkbox" ' + (t.status === 'done' ? 'checked ' : '') + 'onchange="toggleCdTask(' + jsq(t.id) + ', this.checked)">' +
+      '<div class="lms-task-main"><div class="lms-task-title">' + escHtml(t.title) + '</div>' +
+        '<div class="lms-task-sub">' + escHtml(t.priority || 'medium') + (t.due_at ? ' · Due ' + escHtml(t.due_at) : '') + (t.overdue ? ' · OVERDUE' : '') + '</div></div>' +
+      '<button type="button" class="btn btn-ghost btn-sm" onclick="deleteCdTask(' + jsq(t.id) + ')">Delete</button>' +
+    '</div>'
+  ).join('');
+  el.innerHTML = formHtml + (rows || '<div class="hint muted">No follow-up tasks scheduled for this lead.</div>');
+}
+
+function renderCdListsPane(memberLists) {
+  const el = document.getElementById('cd-lists-pane');
+  if (!el) return;
+  const memberIds = new Set((memberLists || []).map(l => l.id));
+  if (!_lmsLists || !_lmsLists.length) {
+    el.innerHTML = '<div class="hint muted">No Lead Lists created yet. Create static lists under Contacts &rarr; Lists &amp; Dedup.</div>';
+    return;
+  }
+  el.innerHTML = '<div class="chip-row">' +
+    _lmsLists.map(l => {
+      const on = memberIds.has(l.id);
+      return '<button type="button" class="chip' + (on ? ' on' : '') + '" onclick="toggleCdListMember(' + jsq(l.id) + ',' + (on ? 'false' : 'true') + ')">' +
+        escHtml(l.name) + (on ? ' ✓' : ' +') + '</button>';
+    }).join('') +
+  '</div>';
+}
+
+async function submitCdNote(btn) {
+  const content = (document.getElementById('cd-note-input')?.value || '').trim();
+  const kind = (document.getElementById('cd-note-kind')?.value || 'note').trim();
+  if (!_editingContactId || !content) { showToast('Enter a note first.', 'error'); return; }
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/lms/leads/' + encodeURIComponent(_editingContactId) + '/notes', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({content, kind}),
+    });
+    if (res && res.success) {
+      showToast('Note logged.', 'success');
+      await openContactDetailModal(_editingContactId);
+      setContactDetailTab('notes');
+    } else showToast(failMsg(res, 'Could not add note.'), 'error');
+  } finally { if (btn) btn.disabled = false; }
+}
+
+async function deleteCdNote(noteId) {
+  const res = await api('/api/lms/notes/' + encodeURIComponent(noteId), { method: 'DELETE' });
+  if (res && res.success && _editingContactId) {
+    await openContactDetailModal(_editingContactId);
+    setContactDetailTab('notes');
+  }
+}
+
+async function submitCdTask(btn) {
+  const title = (document.getElementById('cd-task-title')?.value || '').trim();
+  const due_at = (document.getElementById('cd-task-due')?.value || '').trim();
+  const priority = (document.getElementById('cd-task-prio')?.value || 'medium').trim();
+  if (!_editingContactId || !title) { showToast('Enter a task title first.', 'error'); return; }
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/lms/leads/' + encodeURIComponent(_editingContactId) + '/tasks', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({title, due_at, priority}),
+    });
+    if (res && res.success) {
+      showToast('Task added.', 'success');
+      await Promise.all([openContactDetailModal(_editingContactId), loadProspects()]);
+      setContactDetailTab('tasks');
+    } else showToast(failMsg(res, 'Could not add task.'), 'error');
+  } finally { if (btn) btn.disabled = false; }
+}
+
+async function toggleCdTask(taskId, done) {
+  const res = await api('/api/lms/tasks/' + encodeURIComponent(taskId), {
+    method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({status: done ? 'done' : 'open'}),
+  });
+  if (res && res.success) {
+    if (_editingContactId) { await openContactDetailModal(_editingContactId); setContactDetailTab('tasks'); }
+    loadProspects();
+  }
+}
+
+async function deleteCdTask(taskId) {
+  const res = await api('/api/lms/tasks/' + encodeURIComponent(taskId), { method: 'DELETE' });
+  if (res && res.success) {
+    if (_editingContactId) { await openContactDetailModal(_editingContactId); setContactDetailTab('tasks'); }
+    loadProspects();
+  }
+}
+
+async function toggleCdListMember(listId, add) {
+  if (!_editingContactId) return;
+  const res = await api('/api/lms/lists/' + encodeURIComponent(listId) + '/members', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({prospect_ids: [_editingContactId], action: add ? 'add' : 'remove'}),
+  });
+  if (res && res.success) {
+    await Promise.all([openContactDetailModal(_editingContactId), loadProspects()]);
+    setContactDetailTab('lists');
+  }
+}
+
 async function openContactDetailModal(prospectId) {
   _editingContactId = prospectId;
+  setContactDetailTab('emails');
   const histEl = document.getElementById('cd-history');
   if (histEl) histEl.innerHTML = '<div class="hint muted">Loading profile &amp; activity…</div>';
   const d = document.getElementById('contact-detail-dialog');
@@ -5220,11 +5617,18 @@ async function openContactDetailModal(prospectId) {
   setV('cd-status', p.status || 'new');
   setV('cd-tags', p.tags || '');
   setV('cd-linkedin', p.linkedin_url || '');
+  setV('cd-deal-value', p.deal_value ? Number(p.deal_value) : '');
+  setV('cd-owner', p.owner || '');
+  setV('cd-lead-quality', p.lead_quality || '');
+  setV('cd-next-follow-up', p.next_follow_up ? String(p.next_follow_up).slice(0, 10) : '');
+  setV('cd-lost-reason', p.lost_reason || '');
   const stEl = document.getElementById('cd-status');
   if (stEl) stEl.disabled = (p.status === 'opted_out');
   const metaEl = document.getElementById('cd-meta-note');
   if (metaEl) {
-    metaEl.textContent = 'Score: ' + (p.score ?? 0) + (p.status === 'opted_out' ? ' · Opted out (use Undo Opt-Out to reactivate)' : '') +
+    const sb = data.score_breakdown || {};
+    metaEl.textContent = 'Score: ' + (p.score ?? 0) + (sb.grade ? ' (Grade ' + sb.grade + ')' : '') +
+      (p.status === 'opted_out' ? ' · Opted out (use Undo Opt-Out to reactivate)' : '') +
       (p.personalization_notes ? ' · Notes: ' + String(p.personalization_notes).slice(0, 140) : '');
   }
   if (histEl) {
@@ -5241,6 +5645,9 @@ async function openContactDetailModal(prospectId) {
       ? out.concat(convs).join('')
       : '<div class="hint muted">No emails or replies recorded for this contact yet.</div>';
   }
+  renderCdNotesPane(data.notes || []);
+  renderCdTasksPane(data.tasks || []);
+  renderCdListsPane(data.lists || []);
 }
 function closeContactDetailModal() {
   _editingContactId = null;
@@ -5279,6 +5686,7 @@ async function saveContactDetail(btn) {
   if (!val('cd-email')) { showToast('Work email is required.', 'error'); return; }
   if (btn) btn.disabled = true;
   try {
+    const dvRaw = val('cd-deal-value');
     const res = await api('/api/prospects/' + encodeURIComponent(_editingContactId), {
       method: 'PATCH',
       headers: {'Content-Type': 'application/json'},
@@ -5293,6 +5701,11 @@ async function saveContactDetail(btn) {
         status: val('cd-status') || 'new',
         tags: val('cd-tags'),
         linkedin_url: val('cd-linkedin'),
+        deal_value: dvRaw ? Number(dvRaw) : 0,
+        owner: val('cd-owner'),
+        lead_quality: val('cd-lead-quality'),
+        next_follow_up: val('cd-next-follow-up'),
+        lost_reason: val('cd-lost-reason'),
       }),
     });
     if (res && res.success) {
@@ -5305,6 +5718,160 @@ async function saveContactDetail(btn) {
   } finally {
     if (btn) btn.disabled = false;
   }
+}
+
+async function loadLmsTasksView() {
+  const el = document.getElementById('prospects-tasks-view');
+  if (!el) return;
+  el.innerHTML = loadingState();
+  const data = await api('/api/lms/tasks?status=' + encodeURIComponent(_lmsTasksFilter));
+  if (!data) { el.innerHTML = offlineState(); return; }
+  _lmsTasks = data.items || [];
+  renderLmsTasksView();
+}
+
+function renderLmsTasksView() {
+  const el = document.getElementById('prospects-tasks-view');
+  if (!el) return;
+  const filters = [['open', 'Open'], ['overdue', 'Overdue'], ['done', 'Completed'], ['all', 'All Tasks']];
+  const bar = '<div class="toolbar"><div class="segmented" role="group" aria-label="Filter follow-up tasks">' +
+    filters.map(([k, lbl]) => '<button type="button" class="' + (_lmsTasksFilter === k ? 'on' : '') + '" onclick="_lmsTasksFilter=' + jsq(k) + ';loadLmsTasksView()">' + lbl + '</button>').join('') +
+    '</div></div>';
+  if (!_lmsTasks.length) {
+    el.innerHTML = bar + '<div class="card">' + emptyState(icon('check'), 'No tasks in this view',
+      'Open any contact profile to schedule follow-up calls, reminders, or proposals.') + '</div>';
+    return;
+  }
+  el.innerHTML = bar + '<div class="card flush">' + _lmsTasks.map(t => {
+    const nm = [t.first_name, t.last_name].filter(Boolean).join(' ') || t.email || 'Lead';
+    return '<div class="lms-task-row' + (t.status === 'done' ? ' is-done' : '') + '">' +
+      '<input type="checkbox" aria-label="Complete task" ' + (t.status === 'done' ? 'checked ' : '') + 'onchange="toggleLmsMainTask(' + jsq(t.id) + ', this.checked)">' +
+      '<div class="lms-task-main">' +
+        '<div class="lms-task-title">' + escHtml(t.title) + '</div>' +
+        '<div class="lms-task-sub"><a href="#" onclick="openContactDetailModal(' + jsq(t.prospect_id) + ');return false">' + escHtml(nm) + '</a>' +
+          (t.company ? ' (' + escHtml(t.company) + ')' : '') +
+          (t.due_at ? ' &middot; Due ' + escHtml(t.due_at) : '') +
+          (t.overdue ? ' &middot; <span style="color:var(--bad);font-weight:600">Overdue</span>' : '') +
+        '</div>' +
+      '</div>' +
+      '<span class="tag">' + escHtml(t.priority || 'medium') + '</span>' +
+      '<button type="button" class="btn btn-ghost btn-sm" onclick="deleteLmsMainTask(' + jsq(t.id) + ')">Delete</button>' +
+    '</div>';
+  }).join('') + '</div>';
+}
+
+async function toggleLmsMainTask(taskId, done) {
+  const res = await api('/api/lms/tasks/' + encodeURIComponent(taskId), {
+    method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({status: done ? 'done' : 'open'}),
+  });
+  if (res && res.success) await Promise.all([loadLmsTasksView(), loadProspects()]);
+}
+
+async function deleteLmsMainTask(taskId) {
+  const res = await api('/api/lms/tasks/' + encodeURIComponent(taskId), { method: 'DELETE' });
+  if (res && res.success) await Promise.all([loadLmsTasksView(), loadProspects()]);
+}
+
+async function loadLmsListsAndDedupView() {
+  const el = document.getElementById('prospects-lists-view');
+  if (!el) return;
+  el.innerHTML = loadingState();
+  const [listsRes, dupsRes] = await Promise.all([api('/api/lms/lists'), api('/api/lms/duplicates')]);
+  if (!listsRes || !dupsRes) { el.innerHTML = offlineState(); return; }
+  _lmsLists = listsRes.items || [];
+  _lmsDuplicates = dupsRes.clusters || [];
+  renderLmsListsAndDedupView();
+}
+
+function renderLmsListsAndDedupView() {
+  const el = document.getElementById('prospects-lists-view');
+  if (!el) return;
+  const listsCard = '<div class="card">' +
+    '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px">' +
+      '<h3 style="margin:0">Static Lead Lists</h3><span class="hint">' + _lmsLists.length + ' total</span>' +
+    '</div>' +
+    '<form class="lms-inline-composer" onsubmit="createLmsList(event)">' +
+      '<input type="text" id="new-lms-list-name" class="form-input" placeholder="e.g. Q4 Enterprise Priority" required style="flex:1;min-width:160px;height:30px">' +
+      '<button type="submit" class="btn btn-primary btn-sm">+ Create List</button>' +
+    '</form>' +
+    (_lmsLists.length
+      ? _lmsLists.map(l =>
+          '<div class="lms-dup-row">' +
+            '<div><b>' + escHtml(l.name) + '</b> <span class="facet-count">' + Number(l.member_count || 0) + ' contacts</span></div>' +
+            '<div style="display:flex;gap:6px">' +
+              '<button type="button" class="btn btn-secondary btn-sm" onclick="filterByLmsList(' + jsq(l.id) + ')">View Leads</button>' +
+              '<button type="button" class="btn btn-ghost btn-sm" onclick="deleteLmsList(' + jsq(l.id) + ')">Delete</button>' +
+            '</div>' +
+          '</div>'
+        ).join('')
+      : '<div class="hint muted">No static lists yet. Create a list to organize target accounts &amp; contacts.</div>') +
+  '</div>';
+
+  const dupsCard = '<div class="card">' +
+    '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px">' +
+      '<h3 style="margin:0">Duplicate Detection &amp; Merge</h3><span class="hint">' + _lmsDuplicates.length + ' cluster(s)</span>' +
+    '</div>' +
+    (_lmsDuplicates.length
+      ? _lmsDuplicates.map(c => {
+          const secIds = (c.members || []).filter(m => m.id !== c.primary_id).map(m => m.id);
+          return '<div class="lms-dup-cluster">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">' +
+              '<div><b>' + escHtml(c.key) + '</b> <span class="tag">' + escHtml(c.reason) + '</span></div>' +
+              '<button type="button" class="btn btn-primary btn-sm" onclick="mergeDuplicateCluster(' + jsq(c.primary_id) + ',' + jsq(secIds) + ', this)">Merge (' + (c.members || []).length + ')</button>' +
+            '</div>' +
+            (c.members || []).map(m =>
+              '<div class="lms-dup-row">' +
+                '<span>' + escHtml([m.first_name, m.last_name].filter(Boolean).join(' ') || m.email) + ' &middot; <span class="muted">' + escHtml(m.title || m.company || '') + '</span></span>' +
+                '<span class="tag' + (m.id === c.primary_id ? ' accent' : '') + '">' + (m.id === c.primary_id ? 'Keep Primary' : 'Merge into Primary') + ' (Score ' + Number(m.score || 0) + ')</span>' +
+              '</div>'
+            ).join('') +
+          '</div>';
+        }).join('')
+      : '<div class="hint muted">Zero duplicate contacts detected across emails or name + company pairs.</div>') +
+  '</div>';
+
+  el.innerHTML = '<div class="lms-split-2">' + listsCard + dupsCard + '</div>';
+}
+
+async function createLmsList(ev) {
+  if (ev) ev.preventDefault();
+  const inp = document.getElementById('new-lms-list-name');
+  const name = ((inp && inp.value) || '').trim();
+  if (!name) return;
+  const res = await api('/api/lms/lists', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name}) });
+  if (res && res.success) {
+    showToast('Created list "' + name + '".', 'success');
+    await Promise.all([loadLmsListsAndDedupView(), loadProspects()]);
+  } else showToast(failMsg(res, 'Could not create list.'), 'error');
+}
+
+async function deleteLmsList(listId) {
+  const res = await api('/api/lms/lists/' + encodeURIComponent(listId), { method: 'DELETE' });
+  if (res && res.success) {
+    if (_apolloFacets.list_id === listId) _apolloFacets.list_id = '';
+    await Promise.all([loadLmsListsAndDedupView(), loadProspects()]);
+  }
+}
+
+function filterByLmsList(listId) {
+  _apolloFacets.list_id = listId || '';
+  _apolloFacets.page = 1;
+  setProspectsView('table');
+  loadProspects();
+}
+
+async function mergeDuplicateCluster(primaryId, mergeIds, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/lms/merge', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({primary_id: primaryId, merge_ids: mergeIds}),
+    });
+    if (res && res.success) {
+      showToast('Merged ' + (res.merged_count || 1) + ' duplicate contact(s) cleanly.', 'success');
+      await Promise.all([loadLmsListsAndDedupView(), loadProspects()]);
+    } else showToast(failMsg(res, 'Merge failed.'), 'error');
+  } finally { if (btn) btn.disabled = false; }
 }
 
 // Why someone is opted out, and undoing it. VeloReach never moves anyone off
@@ -8347,6 +8914,62 @@ const PROVIDER_DEFAULTS = {
   custom:        { model: '',                                                url: '',                                                      env: '' },
 };
 
+let _brainInlineEnv = '';
+function openBrainInlineKey(envVar, label) {
+  const box = document.getElementById('brain-inline-key-box');
+  if (!box) return;
+  if (_brainInlineEnv === envVar && box.style.display !== 'none') {
+    closeBrainInlineKey();
+    return;
+  }
+  _brainInlineEnv = envVar;
+  box.style.display = 'block';
+  box.innerHTML =
+    '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
+      '<b style="font-size:12.5px">Connect ' + escHtml(label || envVar) + '</b>' +
+      '<code style="font-size:11.5px">' + escHtml(envVar) + '</code>' +
+      '<input type="password" class="form-input" id="brain-inline-key-input" placeholder="Paste API key…" style="flex:1;min-width:220px;height:32px" autocomplete="off">' +
+      '<button type="button" class="btn btn-primary btn-sm" onclick="saveBrainInlineKey(this)">Save &amp; Fetch Models</button>' +
+      '<button type="button" class="btn btn-ghost btn-sm" onclick="closeBrainInlineKey()">Cancel</button>' +
+    '</div>';
+  const inp = document.getElementById('brain-inline-key-input');
+  if (inp && inp.focus) inp.focus();
+}
+
+function closeBrainInlineKey() {
+  _brainInlineEnv = '';
+  const box = document.getElementById('brain-inline-key-box');
+  if (box) { box.style.display = 'none'; box.innerHTML = ''; }
+}
+
+async function saveBrainInlineKey(btn) {
+  const inp = document.getElementById('brain-inline-key-input');
+  const val = ((inp && inp.value) || '').trim();
+  if (!_brainInlineEnv || !val) {
+    showToast('Enter an API key first.', 'error');
+    return;
+  }
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/settings/env', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ [_brainInlineEnv]: val }),
+    });
+    if (res && res.success !== false) {
+      const savedEnv = _brainInlineEnv;
+      closeBrainInlineKey();
+      showToast(savedEnv + ' saved. Refreshing model catalog…', 'success');
+      await loadBrainStudio();
+      if (typeof fetchAllBrainModels === 'function') fetchAllBrainModels();
+    } else {
+      showToast(failMsg(res, 'Could not save API key.'), 'error');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 async function loadBrainStudio() {
   const data = await api('/api/brain/config');
   if (!data) {
@@ -8374,9 +8997,9 @@ async function loadBrainStudio() {
   if (keyBar && data.env_keys_set) {
     keyBar.innerHTML = Object.entries(data.env_keys_set).map(([k, ok]) => {
       const short = k.replace(/_API_KEY$/, '').toLowerCase();
-      return '<button type="button" class="chip' + (ok ? ' on' : '') + '" onclick="goTab(\'settings\');setTimeout(() => setSettingsSubtab(\'ai\'), 60)" title="' +
-        escHtml(k + (ok ? ' configured' : ' not set — click to configure')) + '">' +
-        escHtml(short) + (ok ? ' ✓' : '') + '</button>';
+      return '<button type="button" class="chip' + (ok ? ' on' : '') + '" onclick="openBrainInlineKey(' + jsq(k) + ',' + jsq(short) + ')" title="' +
+        escHtml(k + (ok ? ' configured — click to update key' : ' not set — click to paste key')) + '">' +
+        escHtml(short) + (ok ? ' ✓' : ' +') + '</button>';
     }).join('');
   }
 

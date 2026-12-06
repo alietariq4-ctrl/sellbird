@@ -37,6 +37,13 @@ class Prospect(BaseModel):
     tags: str = ""             # comma-separated audience/segment tags
     # IANA time zone for the send window ("Europe/Oslo"), once known.
     timezone: str = ""
+    # CRM / Lead Management fields
+    deal_value: float = 0.0
+    owner: str = ""
+    lead_quality: str = ""     # A / B / C / D grade
+    next_follow_up: str = ""
+    lost_reason: str = ""
+    custom_fields_json: str = "{}"
     # legacy fields kept for backwards compat with existing code
     company: str = ""
     industry: str = ""

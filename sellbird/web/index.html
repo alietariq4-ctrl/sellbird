@@ -417,9 +417,14 @@
   <div class="subtabs" id="prospects-subtabs" role="tablist" aria-label="Contacts views">
     <button type="button" class="subtab-btn active" role="tab" aria-selected="true" data-prospects-view="table" onclick="setProspectsView('table', this)">People Explorer</button>
     <button type="button" class="subtab-btn" role="tab" aria-selected="false" data-prospects-view="board" onclick="setProspectsView('board', this)">Pipeline Board</button>
+    <button type="button" class="subtab-btn" role="tab" aria-selected="false" data-prospects-view="tasks" onclick="setProspectsView('tasks', this)">Tasks &amp; Follow-Ups <span class="nav-count" id="nav-lms-tasks"></span></button>
+    <button type="button" class="subtab-btn" role="tab" aria-selected="false" data-prospects-view="lists" onclick="setProspectsView('lists', this)">Lists &amp; Dedup</button>
   </div>
+  <div id="lms-kpi-strip" class="lms-kpi-strip"></div>
   <div id="suppressions-panel" style="display:none;margin-bottom:14px"></div>
   <div id="prospects-table"></div>
+  <div id="prospects-tasks-view" style="display:none"></div>
+  <div id="prospects-lists-view" style="display:none"></div>
 </div>
 
 <!-- Campaigns -->
@@ -765,9 +770,39 @@
       <div class="form-group"><label class="form-label" for="cd-linkedin">LinkedIn URL</label>
         <input type="url" class="form-input" id="cd-linkedin" placeholder="https://linkedin.com/in/..." autocomplete="off"></div>
     </div>
-    <div id="cd-meta-note" class="hint" style="margin-bottom:8px;"></div>
-    <div class="subhead" style="margin-top:16px">Email &amp; Reply History</div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label" for="cd-deal-value">Deal value ($USD)</label>
+        <input type="number" min="0" step="100" class="form-input" id="cd-deal-value" placeholder="0" autocomplete="off"></div>
+      <div class="form-group"><label class="form-label" for="cd-owner">Lead owner</label>
+        <input type="text" class="form-input" id="cd-owner" placeholder="e.g. Ali" autocomplete="off"></div>
+      <div class="form-group"><label class="form-label" for="cd-lead-quality">Lead grade</label>
+        <select class="form-input" id="cd-lead-quality">
+          <option value="">Auto</option>
+          <option value="A">Grade A (Priority)</option>
+          <option value="B">Grade B (Strong)</option>
+          <option value="C">Grade C (Standard)</option>
+          <option value="D">Grade D (Low)</option>
+        </select></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label" for="cd-next-follow-up">Next follow-up date</label>
+        <input type="date" class="form-input" id="cd-next-follow-up"></div>
+      <div class="form-group"><label class="form-label" for="cd-lost-reason">Lost reason (if lost)</label>
+        <input type="text" class="form-input" id="cd-lost-reason" placeholder="budget, timing, competitor..." autocomplete="off"></div>
+    </div>
+    <div id="cd-meta-note" class="hint" style="margin-bottom:10px;"></div>
+    <div class="subtabs" id="cd-tabs" role="tablist" aria-label="Lead 360 views" style="margin-bottom:10px">
+      <button type="button" class="subtab-btn active" data-cd-tab="emails" onclick="setContactDetailTab('emails', this)">Emails</button>
+      <button type="button" class="subtab-btn" data-cd-tab="timeline" onclick="setContactDetailTab('timeline', this)">360 Timeline</button>
+      <button type="button" class="subtab-btn" data-cd-tab="notes" onclick="setContactDetailTab('notes', this)">Notes &amp; Calls</button>
+      <button type="button" class="subtab-btn" data-cd-tab="tasks" onclick="setContactDetailTab('tasks', this)">Follow-Up Tasks</button>
+      <button type="button" class="subtab-btn" data-cd-tab="lists" onclick="setContactDetailTab('lists', this)">Lists</button>
+    </div>
     <div id="cd-history" class="cd-history-box"></div>
+    <div id="cd-timeline-pane" class="cd-history-box" style="display:none"></div>
+    <div id="cd-notes-pane" class="cd-history-box" style="display:none"></div>
+    <div id="cd-tasks-pane" class="cd-history-box" style="display:none"></div>
+    <div id="cd-lists-pane" class="cd-history-box" style="display:none"></div>
   </div>
   <div class="modal-foot">
     <button class="btn btn-secondary" id="cd-enrich-btn" onclick="enrichEditingContact(this)" title="Verify email &amp; inspect company website">Waterfall Enrich</button>
@@ -895,6 +930,7 @@
       <div id="brain-key-bar" class="chip-row"></div>
       <button type="button" class="btn btn-secondary btn-sm" id="brain-fetch-all-btn" onclick="fetchAllBrainModels(this)">Fetch All Active Models</button>
     </div>
+    <div id="brain-inline-key-box" class="inset" style="display:none;margin-bottom:var(--sp-3)"></div>
     <div id="brain-chain-container" style="display: flex; flex-direction: column; gap: 8px; margin-bottom: var(--sp-4);"></div>
     <div class="btn-group">
       <button class="btn btn-secondary" onclick="addChainRow()">+ Add Provider</button>
@@ -1445,12 +1481,36 @@
     <div class="card settings-card" id="settings-search-crm">
       <div class="settings-card-head">
         <div>
-          <h3>Web Search &amp; Discovery Engines</h3>
-          <p class="desc">Optional API keys for paid search/crawl sources. Keyless <b>OSM Live Places</b>, <b>YC Startups Directory</b>, and <b>DuckDuckGo</b> work free out of the box.</p>
+          <h3>Search, Maps &amp; B2B Lead Gen APIs</h3>
+          <p class="desc">Connect high-signal search, Google Maps, neural search, and B2B company/people APIs. Free keyless sources (<b>OSM Places</b>, <b>YC Directory</b>, <b>DuckDuckGo</b>) always remain enabled.</p>
         </div>
-        <button type="button" class="btn btn-primary btn-sm" onclick="saveSearchTools()">Save Search Tools</button>
+        <button type="button" class="btn btn-primary btn-sm" onclick="saveSearchTools()">Save Lead Gen APIs</button>
       </div>
       <div class="key-tile-grid">
+        <div class="key-tile">
+          <div class="key-tile-head"><label class="form-label" for="apollo-key">Apollo.io API Key</label><span id="apollo-status" class="email-tag guess">not set</span></div>
+          <div class="with-btn"><input type="password" class="form-input" id="apollo-key" placeholder="B2B companies + people match" autocomplete="off"><button type="button" class="btn btn-secondary" onclick="toggleVisibility('apollo-key')">Show</button></div>
+        </div>
+        <div class="key-tile">
+          <div class="key-tile-head"><label class="form-label" for="prospeo-key">Prospeo Email Finder Key</label><span id="prospeo-status" class="email-tag guess">not set</span></div>
+          <div class="with-btn"><input type="password" class="form-input" id="prospeo-key" placeholder="Verified B2B work emails" autocomplete="off"><button type="button" class="btn btn-secondary" onclick="toggleVisibility('prospeo-key')">Show</button></div>
+        </div>
+        <div class="key-tile">
+          <div class="key-tile-head"><label class="form-label" for="exa-key">Exa Neural Search Key</label><span id="exa-status" class="email-tag guess">not set</span></div>
+          <div class="with-btn"><input type="password" class="form-input" id="exa-key" placeholder="$10 free credits (~2k searches)" autocomplete="off"><button type="button" class="btn btn-secondary" onclick="toggleVisibility('exa-key')">Show</button></div>
+        </div>
+        <div class="key-tile">
+          <div class="key-tile-head"><label class="form-label" for="brave-key">Brave Search API Key <span class="tag">2k free/mo</span></label><span id="brave-status" class="email-tag guess">not set</span></div>
+          <div class="with-btn"><input type="password" class="form-input" id="brave-key" placeholder="BSA..." autocomplete="off"><button type="button" class="btn btn-secondary" onclick="toggleVisibility('brave-key')">Show</button></div>
+        </div>
+        <div class="key-tile">
+          <div class="key-tile-head"><label class="form-label" for="google-places-key">Google Places API Key</label><span id="google-places-status" class="email-tag guess">not set</span></div>
+          <div class="with-btn"><input type="password" class="form-input" id="google-places-key" placeholder="AIza... ($200/mo free credit)" autocomplete="off"><button type="button" class="btn btn-secondary" onclick="toggleVisibility('google-places-key')">Show</button></div>
+        </div>
+        <div class="key-tile">
+          <div class="key-tile-head"><label class="form-label" for="serper-key">Serper (Search + Maps)</label><span id="serper-status" class="email-tag guess">not set</span></div>
+          <div class="with-btn"><input type="password" class="form-input" id="serper-key" placeholder="2,500 free queries" autocomplete="off"><button type="button" class="btn btn-secondary" onclick="toggleVisibility('serper-key')">Show</button></div>
+        </div>
         <div class="key-tile">
           <div class="key-tile-head"><label class="form-label" for="tavily-key">Tavily Search Key</label><span id="tavily-status" class="email-tag guess">not set</span></div>
           <div class="with-btn"><input type="password" class="form-input" id="tavily-key" placeholder="tvly-..." autocomplete="off"><button type="button" class="btn btn-secondary" onclick="toggleVisibility('tavily-key')">Show</button></div>
@@ -1458,10 +1518,6 @@
         <div class="key-tile">
           <div class="key-tile-head"><label class="form-label" for="firecrawl-key">Firecrawl API Key</label><span id="firecrawl-status" class="email-tag guess">not set</span></div>
           <div class="with-btn"><input type="password" class="form-input" id="firecrawl-key" placeholder="fc-..." autocomplete="off"><button type="button" class="btn btn-secondary" onclick="toggleVisibility('firecrawl-key')">Show</button></div>
-        </div>
-        <div class="key-tile">
-          <div class="key-tile-head"><label class="form-label" for="serper-key">Serper (Google Search)</label><span id="serper-status" class="email-tag guess">not set</span></div>
-          <div class="with-btn"><input type="password" class="form-input" id="serper-key" placeholder="Enter key" autocomplete="off"><button type="button" class="btn btn-secondary" onclick="toggleVisibility('serper-key')">Show</button></div>
         </div>
         <div class="key-tile">
           <div class="key-tile-head"><label class="form-label" for="searxng-url">SearXNG Base URL <span class="tag">$0 Self-Hosted</span></label><span id="searxng-status" class="email-tag guess">not set</span></div>
@@ -1481,8 +1537,19 @@
         </div>
       </div>
       <div class="settings-card-foot">
-        <button type="button" class="btn btn-primary btn-sm" onclick="saveSearchTools()">Save Search &amp; Stealth</button>
+        <button type="button" class="btn btn-primary btn-sm" onclick="saveSearchTools()">Save Lead Gen &amp; Stealth</button>
         <button type="button" class="btn btn-secondary btn-sm" onclick="testSearxngUrl(this)">Test SearXNG</button>
+        <select class="form-input" id="lead-api-test-select" style="width:auto;min-width:155px" aria-label="Lead API service to test">
+          <option value="apollo">Apollo.io</option>
+          <option value="prospeo">Prospeo</option>
+          <option value="serper">Serper.dev</option>
+          <option value="exa">Exa Neural</option>
+          <option value="brave">Brave Search</option>
+          <option value="google_places">Google Places</option>
+          <option value="tavily">Tavily</option>
+          <option value="firecrawl">Firecrawl</option>
+        </select>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="testLeadGenApi(this)">Test API Key</button>
         <span id="searxng-test-result" class="muted" style="font-size:12px;"></span>
       </div>
     </div>
@@ -1617,10 +1684,22 @@
             <div class="with-btn"><input type="password" class="form-input" id="hunter-key" placeholder="50 free/mo + pattern lookup" autocomplete="off">
               <button type="button" class="btn btn-secondary" onclick="toggleVisibility('hunter-key')">Show</button></div>
           </div>
+          <div class="key-tile">
+            <div class="key-tile-head"><label class="form-label" for="millionverifier-key">MillionVerifier key</label><span id="millionverifier-status" class="email-tag guess">not set</span></div>
+            <div class="with-btn"><input type="password" class="form-input" id="millionverifier-key" placeholder="High-throughput verifier key" autocomplete="off">
+              <button type="button" class="btn btn-secondary" onclick="toggleVisibility('millionverifier-key')">Show</button></div>
+          </div>
         </div>
         <div class="settings-card-foot">
           <button type="button" class="btn btn-primary btn-sm" onclick="saveVerifiers()">Save Verifiers</button>
           <button type="button" class="btn btn-secondary btn-sm" onclick="testReacherUrl(this)">Test Reacher</button>
+          <select class="form-input" id="verifier-api-test-select" style="width:auto;min-width:150px" aria-label="Email verifier API to test">
+            <option value="reoon">Reoon</option>
+            <option value="zerobounce">ZeroBounce</option>
+            <option value="millionverifier">MillionVerifier</option>
+            <option value="hunter">Hunter.io</option>
+          </select>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="testVerifierApi(this)">Check Verifier Key</button>
           <span id="reacher-test-result" class="muted" style="font-size:12px;"></span>
         </div>
       </div>

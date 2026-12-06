@@ -484,16 +484,17 @@ ALLOWED_ENV_KEYS = (
     "SMTP_HOST", "SMTP_PORT", "SMTP_USERNAME", "SMTP_PASSWORD", "SMTP_FROM",
     "IMAP_HOST", "IMAP_PORT", "IMAP_USERNAME", "IMAP_PASSWORD",
     "M365_CLIENT_ID", "M365_TENANT_ID",
-    "REOON_API_KEY", "ZEROBOUNCE_API_KEY", "HUNTER_API_KEY", "REACHER_URL",
+    "REOON_API_KEY", "ZEROBOUNCE_API_KEY", "HUNTER_API_KEY", "MILLIONVERIFIER_API_KEY",
+    "REACHER_URL", "APOLLO_API_KEY", "PROSPEO_API_KEY",
     # AI Router & OpenAI-compatible model providers
     "OPENAI_BASE_URL", "OPENAI_MODEL",
     "OPENROUTER_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY",
     "DEEPSEEK_API_KEY", "GROQ_API_KEY", "MISTRAL_API_KEY",
     "TOGETHER_API_KEY", "FIREWORKS_API_KEY", "CEREBRAS_API_KEY",
     "XAI_API_KEY", "ANTHROPIC_API_KEY",
-    # Search & Scraping
-    "TAVILY_API_KEY", "EXA_API_KEY", "SEARXNG_URL",
-    "FIRECRAWL_API_KEY", "SERPER_API_KEY", "SCAVIO_API_KEY",
+    # Search, Maps & Scraping
+    "TAVILY_API_KEY", "EXA_API_KEY", "BRAVE_API_KEY", "GOOGLE_PLACES_API_KEY",
+    "SEARXNG_URL", "FIRECRAWL_API_KEY", "SERPER_API_KEY", "SCAVIO_API_KEY",
     "TINYFISH_API_KEY", "FETCH_BACKEND", "FETCH_RENDER_JS",
     # Calendar, CRM & Operator Copilot
     "CALCOM_API_KEY", "CALCOM_EVENT_TYPE_ID", "CALCOM_WEBHOOK_SECRET",
@@ -552,7 +553,10 @@ async def get_settings():
         "m365_authorized": Path(m365_tok).is_file(),
         "reoon_api_key_set": is_set("REOON_API_KEY"),
         "zerobounce_api_key_set": is_set("ZEROBOUNCE_API_KEY"),
+        "millionverifier_api_key_set": is_set("MILLIONVERIFIER_API_KEY"),
         "hunter_api_key_set": is_set("HUNTER_API_KEY"),
+        "apollo_api_key_set": is_set("APOLLO_API_KEY"),
+        "prospeo_api_key_set": is_set("PROSPEO_API_KEY"),
         "reacher_url": env_vars.get("REACHER_URL", ""),
         "reacher_url_set": is_set("REACHER_URL"),
         # AI Providers
@@ -569,9 +573,11 @@ async def get_settings():
         "cerebras_api_key_set": is_set("CEREBRAS_API_KEY"),
         "xai_api_key_set": is_set("XAI_API_KEY"),
         "anthropic_api_key_set": is_set("ANTHROPIC_API_KEY"),
-        # Search & Scraping
+        # Search, Maps & Scraping
         "tavily_api_key_set": is_set("TAVILY_API_KEY"),
         "exa_api_key_set": is_set("EXA_API_KEY"),
+        "brave_api_key_set": is_set("BRAVE_API_KEY"),
+        "google_places_api_key_set": is_set("GOOGLE_PLACES_API_KEY"),
         "searxng_url": env_vars.get("SEARXNG_URL", ""),
         "searxng_url_set": is_set("SEARXNG_URL"),
         "fetch_backend": env_vars.get("FETCH_BACKEND", "") or "auto",
@@ -1210,6 +1216,23 @@ async def test_searxng_connection(request: Request):
             return {"success": False, "message": f"SearXNG returned HTTP {resp.status_code}. Ensure JSON format is enabled."}
     except Exception as exc:
         return {"success": False, "message": f"SearXNG unreachable: {exc}"}
+
+
+@app.post("/api/settings/test-lead-api")
+async def test_lead_api_connection(request: Request):
+    """Test any B2B Lead Gen, Search, Maps, Enrichment, or Email Verifier API key."""
+    from sellbird.integrations.lead_apis import test_lead_api
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    if not isinstance(data, dict):
+        return JSONResponse({"success": False, "message": "Invalid JSON body."}, status_code=400)
+    service = str(data.get("service") or "").strip().lower()
+    api_key = str(data.get("api_key") or "").strip()
+    if not service:
+        return JSONResponse({"success": False, "message": "Select a service to test."}, status_code=400)
+    return await test_lead_api(service, api_key, env_map=_read_env_file())
 
 
 @app.post("/api/settings/test-instantly")
@@ -2247,6 +2270,8 @@ async def apollo_search_api(
     tag: str = "",
     location: str = "",
     industry: str = "",
+    list_id: str = "",
+    lead_quality: str = "",
     sort: str = "score",
     page: int = 1,
     per_page: int = 50,
@@ -2264,6 +2289,8 @@ async def apollo_search_api(
         tag=tag,
         location=location,
         industry=industry,
+        list_id=list_id,
+        lead_quality=lead_quality,
         sort=sort,
         page=page,
         per_page=per_page,
@@ -2638,11 +2665,20 @@ async def create_prospect(request: Request):
             source="manual",
         )
 
+    seniority = str(body.get("seniority") or "").strip().lower()
+    owner = str(body.get("owner") or "").strip()
+    try:
+        deal_value = max(0.0, float(body.get("deal_value") or 0.0))
+    except (TypeError, ValueError):
+        deal_value = 0.0
+    notes = str(body.get("personalization_notes") or "").strip()
+
     prospect = Prospect(
         company_id=company_id,
         first_name=first_name,
         last_name=last_name,
         title=title,
+        seniority=seniority,
         company=company_name or domain,
         email=email,
         email_status=email_status,
@@ -2653,6 +2689,9 @@ async def create_prospect(request: Request):
         score=70 if (company_name or title) else 60,
         status="new",
         tags=tags,
+        deal_value=deal_value,
+        owner=owner,
+        personalization_notes=notes,
     )
     prospect_id = await state.add_prospect(prospect)
     await state.log_action(
@@ -2754,12 +2793,22 @@ async def get_prospect_detail_api(prospect_id: str):
             cv["messages"] = json.loads(cv.get("thread_json") or "[]")
         except Exception:
             cv["messages"] = []
+    from sellbird.lms import LeadManager, compute_lead_grade
+    mgr = LeadManager(db_path=str(_db_path() if callable(globals().get("_db_path")) else DB_PATH))
+    notes = await mgr.list_notes(prospect_id)
+    tasks = await mgr.list_tasks(status_filter="all", prospect_id=prospect_id)
+    lists = await mgr.get_prospect_lists(prospect_id)
+    grade_info = compute_lead_grade(prospect.model_dump(mode="json"), company_rows[0] if company_rows else None)
     return {
         "success": True,
         "prospect": prospect.model_dump(mode="json"),
         "company": company_rows[0] if company_rows else None,
         "outbox": outbox_rows,
         "conversations": convo_rows,
+        "notes": notes,
+        "tasks": tasks,
+        "lists": lists,
+        "score_breakdown": grade_info,
     }
 
 
@@ -2821,6 +2870,11 @@ async def update_prospect_api(prospect_id: str, request: Request):
         tags=body.get("tags") if "tags" in body else existing.tags,
         email_status=email_status,
         status=status,
+        deal_value=body.get("deal_value") if "deal_value" in body else existing.deal_value,
+        owner=body.get("owner") if "owner" in body else existing.owner,
+        lead_quality=body.get("lead_quality") if "lead_quality" in body else existing.lead_quality,
+        next_follow_up=body.get("next_follow_up") if "next_follow_up" in body else existing.next_follow_up,
+        lost_reason=body.get("lost_reason") if "lost_reason" in body else existing.lost_reason,
     )
     if email_changed:
         pending_items = await query_db(
@@ -9502,8 +9556,10 @@ async def run_deep_research_route(request: Request):
 app.include_router(_agentic_router)
 
 from sellbird.inbox_routes import router as _inbox_router  # noqa: E402
+from sellbird.lms_routes import router as _lms_router  # noqa: E402
 
 app.include_router(_inbox_router)
+app.include_router(_lms_router)
 
 
 # ── Extensions (sellbird.extensions): their routes, after every built-in one,
