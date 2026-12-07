@@ -312,7 +312,7 @@ def test_welcome_showcase_served_and_csp_clean(apollo_env):
     assert "veloreach" in html.lower()
     assert "https://fonts.googleapis.com" not in html
     assert "https://cdn." not in html
-    assert "/static/fonts/geist.woff2" in html
+    assert "/static/fonts/ibm-plex-sans-latin.woff2" in html
 
 
 def test_campaign_preview_and_explicit_bulk_enroll(apollo_env):

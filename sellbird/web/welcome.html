@@ -4,329 +4,481 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="referrer" content="same-origin">
-<title>VeloReach — Signal-Grounded B2B Outbound Engine</title>
-<meta name="description" content="Open-source Apollo-grade prospecting, waterfall enrichment, live DNS/DNSBL deliverability checks, and critic-reviewed AI outbound in one local workspace.">
+<title>VeloReach: Signal-Grounded B2B Outbound Engine</title>
+<meta name="description" content="Local-first prospecting, waterfall enrichment, live DNS and DNSBL deliverability audits, and critic-reviewed AI outbound in one workspace.">
 <script>document.documentElement.classList.add('js-ready');</script>
 <link rel="icon" href="/static/sellbird-mark.svg" type="image/svg+xml">
 <style>
+/* Hallmark · v2.0.0 · genre: modern-minimal · posture: restrained · hero: settled · nav: edge-aligned · footer: colophon · modes: light+dark */
+/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V4 · weakest: S, generic italic serif display, background square grid, uniform 6-card bento, and clipped 1280x800 fold; replaced with upright Archivo display, IBM Plex Sans + Mono, warm Alabaster/Obsidian tokens, hairline-divided asymmetric layout, and full-viewport hero framing */
+
 @font-face {
-  font-family: 'Geist';
-  src: url('/static/fonts/geist.woff2') format('woff2');
-  font-weight: 100 900;
+  font-family: 'Archivo';
+  src: url('/static/fonts/archivo-500_700-normal.woff2') format('woff2');
+  font-weight: 500 700;
+  font-stretch: 100% 125%;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
-  font-family: 'Geist Mono';
-  src: url('/static/fonts/geist-mono.woff2') format('woff2');
-  font-weight: 100 900;
+  font-family: 'Archivo Fallback';
+  src: local('Arial'), local('Liberation Sans'), local('DejaVu Sans');
+  size-adjust: 101%;
+  ascent-override: 93%;
+  descent-override: 23%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'IBM Plex Sans';
+  src: url('/static/fonts/ibm-plex-sans-latin.woff2') format('woff2');
+  font-weight: 400 600;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'IBM Plex Sans';
+  src: url('/static/fonts/ibm-plex-sans-latin-ext.woff2') format('woff2');
+  font-weight: 400 600;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D1, U+02D7, U+02DD-02FF, U+0300-0303, U+0305-0307, U+0309-0328, U+032A-036F, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'IBM Plex Sans Fallback';
+  src: local('Arial'), local('Segoe UI'), local('Liberation Sans');
+  size-adjust: 100%;
+  ascent-override: 102.5%;
+  descent-override: 27.5%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('/static/fonts/ibm-plex-mono-400-normal.woff2') format('woff2');
+  font-weight: 400;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
-  font-family: 'Newsreader';
-  src: url('/static/fonts/newsreader.woff2') format('woff2');
-  font-weight: 200 800;
-  font-style: normal italic;
+  font-family: 'IBM Plex Mono';
+  src: url('/static/fonts/ibm-plex-mono-500-normal.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
   font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('/static/fonts/ibm-plex-mono-600-normal.woff2') format('woff2');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Mono Fallback';
+  src: local('Consolas'), local('Liberation Mono'), local('Courier New');
+  size-adjust: 100%;
+  ascent-override: 102%;
+  descent-override: 27%;
+  line-gap-override: 0%;
 }
 
 :root {
-  --bg: #09090b;
-  --surface: #111114;
-  --surface-2: #17171b;
-  --nav-bg: rgba(9, 9, 11, 0.86);
-  --grid-line: rgba(255, 255, 255, 0.045);
-  --ink: #f4f4f5;
-  --ink-2: #b4b4bd;
-  --muted: #8b8b96;
-  --line: rgba(255, 255, 255, 0.09);
-  --line-strong: rgba(255, 255, 255, 0.16);
-  --accent: #d9734f;
-  --accent-ink: #120906;
-  --accent-soft: rgba(217, 115, 79, 0.14);
-  --good: #3fb978;
-  --good-bg: rgba(63, 185, 120, 0.12);
-  --wait: #e3a73b;
-  --wait-bg: rgba(227, 167, 59, 0.12);
-  --bad: #e35d5b;
-  --sans: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --serif: 'Newsreader', Georgia, serif;
-  --mono: 'Geist Mono', ui-monospace, SFMono-Regular, monospace;
+  --color-paper: #0b0b0d;
+  --color-surface: #121216;
+  --color-paper-2: #17171c;
+  --color-ink: #f4f3ef;
+  --color-ink-2: #c6c7c4;
+  --color-muted: #a8adb8;
+  --color-line: rgba(244, 243, 239, 0.10);
+  --color-line-strong: rgba(244, 243, 239, 0.18);
+  --color-accent: #d9734f;
+  --color-accent-hover: #e28463;
+  --color-accent-ink: #120906;
+  --color-accent-fg: #ed9c7f;
+  --color-accent-soft: rgba(217, 115, 79, 0.15);
+  --color-good: #3fb978;
+  --color-good-bg: rgba(63, 185, 120, 0.12);
+  --color-good-line: rgba(63, 185, 120, 0.30);
+  --color-wait: #e3a73b;
+  --color-wait-bg: rgba(227, 167, 59, 0.12);
+  --color-wait-line: rgba(227, 167, 59, 0.30);
+  --color-bad: #ea6c69;
+
+  --font-display: 'Archivo', 'Archivo Fallback', system-ui, sans-serif;
+  --font-body: 'IBM Plex Sans', 'IBM Plex Sans Fallback', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', 'IBM Plex Mono Fallback', ui-monospace, SFMono-Regular, monospace;
+
+  --space-2xs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 32px;
+  --space-2xl: 48px;
+  --space-3xl: 64px;
+  --space-4xl: 80px;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-pill: 999px;
+
   --ease: cubic-bezier(0.23, 1, 0.32, 1);
+  color-scheme: dark;
+  accent-color: var(--color-accent);
+  caret-color: var(--color-accent);
 }
 
 :root[data-theme="light"] {
-  --bg: #f6f6f3;
-  --surface: #ffffff;
-  --surface-2: #efefe9;
-  --nav-bg: rgba(246, 246, 243, 0.88);
-  --grid-line: rgba(20, 20, 18, 0.045);
-  --ink: #141413;
-  --ink-2: #444440;
-  --muted: #666660;
-  --line: rgba(20, 20, 18, 0.10);
-  --line-strong: rgba(20, 20, 18, 0.18);
-  --accent: #c85d38;
-  --accent-ink: #ffffff;
-  --accent-soft: rgba(200, 93, 56, 0.11);
-  --good: #0b6848;
-  --good-bg: rgba(11, 104, 72, 0.10);
-  --wait: #854100;
-  --wait-bg: rgba(202, 122, 24, 0.11);
-  --bad: #b42323;
+  --color-paper: #f1f3f6;
+  --color-surface: #f8f9fb;
+  --color-paper-2: #e6e9ef;
+  --color-ink: #15171c;
+  --color-ink-2: #3a3f48;
+  --color-muted: #4b515c;
+  --color-line: rgba(21, 23, 28, 0.11);
+  --color-line-strong: rgba(21, 23, 28, 0.20);
+  --color-accent: #b24622;
+  --color-accent-hover: #96391a;
+  --color-accent-ink: #fdfbf7;
+  --color-accent-fg: #8c3416;
+  --color-accent-soft: rgba(178, 70, 34, 0.11);
+  --color-good: #0a6344;
+  --color-good-bg: rgba(10, 99, 68, 0.10);
+  --color-good-line: rgba(10, 99, 68, 0.28);
+  --color-wait: #7c3d00;
+  --color-wait-bg: rgba(180, 98, 12, 0.11);
+  --color-wait-line: rgba(180, 98, 12, 0.30);
+  --color-bad: #ad2222;
+  color-scheme: light;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
+html {
+  scroll-behavior: smooth;
+  overflow-x: clip;
+  scrollbar-color: var(--color-line-strong) var(--color-paper);
+  font-synthesis: none;
+}
 body {
   margin: 0;
-  background: var(--bg);
-  color: var(--ink);
-  font-family: var(--sans);
-  font-size: 15px;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  font-size: 16px;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
-  transition: background-color 0.2s ease, color 0.2s ease;
+  overflow-x: clip;
+  transition: background-color 0.2s var(--ease), color 0.2s var(--ease);
+}
+
+::selection {
+  background: var(--color-accent-soft);
+  color: var(--color-ink);
 }
 
 a { color: inherit; text-decoration: none; }
 button { font: inherit; color: inherit; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+
+h1, h2, h3 {
+  overflow-wrap: break-word;
+  min-width: 0;
+  text-wrap: balance;
+}
+p { text-wrap: pretty; }
 
 .wrap {
-  max-width: 1180px;
+  max-width: 1240px;
   margin: 0 auto;
-  padding: 0 28px;
+  padding: 0 var(--space-lg);
 }
 
 /* Header + Scroll Progress */
-.nav-bar {
+.topbar {
   position: sticky;
   top: 0;
   z-index: 40;
-  background: var(--nav-bg);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border-bottom: 1px solid var(--line);
+  background: var(--color-paper);
 }
 .scroll-progress {
   position: absolute;
   left: 0;
-  bottom: -1px;
+  bottom: 0;
   height: 2px;
   width: 100%;
-  background: var(--accent);
+  background: var(--color-accent);
   transform-origin: left;
   transform: scaleX(0);
   transition: transform 0.08s linear;
 }
-.nav-inner {
+.topbar-inner {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
+  gap: var(--space-md);
   height: 64px;
 }
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  font-family: var(--serif);
-  font-size: 21px;
+  gap: var(--space-sm);
+  font-family: var(--font-display);
+  font-size: 20px;
   font-weight: 600;
   letter-spacing: -0.02em;
+  white-space: nowrap;
 }
-.brand svg { width: 22px; height: 14px; color: var(--accent); }
-.nav-links {
+.brand svg { width: 22px; height: 14px; color: var(--color-accent); flex-shrink: 0; }
+.nav-rail {
   display: flex;
   align-items: center;
-  gap: 24px;
-  font-size: 13.5px;
-  color: var(--ink-2);
+  gap: var(--space-2xs);
+  padding: var(--space-2xs);
+  border-radius: var(--radius-md);
+  background: var(--color-paper-2);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--color-ink-2);
 }
-.nav-links a:hover { color: var(--ink); }
-.nav-cta {
+.nav-rail a {
+  padding: var(--space-2xs) var(--space-sm);
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+  transition: background-color 0.16s var(--ease), color 0.16s var(--ease);
+}
+.nav-rail a:hover {
+  background: var(--color-surface);
+  color: var(--color-ink);
+}
+.topbar-cta {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-sm);
 }
 .theme-pill {
   display: inline-flex;
-  padding: 3px;
-  border-radius: 8px;
-  border: 1px solid var(--line-strong);
-  background: var(--surface);
-  gap: 2px;
+  padding: var(--space-2xs);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-line-strong);
+  background: var(--color-surface);
+  gap: var(--space-2xs);
 }
 .theme-opt {
   border: 0;
   background: transparent;
-  padding: 5px 10px;
-  border-radius: 5px;
-  font-size: 12px;
+  padding: var(--space-2xs) var(--space-sm);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
   font-weight: 500;
-  color: var(--muted);
+  color: var(--color-muted);
   cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease;
+  white-space: nowrap;
+  transition: background-color 0.16s var(--ease), color 0.16s var(--ease);
 }
+.theme-opt:hover { color: var(--color-ink); }
 .theme-opt[aria-pressed="true"] {
-  background: var(--surface-2);
-  color: var(--ink);
+  background: var(--color-paper-2);
+  color: var(--color-ink);
 }
 
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 0 18px;
-  border-radius: 8px;
-  font-size: 13.5px;
+  gap: var(--space-xs);
+  min-height: 44px;
+  padding: 0 var(--space-md);
+  border-radius: var(--radius-md);
+  font-size: 14px;
   font-weight: 500;
-  border: 1px solid var(--line-strong);
-  background: var(--surface);
+  border: 1px solid var(--color-line-strong);
+  background: transparent;
+  color: var(--color-ink);
+  white-space: nowrap;
   cursor: pointer;
-  transition: transform 0.16s var(--ease), border-color 0.16s ease, background-color 0.16s ease;
+  transition: transform 0.16s var(--ease), border-color 0.16s var(--ease), background-color 0.16s var(--ease), color 0.16s var(--ease);
 }
-.btn:hover { border-color: var(--line-strong); background: var(--surface-2); }
+.btn-quiet {
+  min-height: 40px;
+  font-size: 13.5px;
+}
+.btn:hover { border-color: var(--color-ink-2); background: var(--color-surface); }
 .btn:active { transform: scale(0.985); }
-.btn-primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-ink);
-  font-weight: 600;
-}
-.btn-primary:hover { filter: brightness(1.06); background: var(--accent); border-color: var(--accent); }
-
-/* Hero Split with crisp architectural hairline backdrop */
-.hero {
-  position: relative;
-  padding: 76px 0 68px;
-  border-bottom: 1px solid var(--line);
-  overflow: hidden;
-}
-.hero::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background-image:
-    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
-  background-size: 48px 48px;
-  -webkit-mask-image: radial-gradient(ellipse 80% 70% at 50% 25%, #000 30%, transparent 100%);
-  mask-image: radial-gradient(ellipse 80% 70% at 50% 25%, #000 30%, transparent 100%);
+.btn:disabled,
+.btn[aria-disabled="true"],
+.lab-tab:disabled,
+.lab-tab[aria-disabled="true"],
+.theme-opt:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
   pointer-events: none;
 }
-.hero-grid {
+.btn-primary {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-accent-ink);
+  font-weight: 600;
+}
+.btn-primary:hover {
+  background: var(--color-accent-hover);
+  border-color: var(--color-accent-hover);
+}
+
+/* Hero Split (Settled full-fold posture, clean ground) */
+.hero {
   position: relative;
+  min-height: max(680px, calc(100dvh - 64px));
+  display: flex;
+  align-items: center;
+  padding: var(--space-xl) 0;
+  border-top: 1px solid var(--color-line);
+  border-bottom: 1px solid var(--color-line);
+}
+.hero > .wrap { width: 100%; }
+.hero-flow {
+  margin-top: var(--space-xl);
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--color-line);
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
-  gap: 48px;
-  align-items: start;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-sm);
+}
+.hero-flow-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+  font-size: 12.5px;
+  color: var(--color-muted);
+}
+.hero-flow-step strong {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-ink-2);
+}
+.hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+  gap: var(--space-2xl);
+  align-items: center;
 }
 .hero h1 {
-  margin: 0 0 22px;
-  font-family: var(--serif);
-  font-weight: 500;
-  font-size: clamp(2.5rem, 4.9vw, 4.15rem);
-  line-height: 1.04;
+  margin: 0 0 var(--space-md);
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-style: normal;
+  font-size: clamp(2.15rem, 3.35vw, 3.05rem);
+  line-height: 1.06;
   letter-spacing: -0.025em;
-  color: var(--ink);
-}
-.hero h1 em {
-  font-style: italic;
-  color: var(--accent);
+  color: var(--color-ink);
 }
 .hero-copy {
-  margin: 0 0 30px;
-  max-width: 52ch;
+  margin: 0 0 var(--space-lg);
+  max-width: 48ch;
   font-size: 16.5px;
-  color: var(--ink-2);
-  line-height: 1.6;
+  color: var(--color-ink-2);
+  line-height: 1.55;
 }
 .hero-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 36px;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-2xl);
 }
 .hero-metrics {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 18px;
-  padding-top: 24px;
-  border-top: 1px solid var(--line);
+  gap: var(--space-md);
+  padding-top: var(--space-lg);
+  border-top: 1px solid var(--color-line);
 }
 .metric-val {
   display: block;
-  font-family: var(--mono);
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 19px;
+  font-size: 16px;
   font-weight: 600;
-  color: var(--ink);
+  color: var(--color-ink);
 }
 .metric-lbl {
   display: block;
-  font-size: 12.5px;
-  color: var(--muted);
-  margin-top: 2px;
+  font-size: 13px;
+  color: var(--color-muted);
+  margin-top: var(--space-2xs);
 }
 
-/* Telemetry Panel (single flat hairline frame, zero nested cards) */
+/* Telemetry Panel (flat hairline frame, zero nested cards) */
 .ledger-panel {
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  border-radius: 12px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-lg);
   overflow: hidden;
 }
 .ledger-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 13px 16px;
-  border-bottom: 1px solid var(--line);
-  font-family: var(--mono);
-  font-size: 12px;
-  color: var(--ink-2);
+  gap: var(--space-sm);
+  padding: var(--space-md) var(--space-lg);
+  border-bottom: 1px solid var(--color-line);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-ink-2);
 }
 .status-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 9px;
-  border-radius: 999px;
-  font-family: var(--mono);
-  font-size: 11px;
-  background: var(--good-bg);
-  color: var(--good);
-  border: 1px solid rgba(63, 185, 120, 0.28);
+  gap: var(--space-xs);
+  padding: var(--space-2xs) var(--space-sm);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--color-good-bg);
+  color: var(--color-good);
+  white-space: nowrap;
+}
+.status-chip.is-wait {
+  background: var(--color-wait-bg);
+  color: var(--color-wait);
 }
 .ledger-row {
   display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 12px;
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--line);
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  border-bottom: 1px solid var(--color-line);
   align-items: center;
 }
 .ledger-row:last-child { border-bottom: 0; }
-.ledger-title { font-size: 13.5px; font-weight: 500; color: var(--ink); }
-.ledger-sub { font-family: var(--mono); font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.ledger-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.ledger-sub {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--color-muted);
+  margin-top: var(--space-2xs);
+  overflow-wrap: break-word;
+}
 .ledger-score {
-  font-family: var(--mono);
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-size: 13px;
   font-weight: 600;
-  color: var(--ink);
+  color: var(--color-ink);
+  white-space: nowrap;
 }
 
-/* Sections & Scroll Choreography */
+/* Sections & Surface Alternation */
 .band {
-  padding: 76px 0;
-  border-bottom: 1px solid var(--line);
+  padding: var(--space-4xl) 0;
+  border-bottom: 1px solid var(--color-line);
+}
+.band-alt {
+  background: var(--color-paper-2);
 }
 .js-ready .band.reveal {
   opacity: 1;
@@ -336,254 +488,422 @@ button { font: inherit; color: inherit; }
   animation: bandReveal 0.45s var(--ease) both;
 }
 @keyframes bandReveal {
-  from { opacity: 0.88; transform: translateY(10px); }
+  from { opacity: 0.88; transform: translateY(12px); }
   to { opacity: 1; transform: translateY(0); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .js-ready .band.reveal.in { animation: none; }
 }
 .band-head {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 24px;
+  gap: var(--space-lg);
   flex-wrap: wrap;
-  margin-bottom: 36px;
+  margin-bottom: var(--space-2xl);
 }
 .band-head h2 {
   margin: 0;
-  font-family: var(--serif);
-  font-weight: 500;
-  font-size: clamp(1.75rem, 3vw, 2.45rem);
-  line-height: 1.12;
-  letter-spacing: -0.02em;
+  max-width: 24ch;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: clamp(1.85rem, 2.9vw, 2.625rem);
+  line-height: 1.1;
+  letter-spacing: -0.025em;
 }
 .band-head p {
   margin: 0;
-  max-width: 44ch;
-  color: var(--ink-2);
-  font-size: 14.5px;
+  max-width: 46ch;
+  color: var(--color-ink-2);
+  font-size: 15px;
 }
 
-/* Capabilities Rail */
-.cap-grid {
+/* Capabilities Asymmetric 12-Column Editorial Index */
+.cap-layout {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  border-top: 1px solid var(--line);
-  border-left: 1px solid var(--line);
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--space-xl) var(--space-lg);
+  counter-reset: cap;
 }
-.cap-cell {
-  padding: 28px 24px;
-  border-right: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-  transition: background-color 0.18s ease;
+.cap-item {
+  padding-top: var(--space-lg);
+  border-top: 1px solid var(--color-line-strong);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-md);
+  counter-increment: cap;
 }
-.cap-cell:hover { background: var(--surface); }
-.cap-cell h3 { margin: 0 0 10px; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
-.cap-cell p { margin: 0 0 14px; font-size: 13.5px; color: var(--ink-2); }
-.cap-spec { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+.cap-item > div::before {
+  content: "0" counter(cap);
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-accent);
+  margin-bottom: var(--space-xs);
+}
+.cap-wide { grid-column: span 7; }
+.cap-narrow { grid-column: span 5; }
+.cap-item h3 {
+  margin: 0 0 var(--space-xs);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--color-ink);
+}
+.cap-item p {
+  margin: 0;
+  max-width: 60ch;
+  font-size: 14.5px;
+  color: var(--color-ink-2);
+  line-height: 1.55;
+}
+.cap-spec {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--color-muted);
+}
 
-/* Interactive Cold Email Quality Comparator */
+/* Interactive Cold Email Quality Comparator & Simulator */
 .lab-shell {
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  border-radius: 12px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-lg);
   overflow: hidden;
 }
 .lab-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-sm);
   flex-wrap: wrap;
-  padding: 14px 18px;
-  border-bottom: 1px solid var(--line);
-  background: var(--surface-2);
+  padding: var(--space-md) var(--space-lg);
+  border-bottom: 1px solid var(--color-line);
+  background: var(--color-paper-2);
+}
+.band-alt .lab-bar {
+  background: var(--color-surface);
 }
 .lab-tabs {
   display: inline-flex;
-  gap: 6px;
-  background: var(--bg);
-  padding: 4px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
+  gap: var(--space-xs);
+  flex-wrap: wrap;
 }
 .lab-tab {
-  min-height: 32px;
-  padding: 0 13px;
-  border: 0;
-  border-radius: 6px;
+  min-height: 36px;
+  padding: 0 var(--space-md);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--ink-2);
-  font-size: 12.5px;
+  color: var(--color-ink-2);
+  font-size: 13.5px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease;
+  white-space: nowrap;
+  transition: background-color 0.16s var(--ease), color 0.16s var(--ease), border-color 0.16s var(--ease);
 }
+.lab-tab:hover { color: var(--color-ink); background: var(--color-surface); }
 .lab-tab[aria-selected="true"], .lab-tab[aria-pressed="true"] {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent);
+  color: var(--color-accent-fg);
   font-weight: 600;
 }
 .lab-body {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.85fr);
+  grid-template-columns: minmax(0, 1.32fr) minmax(0, 0.88fr);
 }
-.lab-draft { padding: 26px 24px; border-right: 1px solid var(--line); }
+.lab-draft {
+  padding: var(--space-lg);
+  border-right: 1px solid var(--color-line);
+}
 .lab-subj {
-  font-family: var(--mono);
-  font-size: 13px;
-  color: var(--ink);
-  padding-bottom: 14px;
-  margin-bottom: 16px;
-  border-bottom: 1px solid var(--line);
-}
-.lab-copy { font-size: 14.5px; line-height: 1.65; color: var(--ink-2); white-space: pre-line; }
-.lab-diag { padding: 24px 22px; display: flex; flex-direction: column; gap: 14px; }
-.diag-score { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 28px; font-weight: 600; }
-.diag-score.good { color: var(--good); }
-.diag-score.wait { color: var(--wait); }
-.diag-score.bad { color: var(--bad); }
-.diag-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 9px; font-size: 13px; color: var(--ink-2); }
-
-/* Deliverability Simulator Meter & Matrix */
-.sim-meter-track {
-  height: 8px;
-  width: 100%;
-  border-radius: 999px;
-  background: var(--surface-2);
-  overflow: hidden;
-  border: 1px solid var(--line);
-}
-.sim-meter-fill {
-  height: 100%;
-  width: 100%;
-  background: var(--good);
-  transform-origin: left;
-  transform: scaleX(0.94);
-  transition: transform 0.35s var(--ease), background-color 0.25s ease;
-}
-.sim-checks {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-.sim-pill {
-  padding: 10px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  background: var(--bg);
-  font-family: var(--mono);
-  font-size: 12px;
-}
-.sim-pill b { display: block; color: var(--ink); margin-bottom: 2px; }
-.sim-pill span.ok { color: var(--good); }
-.sim-pill span.warn { color: var(--wait); }
-
-/* Interactive 5-Stage Pipeline Choreography */
-.pipe-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
-  gap: 28px;
-  align-items: start;
-}
-.pipe-steps { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
-.pipe-step {
-  width: 100%;
-  text-align: left;
-  background: transparent;
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  padding: 18px 16px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  transition: background-color 0.16s ease;
-}
-.pipe-step:hover { background: var(--surface); }
-.pipe-step.active {
-  background: var(--surface);
-  box-shadow: inset 3px 0 0 var(--accent);
-}
-.pipe-step-name { font-size: 15px; font-weight: 600; color: var(--ink); }
-.pipe-step-role { font-family: var(--mono); font-size: 12px; color: var(--muted); }
-.pipe-detail {
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  border-radius: 12px;
-  padding: 28px 26px;
-  min-height: 290px;
-}
-.pipe-detail h3 {
-  margin: 0 0 10px;
-  font-family: var(--serif);
+  font-family: var(--font-mono);
+  font-size: 13.5px;
   font-weight: 500;
-  font-size: 26px;
-  letter-spacing: -0.02em;
+  color: var(--color-ink);
+  padding-bottom: var(--space-md);
+  margin-bottom: var(--space-md);
+  border-bottom: 1px solid var(--color-line);
 }
-.pipe-detail p { margin: 0 0 20px; color: var(--ink-2); font-size: 14.5px; }
-.pipe-bullets {
+.lab-copy {
+  font-size: 15px;
+  line-height: 1.65;
+  color: var(--color-ink-2);
+  white-space: pre-line;
+  max-width: 62ch;
+}
+.lab-diag {
+  padding: var(--space-lg);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: var(--space-md);
+}
+.diag-meters {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: var(--space-sm) 0;
+  border-top: 1px solid var(--color-line);
+}
+.diag-meter-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px;
+  align-items: center;
+  gap: var(--space-sm);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--color-ink-2);
+}
+.diag-meter-track {
+  height: 5px;
+  border-radius: var(--radius-pill);
+  background: var(--color-line-strong);
+  overflow: hidden;
+}
+.diag-meter-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--color-good);
+  transform-origin: left;
+  transition: transform 0.25s var(--ease), background-color 0.2s ease;
+}
+.diag-meter-fill.bad { background: var(--color-bad); }
+.diag-score {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.15;
+}
+.score-grade { white-space: nowrap; }
+.diag-score.good { color: var(--color-good); }
+.diag-score.wait { color: var(--color-wait); }
+.diag-score.bad { color: var(--color-bad); }
+.diag-list {
   margin: 0;
   padding: 0;
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  border-top: 1px solid var(--line);
-  padding-top: 16px;
-  font-family: var(--mono);
-  font-size: 12.5px;
-  color: var(--ink-2);
+  gap: var(--space-sm);
+  font-size: 14px;
+  color: var(--color-ink-2);
+}
+.diag-list li {
+  padding-top: var(--space-xs);
+  border-top: 1px solid var(--color-line);
 }
 
-/* Closing */
-.closing {
-  padding: 84px 0 72px;
+/* Deliverability Simulator (hairline-divided strip, zero nested card boxes) */
+.sim-body {
+  padding: var(--space-lg);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+.sim-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 28px;
+  gap: var(--space-md);
+  flex-wrap: wrap;
+}
+.sim-summary {
+  font-size: 14.5px;
+  color: var(--color-ink-2);
+  margin-top: var(--space-xs);
+  max-width: 62ch;
+}
+.sim-meter-track {
+  height: 6px;
+  width: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--color-line-strong);
+  overflow: hidden;
+}
+.sim-meter-fill {
+  height: 100%;
+  width: 100%;
+  background: var(--color-good);
+  transform-origin: left;
+  transform: scaleX(0.94);
+  transition: transform 0.35s var(--ease), background-color 0.25s ease;
+}
+.sim-meter-fill.is-wait { background: var(--color-wait); }
+.sim-checks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--color-line);
+  padding-top: var(--space-md);
+  gap: var(--space-md);
+}
+.sim-pill {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  padding-left: var(--space-md);
+  border-left: 1px solid var(--color-line);
+}
+.sim-pill:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+.sim-pill b { display: block; color: var(--color-ink); margin-bottom: var(--space-2xs); font-weight: 600; }
+.sim-pill span.ok { color: var(--color-good); }
+.sim-pill span.warn { color: var(--color-wait); }
+
+/* Interactive 5-Stage Pipeline Choreography (Open ledger index + framed spec card) */
+.pipe-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.12fr);
+  gap: var(--space-xl);
+  align-items: start;
+}
+.pipe-steps {
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--color-line);
+}
+.pipe-step {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--color-line);
+  border-radius: 0;
+  padding: var(--space-md) var(--space-sm);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  white-space: nowrap;
+  transition: background-color 0.16s var(--ease), color 0.16s var(--ease);
+}
+.pipe-step:hover {
+  background: var(--color-surface);
+}
+.pipe-step.active {
+  background: var(--color-accent-soft);
+}
+.pipe-step.active .pipe-step-name { color: var(--color-accent-fg); }
+.pipe-step-name { font-size: 15px; font-weight: 600; color: var(--color-ink); }
+.pipe-step-role { font-family: var(--font-mono); font-size: 12.5px; color: var(--color-muted); }
+.pipe-detail {
+  background: var(--color-surface);
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-lg);
+  padding: var(--space-lg);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.pipe-detail h3 {
+  margin: 0 0 var(--space-sm);
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 26px;
+  letter-spacing: -0.02em;
+}
+.pipe-detail p {
+  margin: 0 0 var(--space-lg);
+  color: var(--color-ink-2);
+  font-size: 15px;
+  max-width: 58ch;
+}
+.pipe-bullets {
+  margin: 0;
+  padding: var(--space-md) 0 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  border-top: 1px solid var(--color-line);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--color-ink-2);
+}
+
+/* Closing */
+.closing-band {
+  background: var(--color-paper-2);
+}
+.closing {
+  padding: var(--space-3xl) 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-lg);
   flex-wrap: wrap;
 }
 .closing h2 {
-  margin: 0 0 8px;
-  font-family: var(--serif);
-  font-weight: 500;
-  font-size: clamp(1.9rem, 3.3vw, 2.7rem);
-  letter-spacing: -0.02em;
+  margin: 0 0 var(--space-xs);
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: clamp(1.85rem, 2.9vw, 2.625rem);
+  letter-spacing: -0.025em;
 }
-.closing p { margin: 0; color: var(--ink-2); max-width: 48ch; }
+.closing p { margin: 0; color: var(--color-ink-2); max-width: 52ch; font-size: 15.5px; }
 .footer-bar {
-  border-top: 1px solid var(--line);
-  padding: 20px 0 36px;
+  border-top: 1px solid var(--color-line);
+  padding: var(--space-lg) 0 var(--space-xl);
   display: flex;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12px;
-  font-size: 12.5px;
-  color: var(--muted);
+  gap: var(--space-sm);
+  font-size: 13px;
+  color: var(--color-muted);
 }
 
+.mobile-subnav {
+  display: none;
+}
 @media (max-width: 900px) {
-  .hero-grid, .lab-body, .pipe-grid, .cap-grid, .sim-checks {
+  .hero { min-height: auto; padding: var(--space-xl) 0; }
+  .hero-grid, .lab-body, .pipe-grid, .sim-checks {
     grid-template-columns: 1fr;
   }
-  .lab-draft { border-right: 0; border-bottom: 1px solid var(--line); }
-  .cap-grid { border-left: 0; }
-  .cap-cell { border-right: 0; }
-  .nav-links { display: none; }
+  .hero-flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cap-wide, .cap-narrow { grid-column: span 12; }
+  .lab-draft { border-right: 0; border-bottom: 1px solid var(--color-line); }
+  .sim-pill { padding-left: 0; border-left: 0; padding-top: var(--space-sm); border-top: 1px solid var(--color-line); }
+  .sim-pill:first-child { padding-top: 0; border-top: 0; }
+  .nav-rail { display: none; }
+  .mobile-subnav {
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: var(--space-xs) var(--space-md);
+    border-top: 1px solid var(--color-line);
+    background: var(--color-paper-2);
+  }
+  .mobile-subnav a {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--color-ink-2);
+    white-space: nowrap;
+    padding: var(--space-2xs) var(--space-xs);
+  }
 }
 @media (max-width: 520px) {
-  .wrap { padding: 0 18px; }
-  .hero { padding: 48px 0 44px; }
-  .hero-metrics { grid-template-columns: 1fr; gap: 12px; }
-  .theme-pill { display: none; }
+  .wrap { padding: 0 var(--space-md); }
+  .hero { padding: var(--space-lg) 0; }
+  .hero h1 { font-size: 1.75rem; }
+  .hero-metrics, .hero-flow { grid-template-columns: 1fr; gap: var(--space-sm); }
+  .pipe-step { white-space: normal; flex-wrap: wrap; }
+  .hero-actions { flex-direction: column; align-items: stretch; }
+  .hero-actions .btn { width: 100%; justify-content: center; }
+  .brand { font-size: 16px; }
+  .topbar-cta { gap: var(--space-xs); }
+  .theme-opt { padding: 0 var(--space-xs); font-size: 12px; }
+  .topbar-cta .btn-quiet { padding: 0 var(--space-sm); min-height: 36px; font-size: 13px; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .band.reveal { opacity: 1; transform: none; }
+  .js-ready .band.reveal.in { animation: none; }
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
@@ -592,38 +912,42 @@ button { font: inherit; color: inherit; }
 </style>
 </head>
 <body>
-<header class="nav-bar">
-  <div class="wrap nav-inner">
-    <a href="#top" class="brand">
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a href="#top" class="brand" aria-label="VeloReach home">
       <svg viewBox="0 0 1040 640" aria-hidden="true"><path fill="currentColor" d="M83 0C246 47 417 91 562 157C676 209 759 258 744 314C813 257 896 239 954 301L1034 324L944 359C837 473 731 548 563 524C506 516 464 513 427 519L0 631L407 406L224 213L555 300L420 428L663 315L630 281C407 229 264 237 83 0Z"/></svg>
       <span>veloreach</span>
     </a>
-    <nav class="nav-links" aria-label="Showcase sections">
+    <nav class="nav-rail" aria-label="Showcase sections">
       <a href="#capabilities">Capabilities</a>
       <a href="#quality-lab">Quality Lab</a>
       <a href="#deliverability">Deliverability</a>
       <a href="#architecture">Pipeline</a>
     </nav>
-    <div class="nav-cta">
+    <div class="topbar-cta">
       <div class="theme-pill" role="group" aria-label="Showcase theme">
         <button type="button" class="theme-opt" id="theme-btn-dark" aria-pressed="true" onclick="setShowcaseTheme('dark')">Obsidian</button>
         <button type="button" class="theme-opt" id="theme-btn-light" aria-pressed="false" onclick="setShowcaseTheme('light')">Alabaster</button>
       </div>
-      <a href="/" class="btn btn-primary">Open Workspace</a>
+      <a href="/" class="btn btn-quiet">Open App</a>
     </div>
   </div>
+  <nav class="mobile-subnav" aria-label="Mobile sections">
+    <a href="#capabilities">Capabilities</a>
+    <a href="#quality-lab">Quality Lab</a>
+    <a href="#deliverability">Deliverability</a>
+    <a href="#architecture">Pipeline</a>
+  </nav>
   <div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
 </header>
 
 <main id="top">
   <section class="hero">
-    <div class="wrap hero-grid">
+    <div class="wrap">
+      <div class="hero-grid">
       <div>
-        <h1>Signal-grounded outbound, <em>engineered for the inbox.</em></h1>
-        <p class="hero-copy">
-          VeloReach combines Apollo-grade multi-facet lead search, stealth website &amp; email waterfall enrichment,
-          live DNS/DNSBL domain health audits, and an autonomous Writer + Critic loop inside one local-first workspace.
-        </p>
+        <h1>Signal-grounded outbound,<br>engineered for the inbox.</h1>
+        <p class="hero-copy">Local lead discovery, DNS checks, and critic-reviewed outbound in one VeloReach workspace.</p>
         <div class="hero-actions">
           <a href="/" class="btn btn-primary">Launch Live Workspace</a>
           <a href="#quality-lab" class="btn">Inspect Email Proof Gate</a>
@@ -631,11 +955,11 @@ button { font: inherit; color: inherit; }
         <div class="hero-metrics">
           <div>
             <span class="metric-val">100% Local</span>
-            <span class="metric-lbl">SQLite vault + LAN token lock</span>
+            <span class="metric-lbl">SQLite vault, LAN token lock</span>
           </div>
           <div>
-            <span class="metric-val">MX · SPF · DMARC</span>
-            <span class="metric-lbl">Live DNS + DNSBL score (0–100)</span>
+            <span class="metric-val">MX, SPF, DMARC</span>
+            <span class="metric-lbl">Live DNS and DNSBL score</span>
           </div>
           <div>
             <span class="metric-val">Det. Spintax</span>
@@ -646,77 +970,97 @@ button { font: inherit; color: inherit; }
 
       <aside class="ledger-panel" aria-label="Live capability ledger">
         <div class="ledger-head">
-          <span>VELOREACH PIPELINE TELEMETRY</span>
-          <span class="status-chip">ALL GATES ENFORCED</span>
+          <span>Pipeline telemetry</span>
+          <span class="status-chip" role="status">All gates enforced</span>
         </div>
         <div class="ledger-row">
           <div>
-            <div class="ledger-title">Apollo Multi-Facet + Smart Lists + Bulk Enroll</div>
-            <div class="ledger-sub">GET /api/apollo/search · seniority · tech_stack · enroll</div>
+            <div class="ledger-title">Multi-facet search &amp; smart lists</div>
+            <div class="ledger-sub">Seniority, score, verified in SQLite</div>
           </div>
           <span class="ledger-score">SQLite</span>
         </div>
         <div class="ledger-row">
           <div>
-            <div class="ledger-title">Stealth Waterfall Verification</div>
-            <div class="ledger-sub">POST /api/apollo/enrich · profile site + MX/SMTP probe</div>
+            <div class="ledger-title">Stealth waterfall verification</div>
+            <div class="ledger-sub">Site evidence and SMTP mailbox probe</div>
           </div>
           <span class="ledger-score">Verified</span>
         </div>
         <div class="ledger-row">
           <div>
-            <div class="ledger-title">Deliverability &amp; Blacklist Audit</div>
-            <div class="ledger-sub">POST /api/deliverability/audit · SPF + DKIM + RDAP age</div>
+            <div class="ledger-title">Deliverability &amp; blacklist audit</div>
+            <div class="ledger-sub">MX, SPF, DKIM, DMARC, blocklists</div>
           </div>
-          <span class="ledger-score">0–100</span>
+          <span class="ledger-score">0-100</span>
         </div>
         <div class="ledger-row">
           <div>
-            <div class="ledger-title">Live Step Preview + Deterministic Spintax</div>
-            <div class="ledger-sub">POST /api/campaigns/preview · {Hi|Hello|Hey} + linter</div>
+            <div class="ledger-title">Step preview &amp; spintax linter</div>
+            <div class="ledger-sub">Variants resolved, slop copy blocked</div>
           </div>
           <span class="ledger-score">Zero drift</span>
         </div>
       </aside>
+      </div>
+      <div class="hero-flow" aria-label="Five-stage outbound architecture">
+        <div class="hero-flow-step"><strong>01 Scout</strong><span>Keyless maps</span></div>
+        <div class="hero-flow-step"><strong>02 Enrich</strong><span>SMTP verify</span></div>
+        <div class="hero-flow-step"><strong>03 Research</strong><span>Site signals</span></div>
+        <div class="hero-flow-step"><strong>04 Writer + Critic</strong><span>Slop gate</span></div>
+        <div class="hero-flow-step"><strong>05 Inbox Router</strong><span>DNS &amp; Cal</span></div>
+      </div>
     </div>
   </section>
 
-  <section id="capabilities" class="band reveal">
+  <section id="capabilities" class="band band-alt reveal">
     <div class="wrap">
       <div class="band-head">
         <h2>Full-stack outbound without SaaS lock-in.</h2>
-        <p>Every module operates inside your machine or local network—from scraping decision makers to booking slots on Cal.com.</p>
+        <p>Every module runs locally, from discovery to Cal.com booking.</p>
       </div>
-      <div class="cap-grid">
-        <article class="cap-cell">
-          <h3>Apollo 2-Pane Facet Explorer &amp; Pipeline</h3>
-          <p>Filter contacts in a dedicated left-rail facet drawer with live database counts (Seniority, Email Status, Score, Location, Industry, Tech Stack) or manage leads visually in a 5-stage Pipeline Board.</p>
-          <span class="cap-spec">GET /api/apollo/search · /facets · Kanban</span>
+      <div class="cap-layout">
+        <article class="cap-item cap-wide">
+          <div>
+            <h3>Multi-Facet Contact Explorer &amp; Pipeline</h3>
+            <p>Filter contacts by seniority, email status, score, location, industry, and stack, or track deals on a 5-stage Kanban board.</p>
+          </div>
+          <span class="cap-spec">Multi-facet search, Smart Lists, Kanban</span>
         </article>
-        <article class="cap-cell">
-          <h3>Waterfall Enrich &amp; Direct Enroll</h3>
-          <p>Trigger on-demand website and email verification across selected contacts, then enroll verified leads straight into active sequences.</p>
-          <span class="cap-spec">POST /api/apollo/enrich · bulk enroll</span>
+        <article class="cap-item cap-narrow">
+          <div>
+            <h3>Waterfall Enrich &amp; Direct Enroll</h3>
+            <p>Verify websites and emails for selected contacts, then enroll verified leads into sequences.</p>
+          </div>
+          <span class="cap-spec">MX and SMTP probe with bulk enroll</span>
         </article>
-        <article class="cap-cell">
-          <h3>Fleet DNS &amp; Batch Domain Audit</h3>
-          <p>Score every connected sender domain 0–100 in one parallel sweep for MX, SPF, DKIM, DMARC, RDAP domain age, and DNSBL blacklists, with inline inbox Pause/Resume.</p>
-          <span class="cap-spec">POST /api/deliverability/audit-batch</span>
+        <article class="cap-item cap-narrow">
+          <div>
+            <h3>Fleet DNS &amp; Batch Domain Audit</h3>
+            <p>Score sender domains 0-100 across MX, SPF, DKIM, DMARC, RDAP age, and DNSBL blacklists with inline pause controls.</p>
+          </div>
+          <span class="cap-spec">Live DNSBL + domain age scoring</span>
         </article>
-        <article class="cap-cell">
-          <h3>Schedule Rules, Spintax &amp; Style Linter</h3>
-          <p>Configure per-campaign send days, timezone windows, daily caps, stop-on-reply, and inspect deterministic Spintax + anti-slop linting live before queue launch.</p>
-          <span class="cap-spec">POST /api/campaigns/preview · schedule_json</span>
+        <article class="cap-item cap-wide">
+          <div>
+            <h3>Schedule Rules, Spintax &amp; Style Linter</h3>
+            <p>Configure send days, timezones, daily caps, stop-on-reply, deterministic spintax, and anti-slop linting before launch.</p>
+          </div>
+          <span class="cap-spec">Quiet windows, daily caps, variant preview</span>
         </article>
-        <article class="cap-cell">
-          <h3>Multi-Inbox Warmup &amp; Rotation</h3>
-          <p>Distribute daily sends across Gmail, Microsoft 365, Resend, or custom SMTP mailboxes with per-inbox fleet KPIs and sticky thread reply routing.</p>
-          <span class="cap-spec">GET /api/inboxes · Fleet KPI strip</span>
+        <article class="cap-item cap-wide">
+          <div>
+            <h3>3-Pane Unibox CRM &amp; Cal.com Booking</h3>
+            <p>Read threaded replies beside a Deal CRM inspector to mark Interested, update stages, and book calendar slots.</p>
+          </div>
+          <span class="cap-spec">Threaded Unibox, Deal stages, Cal.com</span>
         </article>
-        <article class="cap-cell">
-          <h3>3-Pane Unibox CRM &amp; Cal.com Booking</h3>
-          <p>Read threaded prospect replies beside an inline Lead &amp; Deal CRM inspector to mark Interested, change pipeline stages, draft AI replies, and book slots in one click.</p>
-          <span class="cap-spec">Unibox CRM · Conversations · Cal.com</span>
+        <article class="cap-item cap-narrow">
+          <div>
+            <h3>Multi-Inbox Warmup &amp; Rotation</h3>
+            <p>Rotate sends across Gmail, Microsoft 365, Resend, or custom SMTP with fleet KPIs and sticky reply routing.</p>
+          </div>
+          <span class="cap-spec">Multi-mailbox pools, sticky thread reply</span>
         </article>
       </div>
     </div>
@@ -726,7 +1070,7 @@ button { font: inherit; color: inherit; }
     <div class="wrap">
       <div class="band-head">
         <h2>Why messages earn replies instead of filters.</h2>
-        <p>Toggle between common automated copy and VeloReach's Critic-vetted, spintax-resolved email rendering.</p>
+        <p>Compare automated templates against VeloReach’s spintax-resolved drafts.</p>
       </div>
       <div class="lab-shell">
         <div class="lab-bar">
@@ -734,7 +1078,7 @@ button { font: inherit; color: inherit; }
             <button type="button" class="lab-tab" role="tab" id="tab-veloreach" aria-selected="true" onclick="setLabMode('veloreach')">VeloReach Critic-Cleared</button>
             <button type="button" class="lab-tab" role="tab" id="tab-slop" aria-selected="false" onclick="setLabMode('slop')">Generic AI Template</button>
           </div>
-          <button type="button" class="btn" id="seed-btn" onclick="cycleSeed()">Rotate Spintax Seed (<span id="seed-num">1</span>/3)</button>
+          <button type="button" class="btn btn-quiet" id="seed-btn" onclick="cycleSeed()"><span>Rotate seed (<span id="seed-num">1</span>/3)</span></button>
         </div>
         <div class="lab-body">
           <div class="lab-draft">
@@ -743,6 +1087,11 @@ button { font: inherit; color: inherit; }
           </div>
           <div class="lab-diag">
             <div class="diag-score good" id="lab-score">9.2 / 10</div>
+            <div class="diag-meters" aria-hidden="true">
+              <div class="diag-meter-row"><span>Signal grounding</span><span class="diag-meter-track"><i class="diag-meter-fill"></i></span></div>
+              <div class="diag-meter-row"><span>Inbox safety</span><span class="diag-meter-track"><i class="diag-meter-fill"></i></span></div>
+              <div class="diag-meter-row"><span>Variant uniqueness</span><span class="diag-meter-track"><i class="diag-meter-fill"></i></span></div>
+            </div>
             <ul class="diag-list" id="lab-checks"></ul>
           </div>
         </div>
@@ -750,11 +1099,11 @@ button { font: inherit; color: inherit; }
     </div>
   </section>
 
-  <section id="deliverability" class="band reveal">
+  <section id="deliverability" class="band band-alt reveal">
     <div class="wrap">
       <div class="band-head">
-        <h2>Domain reputation tested before the first cold send.</h2>
-        <p>Simulate how VeloReach scores DNS records, blacklist standing, domain age, and multi-inbox daily rotation.</p>
+        <h2>Domain reputation tested before the first send.</h2>
+        <p>Simulate DNS records, blacklist standing, domain age, and inbox rotation scores.</p>
       </div>
       <div class="lab-shell">
         <div class="lab-bar">
@@ -765,13 +1114,13 @@ button { font: inherit; color: inherit; }
           </div>
           <span class="ledger-score" id="sim-cap">Safe Volume: 30 / day</span>
         </div>
-        <div style="padding:24px;display:flex;flex-direction:column;gap:18px;">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;">
+        <div class="sim-body">
+          <div class="sim-top">
             <div>
-              <div class="diag-score good" id="sim-score">94 / 100 · Grade A</div>
-              <div style="font-size:13.5px;color:var(--ink-2);margin-top:4px;" id="sim-summary">All authentication checks green. Ready for cold sequences.</div>
+              <div class="diag-score good" id="sim-score">94 / 100 <span class="score-grade">(Grade A)</span></div>
+              <div class="sim-summary" id="sim-summary">All authentication checks green. Ready for cold sequences.</div>
             </div>
-            <span class="status-chip" id="sim-badge">READY TO SEND</span>
+            <span class="status-chip" id="sim-badge" role="status">Ready to send</span>
           </div>
           <div class="sim-meter-track" aria-hidden="true">
             <div class="sim-meter-fill" id="sim-meter"></div>
@@ -786,7 +1135,7 @@ button { font: inherit; color: inherit; }
     <div class="wrap">
       <div class="band-head">
         <h2>Five deterministic stages from signal to booked call.</h2>
-        <p>Inspect each autonomous stage powering the VeloReach agent loop.</p>
+        <p>Inspect each stage inside the VeloReach agent loop.</p>
       </div>
       <div class="pipe-grid">
         <div class="pipe-steps" id="pipe-steps">
@@ -799,7 +1148,7 @@ button { font: inherit; color: inherit; }
             <span class="pipe-step-role">Verification &amp; Stack</span>
           </button>
           <button type="button" class="pipe-step" onclick="selectStage(2, this)">
-            <span class="pipe-step-name">DeepResearcher</span>
+            <span class="pipe-step-name">Deep Researcher</span>
             <span class="pipe-step-role">Primary Evidence</span>
           </button>
           <button type="button" class="pipe-step" onclick="selectStage(3, this)">
@@ -816,18 +1165,20 @@ button { font: inherit; color: inherit; }
     </div>
   </section>
 
-  <section class="wrap">
-    <div class="closing">
-      <div>
-        <h2>Ready inside your local workspace.</h2>
-        <p>Open the live dashboard to filter contacts, audit your sending domain, and launch verified sequences.</p>
+  <section class="closing-band">
+    <div class="wrap">
+      <div class="closing">
+        <div>
+          <h2>Ready inside your local workspace.</h2>
+          <p>Open the dashboard to filter contacts, audit domains, and launch sequences.</p>
+        </div>
+        <a href="/" class="btn btn-primary">Open VeloReach Dashboard</a>
       </div>
-      <a href="/" class="btn btn-primary">Open VeloReach Dashboard</a>
+      <footer class="footer-bar">
+        <span>VeloReach local workspace</span>
+        <span>Served from your VeloReach instance, zero third-party telemetry</span>
+      </footer>
     </div>
-    <footer class="footer-bar">
-      <span>VeloReach Local-First Outbound Suite</span>
-      <span>Served directly from your Sellbird instance · Zero third-party telemetry</span>
-    </footer>
   </section>
 </main>
 
@@ -836,24 +1187,24 @@ const LAB_SAMPLES = {
   veloreach: [
     {
       subj: 'Subject: Scheduling idea for Northwind Dental',
-      copy: 'Hi Sarah,\n\nSaw Northwind\'s Austin site still routes new patient inquiries through a multi-step contact form without instant slot selection.\n\nWhen clinics we work with switch intake to live confirmation, after-hours drop-off usually falls within two weeks.\n\nWorth a brief look at how that plugs into your existing calendar?',
+      copy: 'Hi Sarah,\n\nSaw Northwind’s Austin site still routes new patient inquiries through a multi-step contact form without instant slot selection.\n\nWhen clinics we work with switch intake to live confirmation, after-hours drop-off usually falls within two weeks.\n\nWorth a brief look at how that plugs into your existing calendar?',
       checks: [
         'Verified direct signal on target domain (no invented claims)',
         'Spintax resolved deterministically via SHA256 seed #1',
-        'Fallback safe: {{first_name|there}} validated before queue',
-        'Word count: 52 words · Zero spam trigger phrases'
+        'Fallback safe: zero unresolved merge tokens in queue',
+        'Word count: 52 words, zero spam trigger phrases'
       ],
       score: '9.2 / 10',
       cls: 'good'
     },
     {
       subj: 'Subject: Brief note for Northwind Dental intake',
-      copy: 'Hello Sarah,\n\nNoticed Northwind Dental\'s Austin page collects appointment requests via static email rather than real-time calendar slots.\n\nAdding direct slot confirmation lets evening visitors lock a visit immediately instead of waiting for morning callbacks.\n\nOpen to a 10-minute peek at how clinics wire that up?',
+      copy: 'Hello Sarah,\n\nNoticed Northwind Dental’s Austin page collects appointment requests via static email rather than real-time calendar slots.\n\nAdding direct slot confirmation lets evening visitors lock a visit immediately instead of waiting for morning callbacks.\n\nOpen to a 10-minute peek at how clinics wire that up?',
       checks: [
         'Spintax seed #2 altered opener, framing & CTA cleanly',
         'Unique copy fingerprint per prospect avoids bulk-pattern flags',
         'Grounded in website profile crawl evidence',
-        'Word count: 50 words · Conversational tone'
+        'Word count: 50 words, conversational tone'
       ],
       score: '9.1 / 10',
       cls: 'good'
@@ -865,7 +1216,7 @@ const LAB_SAMPLES = {
         'Spintax seed #3 produces clean third copy permutation',
         'Zero unmerged brackets or {{placeholder}} leaks',
         'Domain health check green (MX/SPF/DKIM/DMARC verified)',
-        'Word count: 47 words · Critic passed'
+        'Word count: 47 words, Critic passed'
       ],
       score: '9.3 / 10',
       cls: 'good'
@@ -873,13 +1224,13 @@ const LAB_SAMPLES = {
   ],
   slop: [
     {
-      subj: 'Subject: Revolutionize {{company}} growth with AI synergy!',
-      copy: 'Dear {{first_name}},\n\nI hope this email finds you well!! I am reaching out because I was blown away by what {{company}} is doing in the industry.\n\nWe help companies 10x their ROI using cutting-edge hyper-personalized AI automation workflows guaranteed to skyrocket revenue.\n\nDo you have 15 minutes this Tuesday or Thursday for a quick synergy call?!',
+      subj: 'Subject: Quick question for {{company}} growth!!',
+      copy: 'Dear {{first_name}},\n\nI hope this email finds you well!! I am reaching out because I was blown away by what {{company}} is doing in the industry.\n\nWe help clinics triple booked demos using automated outreach workflows guaranteed to double pipeline.\n\nDo you have 15 minutes this Tuesday or Thursday for a quick intro call?!',
       checks: [
         'FAIL: Unresolved {{first_name}} / {{company}} merge tags leaked',
         'FAIL: Generic flattery ("hope this finds you well", "blown away")',
-        'FAIL: High spam-filter triggers ("10x ROI", "guaranteed", "!!")',
-        'Score blocked at Critic gate — never reaches Outbox'
+        'FAIL: High spam-filter triggers ("guaranteed", "triple", "!!")',
+        'Score blocked at Critic gate: never reaches Outbox'
       ],
       score: '3.1 / 10',
       cls: 'bad'
@@ -892,39 +1243,39 @@ const SIM_SCENARIOS = [
     score: 52,
     grade: 'D',
     cls: 'wait',
-    badge: 'HOLD COLD SENDS',
+    badge: 'Hold cold sends',
     cap: 'Safe Volume: 5 / day (warmup only)',
-    summary: 'DMARC record missing and domain age under 14 days — hold cold blasts and continue warmup.',
+    summary: 'DMARC record missing and domain age under 14 days: hold cold blasts and continue warmup.',
     checks: [
-      { name: 'MX + SPF', status: 'ok', text: 'OK · Records valid' },
-      { name: 'DMARC Policy', status: 'warn', text: 'FAIL · Missing _dmarc TXT' },
-      { name: 'DNSBL + RDAP Age', status: 'warn', text: 'WARN · 9 days old' }
+      { name: 'MX + SPF', status: 'ok', text: 'OK: Records valid' },
+      { name: 'DMARC Policy', status: 'warn', text: 'FAIL: Missing _dmarc TXT' },
+      { name: 'DNSBL + RDAP Age', status: 'warn', text: 'WARN: 9 days old' }
     ]
   },
   {
     score: 94,
     grade: 'A',
     cls: 'good',
-    badge: 'READY TO SEND',
+    badge: 'Ready to send',
     cap: 'Safe Volume: 30 / day per inbox',
     summary: 'All authentication checks green across MX, SPF, DKIM, DMARC, and clean DNSBL blocklist status.',
     checks: [
-      { name: 'MX + SPF', status: 'ok', text: 'OK · Strict pass' },
-      { name: 'DKIM + DMARC', status: 'ok', text: 'OK · p=quarantine signed' },
-      { name: 'DNSBL + RDAP Age', status: 'ok', text: 'OK · 0 listings · 420d+' }
+      { name: 'MX + SPF', status: 'ok', text: 'OK: Strict pass' },
+      { name: 'DKIM + DMARC', status: 'ok', text: 'OK: p=quarantine signed' },
+      { name: 'DNSBL + RDAP Age', status: 'ok', text: 'OK: 0 listings, 420d+' }
     ]
   },
   {
     score: 98,
     grade: 'A',
     cls: 'good',
-    badge: 'CLUSTER OPTIMAL',
-    cap: 'Safe Volume: 120 / day (4 × 30)',
+    badge: 'Cluster optimal',
+    cap: 'Safe Volume: 120 / day (4 x 30)',
     summary: '4 secondary sender mailboxes evenly rotated with sticky thread-to-sender reply routing enabled.',
     checks: [
-      { name: '4-Inbox Pool', status: 'ok', text: 'OK · 30 cap per mailbox' },
-      { name: 'Primary Shield', status: 'ok', text: 'OK · Corporate domain isolated' },
-      { name: 'Sticky Replies', status: 'ok', text: 'OK · Original inbox replies' }
+      { name: '4-Inbox Pool', status: 'ok', text: 'OK: 30 cap per mailbox' },
+      { name: 'Primary Shield', status: 'ok', text: 'OK: Corporate domain isolated' },
+      { name: 'Sticky Replies', status: 'ok', text: 'OK: Original inbox replies' }
     ]
   }
 ];
@@ -945,12 +1296,12 @@ const STAGES = [
     bullets: [
       'Profiles target domain HTML/headers to detect tech stack & gaps',
       'Waterfall resolution from published team pages + pattern MX/SMTP check',
-      'Triggered on demand from Contacts bulk bar via POST /api/apollo/enrich'
+      'Triggered cleanly from the Contacts bulk actions toolbar'
     ]
   },
   {
-    title: 'DeepResearcher',
-    body: 'Gathers primary evidence on target accounts—verifying claims so emails reference real operational details rather than hallucinations.',
+    title: 'Deep Researcher',
+    body: 'Gathers primary evidence on target accounts, verifying claims so emails reference real operational details rather than guesses.',
     bullets: [
       'Structured fact cards cached per domain in company knowledge store',
       'Cross-references signal freshness and competitor benchmarks',
@@ -962,7 +1313,7 @@ const STAGES = [
     body: 'Synthesizes concise outreach using multi-step A/B sequences, deterministic spintax variants, and strict anti-slop critique.',
     bullets: [
       'Resolves {Hi|Hello|Hey} + {{first_name|there}} deterministically per lead',
-      'Auto-strips banned corporate clichés and verifies factual grounding',
+      'Auto-strips banned corporate cliches and verifies factual grounding',
       'Live preview & anti-slop linter available inside Campaign Builder'
     ]
   },
@@ -970,7 +1321,7 @@ const STAGES = [
     title: 'Inbox & Reply Router',
     body: 'Protects domain reputation with pre-send DNS/DNSBL scoring, multi-inbox daily caps, sticky thread routing, and calendar booking.',
     bullets: [
-      'Live MX, SPF, DKIM, DMARC, RDAP age, and DNSBL audit scoring (0–100)',
+      'Live MX, SPF, DKIM, DMARC, RDAP age, and DNSBL audit scoring (0-100)',
       'Replies classify objection vs interest and route back to original sender',
       'One-click Cal.com / Google Calendar slot booking inside Conversations'
     ]
@@ -997,7 +1348,15 @@ function renderLab() {
   scoreEl.className = 'diag-score ' + sample.cls;
   document.getElementById('lab-checks').innerHTML = sample.checks.map(c => '<li>' + c + '</li>').join('');
   document.getElementById('seed-num').textContent = String((_seedIdx % 3) + 1);
-  document.getElementById('seed-btn').disabled = _labMode !== 'veloreach';
+  const pcts = _labMode === 'veloreach' ? ['0.93', '0.96', '0.88'] : ['0.28', '0.24', '0.16'];
+  document.querySelectorAll('.diag-meter-fill').forEach((bar, i) => {
+    bar.style.transform = 'scaleX(' + (pcts[i] || '0.90') + ')';
+    bar.classList.toggle('bad', _labMode !== 'veloreach');
+  });
+  const seedBtn = document.getElementById('seed-btn');
+  const isDisabled = _labMode !== 'veloreach';
+  seedBtn.disabled = isDisabled;
+  seedBtn.setAttribute('aria-disabled', isDisabled ? 'true' : 'false');
 }
 
 function setLabMode(mode) {
@@ -1019,18 +1378,16 @@ function selectSim(idx) {
     if (b) b.setAttribute('aria-pressed', i === idx ? 'true' : 'false');
   });
   const scEl = document.getElementById('sim-score');
-  scEl.textContent = s.score + ' / 100 · Grade ' + s.grade;
+  scEl.innerHTML = s.score + ' / 100 <span class="score-grade">(Grade ' + s.grade + ')</span>';
   scEl.className = 'diag-score ' + s.cls;
   document.getElementById('sim-summary').textContent = s.summary;
   document.getElementById('sim-cap').textContent = s.cap;
   const badge = document.getElementById('sim-badge');
   badge.textContent = s.badge;
-  badge.style.color = s.cls === 'good' ? 'var(--good)' : 'var(--wait)';
-  badge.style.background = s.cls === 'good' ? 'var(--good-bg)' : 'var(--wait-bg)';
-  badge.style.borderColor = s.cls === 'good' ? 'rgba(63,185,120,0.28)' : 'rgba(227,167,59,0.28)';
+  badge.className = s.cls === 'good' ? 'status-chip' : 'status-chip is-wait';
   const meter = document.getElementById('sim-meter');
   meter.style.transform = 'scaleX(' + (Math.max(0, Math.min(100, s.score)) / 100).toFixed(3) + ')';
-  meter.style.background = s.cls === 'good' ? 'var(--good)' : 'var(--wait)';
+  meter.className = s.cls === 'good' ? 'sim-meter-fill' : 'sim-meter-fill is-wait';
   document.getElementById('sim-checks').innerHTML = s.checks.map(c =>
     '<div class="sim-pill"><b>' + c.name + '</b><span class="' + c.status + '">' + c.text + '</span></div>'
   ).join('');
@@ -1047,7 +1404,6 @@ function selectStage(idx, btn) {
     '<ul class="pipe-bullets">' + s.bullets.map(b => '<li>' + b + '</li>').join('') + '</ul>';
 }
 
-// Scroll progress bar & scroll choreography
 function updateScrollProgress() {
   const doc = document.documentElement;
   const max = Math.max(1, doc.scrollHeight - window.innerHeight);

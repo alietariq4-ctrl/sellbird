@@ -2081,17 +2081,19 @@ def _brain_chain_summary() -> str:
 
 
 def _active_max_daily_usd() -> float:
+    raw = _read_brain_yaml_raw()
+    budget = raw.get("budget") if isinstance(raw.get("budget"), dict) else {}
+    if "max_usd_per_day" in budget:
+        try:
+            return float(budget["max_usd_per_day"])
+        except (TypeError, ValueError):
+            pass
     try:
         from sellbird.config import load_config
         cfg = load_config(str(_resolve_config_file()))
         return float(getattr(cfg.usage, "max_daily_usd", 5.0))
     except Exception:
-        raw = _read_brain_yaml_raw()
-        budget = raw.get("budget") if isinstance(raw.get("budget"), dict) else {}
-        try:
-            return float(budget.get("max_usd_per_day", 5.0))
-        except (TypeError, ValueError):
-            return 5.0
+        return 5.0
 
 
 async def _spend_today_usd() -> float:
@@ -6518,10 +6520,16 @@ async def get_today():
         needs_human = handed[0]["n"] if handed else 0
         companies = await query_db("SELECT COUNT(*) AS n FROM companies")
         n_companies = companies[0]["n"] if companies else 0
+        try:
+            campaigns_rows = await query_db("SELECT COUNT(*) AS n FROM campaigns")
+            n_campaigns = campaigns_rows[0]["n"] if campaigns_rows else 0
+        except Exception:
+            n_campaigns = 0
 
         unprofiled_count = await state.count_companies_needing_profile()
         stats = {
             "companies": n_companies,
+            "campaigns": n_campaigns,
             "prospects": sum(counts.values()),
             "signals_confirmed": len(confirmed),
             "outbox_pending": len(pending),

@@ -73,13 +73,14 @@
 
 <div class="app">
 
-<aside class="sidebar">
+<aside class="sidebar" id="app-sidebar">
   <div class="brand">
-    <h1 class="brand-lockup"><a href="#today" onclick="goTab('today');return false" title="VeloReach" aria-label="VeloReach Home"><svg viewBox="0 0 1040 640" aria-hidden="true"><path fill="currentColor" d="M83 0C246 47 417 91 562 157C676 209 759 258 744 314C813 257 896 239 954 301L1034 324L944 359C837 473 731 548 563 524C506 516 464 513 427 519L0 631L407 406L224 213L555 300L420 428L663 315L630 281C407 229 264 237 83 0Z"/></svg><span class="brand-name">veloreach</span></a></h1>
+    <div class="brand-lockup"><a href="#today" onclick="goTab('today');return false" title="VeloReach" aria-label="VeloReach Home"><svg viewBox="0 0 1040 640" aria-hidden="true"><path fill="currentColor" d="M83 0C246 47 417 91 562 157C676 209 759 258 744 314C813 257 896 239 954 301L1034 324L944 359C837 473 731 548 563 524C506 516 464 513 427 519L0 631L407 406L224 213L555 300L420 428L663 315L630 281C407 229 264 237 83 0Z"/></svg><span class="brand-name">veloreach</span></a></div>
     <button type="button" class="rail-toggle" id="sidebar-rail-btn" onclick="toggleSidebarRail()" title="Collapse sidebar ([)" aria-label="Collapse sidebar" aria-expanded="true"><svg class="icon" aria-hidden="true"><use href="#i-panel"/></svg></button>
+    <button type="button" class="mobile-nav-btn" id="mobile-nav-btn" onclick="toggleMobileNav()" aria-label="Open navigation menu" aria-controls="sidebar-nav" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-panel"/></svg><span>Menu</span></button>
   </div>
 
-  <nav aria-label="Sections">
+  <nav id="sidebar-nav" aria-label="Sections">
     <div class="nav-group" data-nav-group="outreach">
       <button type="button" class="nav-group-toggle" aria-expanded="true" onclick="toggleNavGroup(this)"><span>Outreach</span><svg class="icon nav-chev" aria-hidden="true"><use href="#i-chevron"/></svg></button>
       <div class="nav-items">
@@ -155,9 +156,8 @@
       <input type="search" class="form-input" id="topbar-search" placeholder="Search or jump…" aria-label="Search leads or jump to section" onkeydown="if(event.key==='Enter') topbarQuickSearch(this.value)">
       <button type="button" class="cmdk-kbd" onclick="openCmdk()" title="Open command menu (Ctrl+K)" aria-label="Open command menu">Ctrl K</button>
     </div>
+    <button type="button" class="btn btn-secondary btn-sm topbar-search-mobile" onclick="openCmdk()" title="Search &amp; jump (Ctrl+K)" aria-label="Open search menu"><svg class="icon" aria-hidden="true"><use href="#i-discover"/></svg><span>Search</span></button>
     <button type="button" class="btn btn-secondary btn-sm" id="topbar-copilot-btn" onclick="toggleCopilotDrawer()" title="Open AI Sales Copilot"><svg class="icon" aria-hidden="true"><use href="#i-brain"/></svg><span>Copilot</span></button>
-    <button type="button" class="btn btn-secondary btn-sm" onclick="goTab('discover')">Find Leads</button>
-    <button type="button" class="btn btn-primary btn-sm" onclick="goTab('campaigns');setTimeout(() => openCampaignBuilderModal(), 120)">+ New Campaign</button>
   </div>
 </header>
 <div class="content-inner">
@@ -166,7 +166,7 @@
 <div id="today" class="section active">
   <div class="section-head">
     <div>
-      <h2>Today</h2>
+      <h1>Today</h1>
       <p>Run your AI pipeline, review queued approvals, and monitor live lead readiness.</p>
     </div>
     <div class="page-actions">
@@ -227,7 +227,7 @@
       <div class="launchpad-card" id="today-resend-card">
         <div class="launchpad-head">
           <div>
-            <h3>Resend Email Quick Configure</h3>
+            <h2>Resend Email Quick Configure</h2>
             <p>Connect Resend right here for live email testing &amp; demos.</p>
           </div>
           <span class="badge t-waiting" id="dash-resend-badge">Checking…</span>
@@ -262,8 +262,8 @@
 <div id="company" class="section">
   <div class="section-head">
     <div>
-      <h2>Your company</h2>
-      <p>What you sell, who you sell to, the offer every first email ends with, and who it's from.</p>
+      <h1>Your company</h1>
+      <p>What you sell, who you sell to, the offer every first email ends with, and who it’s from.</p>
     </div>
   </div>
   <div id="company-body" class="company-body"><div class="loading" role="status">Loading…</div></div>
@@ -273,7 +273,7 @@
 <div id="signals" class="section">
   <div class="section-head">
     <div>
-      <h2>Lead Qualification Signals</h2>
+      <h1>Lead Qualification Signals</h1>
       <p>Choose which signals VeloReach tracks to score high-intent companies, and build target cohorts from confirmed signals.</p>
     </div>
   </div>
@@ -287,7 +287,7 @@
   </div>
   <div id="signals-cohort-pane" class="subview-hidden" data-signals-pane="cohort">
     <div class="card">
-      <h3>Cohort Builder</h3>
+      <h2>Cohort Builder</h2>
       <p class="lede">Pick required signals (must have) and disqualifying signals (exclude) to preview matching companies before drafting outreach.</p>
       <div id="cohort-builder"></div>
       <div id="cohort-result"></div>
@@ -299,7 +299,7 @@
 <div id="discover" class="section">
   <div class="section-head">
     <div>
-      <h2>Lead Finder</h2>
+      <h1>Lead Finder</h1>
       <p>Search any business vertical and location using $0 keyless or API sources, and extract verified leads straight into Companies &amp; Contacts.</p>
     </div>
   </div>
@@ -361,7 +361,7 @@
         </div>
       </div>
       <div>
-        <button type="button" class="btn btn-secondary btn-sm" onclick="estimateDiscovery()">Preview Queries &amp; Cost</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="estimateDiscovery()">Preview Queries</button>
       </div>
     </details>
     <div id="discover-estimate"></div>
@@ -373,7 +373,7 @@
     <span>Data Source</span>
     <span class="segmented" role="group" aria-label="Filter discovery sources">
       <button type="button" class="on" id="disc-filter-all" onclick="setDiscoverFilter('all')">All Sources</button>
-      <button type="button" id="disc-filter-free" onclick="setDiscoverFilter('free')">Free Keyless ($0 Ready)</button>
+      <button type="button" id="disc-filter-free" onclick="setDiscoverFilter('free')">Free ($0 Keyless)</button>
     </span>
   </div>
   <div id="discover-providers"></div>
@@ -383,7 +383,7 @@
 <div id="companies" class="section">
   <div class="section-head">
     <div>
-      <h2>Companies</h2>
+      <h1>Companies</h1>
       <p>Discovered &amp; profiled businesses ranked by ICP fit. Click any row to inspect website signals and contacts.</p>
     </div>
     <div class="page-actions">
@@ -398,12 +398,13 @@
 <div id="prospects" class="section">
   <div class="section-head">
     <div>
-      <h2>Contacts</h2>
+      <h1>Contacts</h1>
       <p>Manage leads, edit profiles &amp; email history, segment with tags, or run bulk actions.</p>
     </div>
     <div class="page-actions">
       <button class="btn btn-primary btn-sm" onclick="openAddContactModal()">+ Add Contact</button>
       <button class="btn btn-secondary btn-sm" onclick="openImportCsvModal()">+ Import CSV</button>
+      <button class="btn btn-secondary btn-sm" id="contacts-rescore-btn" onclick="recomputeLmsScores(this)" title="Re-grade all contacts by email reachability, seniority, LinkedIn, phone, and company fit">Re-Score Leads</button>
       <button class="btn btn-secondary btn-sm" id="suppressions-toggle-btn" onclick="toggleSuppressionsPanel()">Suppressions</button>
       <details class="more-wrap" ontoggle="this.classList.toggle('open', this.open)">
         <summary class="btn btn-secondary btn-sm"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Export</summary>
@@ -431,7 +432,7 @@
 <div id="campaigns" class="section">
   <div class="section-head">
     <div>
-      <h2>Campaigns</h2>
+      <h1>Campaigns</h1>
       <p>Create multi-step A/B email sequences, manage templates, launch to Outbox, and track step &amp; reply analytics.</p>
     </div>
     <div class="page-actions">
@@ -457,7 +458,7 @@
 <div id="outbox" class="section">
   <div class="section-head">
     <div>
-      <h2>Outbox</h2>
+      <h1>Outbox</h1>
       <p>Review personalized drafts, preview rendered HTML, and approve or queue sends:
          <kbd>A</kbd> approve, <kbd>R</kbd> reject, <kbd>E</kbd> edit, <kbd>J</kbd>/<kbd>K</kbd> move.</p>
     </div>
@@ -478,7 +479,7 @@
 <div id="conversations" class="section">
   <div class="section-head">
     <div>
-      <h2>Conversations</h2>
+      <h1>Conversations</h1>
       <p>Track prospect replies, draft AI or manual responses to Outbox, and book calendar slots.</p>
     </div>
   </div>
@@ -489,7 +490,7 @@
 <div id="inboxes" class="section">
   <div class="section-head">
     <div>
-      <h2>Inboxes</h2>
+      <h1>Inboxes</h1>
       <p>Connect sender mailboxes to rotate daily cold outreach safely. Replies route back to the inbox that started the thread.</p>
     </div>
     <div class="page-actions" id="inboxes-actions"></div>
@@ -502,7 +503,7 @@
 
 <dialog id="enrichment-dialog" class="modal modal-wide" aria-labelledby="enrichment-dialog-title">
   <div class="modal-head">
-    <h3 id="enrichment-dialog-title">Add Custom AI Column</h3>
+    <h2 id="enrichment-dialog-title">Add Custom AI Column</h2>
     <button class="btn btn-ghost" onclick="closeAddColumnModal()"><svg class="icon"><use href="#i-close"/></svg></button>
   </div>
   <div class="modal-body">
@@ -543,7 +544,7 @@
 
 <dialog id="import-csv-dialog" class="modal modal-wide" aria-labelledby="import-csv-dialog-title">
   <div class="modal-head">
-    <h3 id="import-csv-dialog-title">Import Leads from CSV</h3>
+    <h2 id="import-csv-dialog-title">Import Leads from CSV</h2>
     <button class="btn btn-ghost" onclick="closeImportCsvModal()"><svg class="icon"><use href="#i-close"/></svg></button>
   </div>
   <div class="modal-body">
@@ -568,7 +569,7 @@
 
 <dialog id="add-contact-dialog" class="modal" aria-labelledby="add-contact-dialog-title">
   <div class="modal-head">
-    <h3 id="add-contact-dialog-title">Add Contact</h3>
+    <h2 id="add-contact-dialog-title">Add Contact</h2>
     <button class="btn btn-ghost" onclick="closeAddContactModal()"><svg class="icon"><use href="#i-close"/></svg></button>
   </div>
   <div class="modal-body">
@@ -627,7 +628,7 @@
 
 <dialog id="campaign-builder-dialog" class="modal modal-wide" aria-labelledby="campaign-builder-title">
   <div class="modal-head">
-    <h3 id="campaign-builder-title">New Campaign Sequence</h3>
+    <h2 id="campaign-builder-title">New Campaign Sequence</h2>
     <button class="btn btn-ghost" onclick="closeCampaignBuilderModal()"><svg class="icon"><use href="#i-close"/></svg></button>
   </div>
   <div class="modal-body">
@@ -711,13 +712,13 @@
   <div class="modal-foot">
     <button class="btn btn-secondary" onclick="closeCampaignBuilderModal()">Cancel</button>
     <button class="btn btn-secondary" id="cb-save-btn" onclick="submitCampaignBuilder(false, this)">Save Campaign</button>
-    <button class="btn btn-primary" id="cb-launch-btn" onclick="submitCampaignBuilder(true, this)">Save &amp; Launch to Outbox</button>
+    <button class="btn btn-primary" id="cb-launch-btn" onclick="submitCampaignBuilder(true, this)">Save &amp; Launch</button>
   </div>
 </dialog>
 
 <dialog id="contact-detail-dialog" class="modal modal-wide" aria-labelledby="contact-detail-title">
   <div class="modal-head">
-    <h3 id="contact-detail-title">Contact Profile &amp; Activity</h3>
+    <h2 id="contact-detail-title">Contact Profile &amp; Activity</h2>
     <button class="btn btn-ghost" onclick="closeContactDetailModal()"><svg class="icon"><use href="#i-close"/></svg></button>
   </div>
   <div class="modal-body">
@@ -814,7 +815,7 @@
 
 <dialog id="templates-dialog" class="modal modal-wide" aria-labelledby="templates-dialog-title">
   <div class="modal-head">
-    <h3 id="templates-dialog-title">Email Templates Library</h3>
+    <h2 id="templates-dialog-title">Email Templates Library</h2>
     <div class="inline-action-row">
       <button type="button" class="btn btn-secondary btn-sm" id="tpl-seed-btn" onclick="seedStarterTemplates(this)">Load Starter Pack</button>
       <button class="btn btn-ghost" onclick="closeTemplatesModal()"><svg class="icon"><use href="#i-close"/></svg></button>
@@ -863,7 +864,7 @@
 
 <dialog id="test-send-dialog" class="modal modal-wide" aria-labelledby="test-send-title">
   <div class="modal-head">
-    <h3 id="test-send-title">Email Marketing Test Lab &amp; Preview</h3>
+    <h2 id="test-send-title">Email Marketing Test Lab &amp; Preview</h2>
     <button class="btn btn-ghost" onclick="closeTestSendModal()"><svg class="icon"><use href="#i-close"/></svg></button>
   </div>
   <div class="modal-body">
@@ -872,12 +873,12 @@
       <label class="form-label" for="ts-email">Test recipient email</label>
       <div class="with-btn">
         <input type="email" class="form-input" id="ts-email" placeholder="you@yourdomain.com or delivered@resend.dev" autocomplete="off">
-        <button type="button" class="btn btn-primary btn-sm" id="ts-run-btn" onclick="runTestSendPreview(this)">Send Test / Render Preview</button>
+        <button type="button" class="btn btn-primary btn-sm" id="ts-run-btn" onclick="runTestSendPreview(this)">Send Test Email</button>
       </div>
       <div class="quick-chips" style="margin-top:8px;">
-        <button type="button" class="chip-btn" onclick="pickTestEmail('delivered@resend.dev')">delivered@resend.dev (Pass)</button>
-        <button type="button" class="chip-btn" onclick="pickTestEmail('bounced@resend.dev')">bounced@resend.dev (Bounce)</button>
-        <button type="button" class="chip-btn" onclick="pickTestEmail('complained@resend.dev')">complained@resend.dev (Spam)</button>
+        <button type="button" class="chip-btn" onclick="pickTestEmail('delivered@resend.dev')" title="Simulate successful delivery (Pass)">delivered@resend.dev</button>
+        <button type="button" class="chip-btn" onclick="pickTestEmail('bounced@resend.dev')" title="Simulate hard bounce">bounced@resend.dev</button>
+        <button type="button" class="chip-btn" onclick="pickTestEmail('complained@resend.dev')" title="Simulate spam complaint">complained@resend.dev</button>
       </div>
     </div>
     <div id="ts-preview"></div>
@@ -891,7 +892,7 @@
 <div id="brain" class="section">
   <div class="section-head">
     <div>
-      <h2>AI Models</h2>
+      <h1>AI Models</h1>
       <p>Manage provider fallback chains, live-fetched model catalogs, and role routing.</p>
     </div>
     <label class="check-line" style="font-weight:600;color:var(--text);">
@@ -956,7 +957,7 @@
     <div id="brain-doctor-results" class="doctor-results" style="display: none;"></div>
 
     <div style="margin-top: var(--sp-5); border-top: 1px solid var(--line); padding-top: var(--sp-4);">
-      <h3>Interactive Model Probe</h3>
+      <h2>Interactive Model Probe</h2>
       <p class="desc">Send a test prompt through the router to verify latency, JSON output, and token accounting.</p>
       <div class="form-row">
         <div class="form-group" style="max-width: 220px">
@@ -991,7 +992,7 @@
 <div id="enrichment" class="section">
   <div class="section-head">
     <div>
-      <h2>AI Data Enrichment Matrix</h2>
+      <h1>AI Data Enrichment Matrix</h1>
       <p>Extract custom structured intelligence across every company with source citations and CSV export.</p>
     </div>
     <div class="page-actions">
@@ -1004,7 +1005,7 @@
   <div class="card" id="clay-data-matrix">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:var(--sp-3);flex-wrap:wrap;margin-bottom:var(--sp-3);">
       <div>
-        <h3>Enriched Company Data Matrix</h3>
+        <h2>Enriched Company Data Matrix</h2>
         <p class="desc" id="enrichment-run-status">Processes un-enriched companies and prospects across your custom AI columns.</p>
       </div>
     </div>
@@ -1013,8 +1014,8 @@
     </div>
   </div>
 
-  <details id="enrichment-cols-drawer" class="card">
-    <summary style="cursor:pointer;font-weight:600;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+  <details id="enrichment-cols-drawer" class="card inbox-guide-drawer">
+    <summary class="inbox-guide-summary">
       <span>Manage AI Columns &amp; Prompts</span>
       <span class="hint">Add, run individual columns, or delete prompts</span>
     </summary>
@@ -1031,7 +1032,7 @@
 
 <!-- Activity -->
 <div id="activity" class="section">
-  <div class="section-head"><div><h2>Activity</h2><p>A running log of every action VeloReach's agents have taken.</p></div></div>
+  <div class="section-head"><div><h1>Activity</h1><p>A running log of every action VeloReach’s agents have taken.</p></div></div>
   <div class="toolbar">
     <input type="search" class="form-input" id="activity-search" placeholder="Search actions, contacts, or domains…" aria-label="Search activity log" oninput="if(typeof renderActivity==='function')renderActivity()" style="flex:1;min-width:200px;">
     <select class="form-input toolbar-select" id="activity-agent-filter" aria-label="Filter by agent" onchange="if(typeof renderActivity==='function')renderActivity()">
@@ -1056,7 +1057,7 @@
 
 <!-- Usage -->
 <div id="usage" class="section">
-  <div class="section-head"><div><h2>Usage</h2><p>Model calls, tokens, and USD API spend by provider, agent and task. Subscription plans (Claude or Codex) track quota; API and Brain Router providers report dollar cost.</p></div></div>
+  <div class="section-head"><div><h1>Usage</h1><p>Model calls, tokens, and USD API spend by provider, agent and task. Subscription plans (Claude or Codex) track quota; API and Brain Router providers report dollar cost.</p></div></div>
   <div id="usage-quota" class="card" style="display:none"></div>
   <div class="stats-grid" id="usage-stats"></div>
   <div class="card" id="usage-daily" style="display:none"></div>
@@ -1067,7 +1068,7 @@
 <div id="settings" class="section">
   <div class="section-head">
     <div>
-      <h2>Settings</h2>
+      <h1>Settings</h1>
       <p>All keys stay local in <code>.env</code> and runtime config lives in <code>sellbird.local.yaml</code>.</p>
     </div>
   </div>
@@ -1151,7 +1152,7 @@
       <div class="card settings-card ep-panel" data-ep-panel="smtp">
         <div class="settings-card-head">
           <div>
-          <div class="settings-card-title-row"><h3>SMTP + IMAP mailbox</h3> <span class="tag accent">Resend SMTP Ready</span></div>
+          <div class="settings-card-title-row"><h2>SMTP + IMAP mailbox</h2> <span class="tag accent">Resend SMTP Ready</span></div>
             <p class="desc">Use <strong>Resend</strong> (3,000 free/mo for live tests &amp; domain sending) or any SMTP+IMAP mailbox (AgentMail, Fastmail, Workspace app password). Resend is outbound SMTP only.</p>
           </div>
           <button type="button" class="btn btn-secondary btn-sm" onclick="fillResendPreset()">Use Resend SMTP Preset</button>
@@ -1199,8 +1200,8 @@
       <div class="card settings-card ep-panel subview-hidden" data-ep-panel="gmail">
         <div class="settings-card-head">
           <div>
-            <h3>Gmail / Google Workspace OAuth</h3>
-            <p class="desc">Create a "Desktop app" OAuth client in Google Cloud Console with the Gmail API enabled, save credentials here, then connect your mailbox on the Inboxes tab.</p>
+            <h2>Gmail / Google Workspace OAuth</h2>
+            <p class="desc">Create a “Desktop app” OAuth client in Google Cloud Console with the Gmail API enabled, save credentials here, then connect your mailbox on the Inboxes tab.</p>
           </div>
         </div>
         <div class="settings-fields-grid cols-2">
@@ -1219,8 +1220,8 @@
       <div class="card settings-card ep-panel subview-hidden" data-ep-panel="microsoft">
         <div class="settings-card-head">
           <div>
-            <h3>Microsoft 365 / Outlook OAuth</h3>
-            <p class="desc">Register a "Public client/native" app in <a href="https://entra.microsoft.com" target="_blank" rel="noopener noreferrer">Entra</a> with redirect URI <code>http://localhost:8766</code>, paste IDs, then sign in on Inboxes.</p>
+            <h2>Microsoft 365 / Outlook OAuth</h2>
+            <p class="desc">Register a “Public client/native” app in <a href="https://entra.microsoft.com" target="_blank" rel="noopener noreferrer">Entra</a> with redirect URI <code>http://localhost:8766</code>, paste IDs, then sign in on Inboxes.</p>
           </div>
         </div>
         <div class="settings-fields-grid cols-2">
@@ -1238,7 +1239,7 @@
       <div class="card settings-card ep-panel subview-hidden" data-ep-panel="instantly">
         <div class="settings-card-head">
           <div>
-            <h3>Instantly <span class="tag">Legacy</span></h3>
+            <div class="settings-card-title-row"><h2>Instantly</h2> <span class="tag">Legacy</span></div>
             <p class="desc">Get your API key from <a href="https://app.instantly.ai/app/settings/integrations" target="_blank" rel="noopener">Instantly Settings &rarr; Integrations</a>.</p>
           </div>
         </div>
@@ -1260,7 +1261,7 @@
       <div class="card settings-card" id="dns-card">
         <div class="settings-card-head">
           <div>
-            <h3>DNS Authentication Check</h3>
+            <h2>DNS Authentication Check</h2>
             <p class="desc">Verify MX, SPF, DKIM and DMARC records for your sending domain before live cold email.</p>
           </div>
         </div>
@@ -1282,7 +1283,7 @@
         <div class="card settings-card">
           <div class="settings-card-head">
             <div>
-              <h3>Sender Identity &amp; CAN-SPAM</h3>
+              <h2>Sender Identity &amp; CAN-SPAM</h2>
               <p class="desc">Display name and required legal footer lines appended automatically to outbound drafts.</p>
             </div>
           </div>
@@ -1296,14 +1297,14 @@
           </div>
           <div class="form-group">
             <label class="form-label" for="comp-optout">Opt-out footer line</label>
-            <input type="text" class="form-input" id="comp-optout" placeholder="Not interested? Just let me know and I won't email you again." autocomplete="off">
+            <input type="text" class="form-input" id="comp-optout" placeholder="Not interested? Just let me know and I won’t email you again." autocomplete="off">
           </div>
         </div>
 
         <div class="card settings-card">
           <div class="settings-card-head">
             <div>
-              <h3>Volume Caps &amp; Safety Guardrails</h3>
+              <h2>Volume Caps &amp; Safety Guardrails</h2>
               <p class="desc">Global and per-inbox daily limits plus pre-send human verification controls.</p>
             </div>
           </div>
@@ -1332,7 +1333,7 @@
         <div class="card settings-card">
           <div class="settings-card-head">
             <div>
-              <h3>Warmup Ramp Guard <span class="tag">Optional</span></h3>
+              <div class="settings-card-title-row"><h2>Warmup Ramp Guard</h2> <span class="tag">Optional</span></div>
               <p class="desc">Protect new domains with a gradual cold daily cap progression after domain start.</p>
             </div>
           </div>
@@ -1351,7 +1352,7 @@
         <div class="card settings-card">
           <div class="settings-card-head">
             <div>
-              <h3>Send Window &amp; Quiet Hours</h3>
+              <h2>Send Window &amp; Quiet Hours</h2>
               <p class="desc">Control allowed prospect local delivery windows and overnight agent sleep hours.</p>
             </div>
           </div>
@@ -1384,7 +1385,7 @@
 
       <div class="card settings-save-bar">
         <span class="hint">Compliance caps and schedule windows apply immediately on save to <code>sellbird.local.yaml</code>.</span>
-        <button type="button" class="btn btn-primary btn-sm" id="comp-save-btn" onclick="saveComplianceSettings()">Save Compliance &amp; Schedule</button>
+        <button type="button" class="btn btn-primary btn-sm" id="comp-save-btn" onclick="saveComplianceSettings()">Save Compliance Rules</button>
       </div>
     </div>
   </div>
@@ -1393,10 +1394,10 @@
     <div class="card settings-card" id="settings-ai-providers">
       <div class="settings-card-head">
         <div>
-          <h3>Universal OpenAI-Compatible Endpoint <span id="openai-compat-status" class="email-tag guess">not set</span></h3>
+          <div class="settings-card-title-row"><h2>Universal OpenAI-Compatible Endpoint</h2> <span id="openai-compat-status" class="email-tag guess">not set</span></div>
           <p class="desc">Connect local Ollama, vLLM, LM Studio, DeepSeek, or any custom OpenAI-compatible inference gateway.</p>
         </div>
-        <button type="button" class="btn btn-primary btn-sm" onclick="saveUniversalBrain()">Save OpenAI-Compatible</button>
+        <button type="button" class="btn btn-primary btn-sm" onclick="saveUniversalBrain()">Save Custom Endpoint</button>
       </div>
       <div class="settings-fields-grid cols-2">
         <div class="form-group"><label class="form-label" for="openai-base-url">Base URL</label>
@@ -1418,7 +1419,7 @@
     <div class="card settings-card">
       <div class="settings-card-head">
         <div>
-          <h3>Cloud Model API Keys <span id="ai-keys-summary" class="email-tag guess">0 / 10 set</span></h3>
+          <div class="settings-card-title-row"><h2>Cloud Model API Keys</h2> <span id="ai-keys-summary" class="email-tag guess">0 / 10 set</span></div>
           <p class="desc">Stored locally in <code>.env</code> for fallback chains, dynamic model discovery, and per-role routing on the AI Models page.</p>
         </div>
         <div class="settings-head-actions">
@@ -1481,7 +1482,7 @@
     <div class="card settings-card" id="settings-search-crm">
       <div class="settings-card-head">
         <div>
-          <h3>Search, Maps &amp; B2B Lead Gen APIs</h3>
+          <h2>Search, Maps &amp; B2B Lead Gen APIs</h2>
           <p class="desc">Connect high-signal search, Google Maps, neural search, and B2B company/people APIs. Free keyless sources (<b>OSM Places</b>, <b>YC Directory</b>, <b>DuckDuckGo</b>) always remain enabled.</p>
         </div>
         <button type="button" class="btn btn-primary btn-sm" onclick="saveSearchTools()">Save Lead Gen APIs</button>
@@ -1537,7 +1538,7 @@
         </div>
       </div>
       <div class="settings-card-foot">
-        <button type="button" class="btn btn-primary btn-sm" onclick="saveSearchTools()">Save Lead Gen &amp; Stealth</button>
+        <button type="button" class="btn btn-primary btn-sm" onclick="saveSearchTools()">Save Lead Gen Keys</button>
         <button type="button" class="btn btn-secondary btn-sm" onclick="testSearxngUrl(this)">Test SearXNG</button>
         <select class="form-input" id="lead-api-test-select" style="width:auto;min-width:155px" aria-label="Lead API service to test">
           <option value="apollo">Apollo.io</option>
@@ -1557,7 +1558,7 @@
     <div class="card settings-card">
       <div class="settings-card-head">
         <div>
-          <h3>Calendar, CRM &amp; Copilot Alerts</h3>
+          <h2>Calendar, CRM &amp; Copilot Alerts</h2>
           <p class="desc">Cal.com auto-booking slots, Twenty CRM synchronization, and live Telegram/Slack notifications.</p>
         </div>
         <button type="button" class="btn btn-primary btn-sm" onclick="saveIntegrations()">Save Integrations</button>
@@ -1614,7 +1615,7 @@
       <div class="card settings-card">
         <div class="settings-card-head">
           <div>
-            <h3>LinkedIn <span id="linkedin-status" class="email-tag guess">not set</span></h3>
+            <div class="settings-card-title-row"><h2>LinkedIn</h2> <span id="linkedin-status" class="email-tag guess">not set</span></div>
             <p class="desc">Optional credentials for automated LinkedIn prospecting workflows.</p>
           </div>
         </div>
@@ -1635,7 +1636,7 @@
       <div class="card settings-card">
         <div class="settings-card-head">
           <div>
-            <h3>Cloudflare Browser Rendering <span id="cloudflare-status" class="email-tag guess">not set</span></h3>
+            <div class="settings-card-title-row"><h2>Cloudflare Browser Rendering</h2> <span id="cloudflare-status" class="email-tag guess">not set</span></div>
             <p class="desc">Optional headless browser fallback for JS-rendered websites during product training.</p>
           </div>
         </div>
@@ -1660,8 +1661,8 @@
       <div class="card settings-card" id="settings-verifiers">
         <div class="settings-card-head">
           <div>
-          <div class="settings-card-title-row"><h3>Email Verifiers</h3> <span class="tag accent">$0 Self-Hosted or API</span></div>
-            <p class="desc">Validate found emails before sending so addresses don't stay <span class="email-tag guess" style="margin:0">guess</span>. Connect self-hosted <b>Reacher</b> for $0 unlimited verification, or Reoon/ZeroBounce/Hunter.</p>
+          <div class="settings-card-title-row"><h2>Email Verifiers</h2> <span class="tag accent">$0 Self-Hosted or API</span></div>
+            <p class="desc">Validate found emails before sending so addresses don’t stay <span class="email-tag guess" style="margin:0">guess</span>. Connect self-hosted <b>Reacher</b> for $0 unlimited verification, or Reoon/ZeroBounce/Hunter.</p>
           </div>
         </div>
         <div class="key-tile-grid">
@@ -1707,7 +1708,7 @@
       <div class="card settings-card" id="competitor-watch-card">
         <div class="settings-card-head">
           <div>
-            <h3>Competitor Watch</h3>
+            <h2>Competitor Watch</h2>
             <p class="desc">Monitor rival pages on idle cycles and alert via Telegram/Slack on updates. Findings stay out of cold emails.</p>
           </div>
           <label class="cw-enabled"><input type="checkbox" id="cw-enabled" onchange="saveCompetitorWatch()"> Watch these pages</label>
@@ -1735,7 +1736,7 @@
 
 <!-- Agent Loop -->
 <div id="controls" class="section">
-  <div class="section-head"><div><h2>Agent Loop &amp; Live Logs</h2><p>Start or pause VeloReach's automated background cycle and inspect real-time worker logs.</p></div></div>
+  <div class="section-head"><div><h1>Agent Loop &amp; Live Logs</h1><p>Start or pause VeloReach’s automated background cycle and inspect real-time worker logs.</p></div></div>
   <div class="controls-grid">
     <div class="card">
       <h2>Autonomous Worker</h2>
@@ -1771,32 +1772,32 @@
 
 <!-- Help -->
 <div id="help" class="section">
-  <div class="section-head"><div><h2>Help &amp; Quick Start</h2><p>Launch your pipeline, connect models and mailers, and resolve common setup issues.</p></div></div>
+  <div class="section-head"><div><h1>Help &amp; Quick Start</h1><p>Launch your pipeline, connect models and mailers, and resolve common setup issues.</p></div></div>
 
-  <div class="help-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:var(--sp-4);margin-bottom:var(--sp-6);">
+  <div class="help-grid">
     <div class="card">
-      <h3>1. Define Offer &amp; ICP</h3>
+      <h2>1. Define Offer &amp; ICP</h2>
       <p class="desc">Describe what you sell or train VeloReach directly from your website URL, and configure your calendar booking link.</p>
       <div style="margin-top:var(--sp-3);">
         <button type="button" class="btn btn-secondary btn-sm" onclick="goTab('company')">Open Your Company</button>
       </div>
     </div>
     <div class="card">
-      <h3>2. Find Keyless Leads ($0)</h3>
+      <h2>2. Find Keyless Leads ($0)</h2>
       <p class="desc">Use OSM Live Places, YC Startups Directory, or DuckDuckGo with zero API keys to extract companies and decision-makers.</p>
       <div style="margin-top:var(--sp-3);">
-        <button type="button" class="btn btn-secondary btn-sm" onclick="goTab('discover')">Open Lead Finder</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="goTab('discover')">Open Discover</button>
       </div>
     </div>
     <div class="card">
-      <h3>3. Connect Dynamic AI Models</h3>
+      <h2>3. Connect Dynamic AI Models</h2>
       <p class="desc">Add provider keys in Settings, click Fetch All Active Models in AI Models, and cap your daily USD spend.</p>
       <div style="margin-top:var(--sp-3);">
         <button type="button" class="btn btn-secondary btn-sm" onclick="goTab('brain')">Open AI Models</button>
       </div>
     </div>
     <div class="card">
-      <h3>4. Stage, Preview &amp; Approve</h3>
+      <h2>4. Stage, Preview &amp; Approve</h2>
       <p class="desc">Generate A/B sequences in Campaigns, inspect rendered HTML in Outbox, and send safely via Resend SMTP, Gmail, or M365.</p>
       <div style="margin-top:var(--sp-3);">
         <button type="button" class="btn btn-secondary btn-sm" onclick="goTab('outbox')">Open Outbox</button>

@@ -174,11 +174,46 @@ function icon(name, cls) {
   return '<svg class="icon' + (cls ? ' ' + cls : '') + '" aria-hidden="true"><use href="#i-' + name + '"/></svg>';
 }
 
-function initials(first, last) {
+function initials(first, last, fallback) {
   const a = String(first || '').trim(), b = String(last || '').trim();
   const ch = x => Array.from(x)[0] || '';  // whole characters, not UTF-16 halves
-  const s = (ch(a) + ch(b)) || '?';
-  return escHtml(s.toUpperCase());
+  let s = ch(a) + ch(b);
+  if (!s && fallback) {
+    const raw = String(fallback || '').trim().replace(/@.*$/, '');
+    const parts = raw.split(/[\s._-]+/).filter(Boolean);
+    s = parts.length >= 2 ? (ch(parts[0]) + ch(parts[1])) : raw.slice(0, 2);
+  }
+  return escHtml((s || '?').toUpperCase());
+}
+
+const _ACRONYM_TOKENS = new Set(['CEO', 'CTO', 'CFO', 'COO', 'CMO', 'CRO', 'VP', 'SVP', 'EVP', 'MD', 'AI', 'ML', 'IT', 'HR', 'PR', 'QA', 'UI', 'UX', 'US', 'UK', 'EU', 'USA', 'B2B', 'SAAS', 'IT', 'OPS', 'GM']);
+
+function formatRoleTitle(raw) {
+  const t = String(raw || '').replace(/\s+/g, ' ').trim();
+  if (!t) return '';
+  const letters = t.replace(/[^A-Za-z]/g, '');
+  const upper = t.replace(/[^A-Z]/g, '');
+  if (letters.length >= 12 && upper.length / letters.length > 0.65) {
+    return t.split(' ').map(w => {
+      const clean = w.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+      if (_ACRONYM_TOKENS.has(clean)) return w.toUpperCase();
+      return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+    }).join(' ');
+  }
+  return t;
+}
+
+function contactDisplayName(p) {
+  const full = [p.first_name, p.last_name].filter(Boolean).join(' ').trim();
+  if (full) return { text: full, roleFallback: false };
+  const local = String(p.email || '').split('@')[0].trim().toLowerCase();
+  const roleMap = { info: 'Info Desk', hello: 'Hello Inbox', contact: 'Contact Desk', sales: 'Sales Desk', support: 'Support Desk', admin: 'Admin Desk', office: 'Office Desk', team: 'Team Inbox', billing: 'Billing Desk', hi: 'General Inbox' };
+  if (roleMap[local]) return { text: roleMap[local], roleFallback: true };
+  if (local) {
+    const label = local.split(/[._-]+/).filter(Boolean).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+    return { text: label || 'General Inbox', roleFallback: !label };
+  }
+  return { text: 'Unnamed Contact', roleFallback: true };
 }
 
 // Stored times are UTC, often without a zone ("2026-10-21 03:07:57").
@@ -224,7 +259,7 @@ function timeOfDay(d) {
 // Columns of a tiny bar chart; the last day is "today".
 function sparkBars(values, title, days) {
   const vals = (values || []).map(v => Number(v) || 0);
-  if (!vals.length) return '';
+  if (!vals.length || vals.every(v => v === 0)) return '';
   const max = Math.max(...vals, 1);
   return '<span class="spark" role="group" aria-label="' + escHtml(title || 'trend') + '">' +
     vals.map((v, i) => {
@@ -460,6 +495,15 @@ function topbarQuickSearch(q) {
   }, 120);
 }
 
+function toggleMobileNav(force) {
+  const app = document.querySelector('.app');
+  if (!app) return;
+  const open = typeof force === 'boolean' ? force : !app.classList.contains('mobile-nav-open');
+  app.classList.toggle('mobile-nav-open', open);
+  const btn = document.getElementById('mobile-nav-btn');
+  if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
 function toggleSidebarRail() {
   const app = document.querySelector('.app');
   if (!app) return;
@@ -543,6 +587,7 @@ function showTab(id, btn, skipLoad) {
       }
     }
     syncTopbar(id);
+    if (typeof toggleMobileNav === 'function') toggleMobileNav(false);
     if (!skipLoad && typeof window.scrollTo === 'function') window.scrollTo(0, 0);
   };
   const finishLoad = () => { if (!skipLoad) loadCurrentTab(); };
@@ -858,23 +903,25 @@ async function loadToday() {
     return;
   }
 
+  const tabGlyph = {settings: 'settings', signals: 'signals', outbox: 'outbox', campaigns: 'campaigns', discover: 'discover', company: 'company', inboxes: 'inboxes'};
   const glyph = {bad: 'alert', warn: 'flag', good: 'check'};
   el.innerHTML = '<div class="queue">' + items.map(it => {
     const tone = escHtml(it.tone || 'warn');
+    const iconName = tabGlyph[it.tab] || glyph[it.tone] || 'flag';
     const href = safeHref(it.url);
     const linkBtn = href
       ? '<a class="btn btn-primary btn-sm" href="' + href + '" target="_blank" rel="noopener noreferrer">' +
           escHtml(it.url_label || 'Open') + '</a>'
       : '';
     return '<div class="queue-item ' + tone + '">' +
-      '<div class="queue-icon">' + icon(glyph[it.tone] || 'flag') + '</div>' +
+      '<div class="queue-icon">' + icon(iconName) + '</div>' +
       '<div class="qtext">' +
         '<div class="qtitle">' + escHtml(it.title) + '</div>' +
         '<div class="qdetail">' + escHtml(it.detail) + '</div>' +
       '</div>' +
       linkBtn +
       '<button class="btn btn-secondary btn-sm" onclick="goTab(' + jsq(it.tab) + ')">' +
-        escHtml(it.action) + icon('arrow') + '</button>' +
+        escHtml(it.action) + '</button>' +
     '</div>';
   }).join('') + '</div>';
 }
@@ -893,7 +940,7 @@ async function loadLiveStatus() {
       'Is the dashboard window still open?</p>';
     return;
   }
-  const glyph = {done: icon('check'), running: '<span class="pulse"></span>', partial: '', waiting: ''};
+  const glyph = {done: icon('check'), running: '<span class="live-dot" aria-hidden="true"></span>', partial: '', waiting: ''};
   const fill = {done: 'var(--good)', running: 'var(--accent)', partial: 'var(--accent)', waiting: 'var(--line-strong)'};
   const rows = d.steps.map(s => {
     const st = Object.prototype.hasOwnProperty.call(glyph, s.state) ? s.state : 'waiting';
@@ -912,7 +959,7 @@ async function loadLiveStatus() {
     : String(r.stage || 'Job');
   const running = d.running || [];
   const runningHtml = running.length
-    ? running.map(r => '<span class="live-now"><span class="pulse"></span>' + escHtml(jobName(r)) +
+    ? running.map(r => '<span class="live-now"><span class="live-dot" aria-hidden="true"></span>' + escHtml(jobName(r)) +
         ' · ' + r.elapsed_min + ' min' + (r.eta_text ? ' · ' + escHtml(r.eta_text) : '') + '</span>').join('')
     : '<span class="live-now">Nothing running right now</span>';
   const stoppedHtml = (d.stopped || []).length
@@ -1041,19 +1088,24 @@ function renderTodayWorkflowGuide(stats, items) {
   const pros = Number(st.prospects || 0);
   const camps = Number(st.campaigns || 0);
   const pending = Number(st.outbox_pending || 0);
-  const pill = (n, tab, title, meta, done) =>
-    '<button type="button" class="fg-pill' + (done ? ' done' : '') + '" onclick="goTab(' + jsq(tab) + ')">' +
-      '<span class="step-n">' + (done ? '&#10003;' : n) + '</span>' +
+  const approved = Number(st.outbox_approved || 0);
+  const pill = (n, tab, title, meta, state) => {
+    const isDone = state === true || state === 'done';
+    const isAttn = state === 'attention';
+    const cls = isDone ? ' done' : (isAttn ? ' attention' : '');
+    return '<button type="button" class="fg-pill' + cls + '" onclick="goTab(' + jsq(tab) + ')">' +
+      '<span class="step-n">' + (isDone ? '&#10003;' : n) + '</span>' +
       '<span>' + title + '</span>' +
       (meta ? '<span class="fg-meta">' + escHtml(meta) + '</span>' : '') +
     '</button>';
+  };
   guide.innerHTML =
     '<span><b>Outreach Workflow:</b></span>' +
     pill(1, 'company', 'Offer &amp; ICP', needsSetup ? 'Setup' : 'Ready', !needsSetup) +
     pill(2, 'discover', 'Discover Leads', cos + ' co', cos > 0) +
     pill(3, 'prospects', 'Tag &amp; Edit Contacts', pros + ' contacts', pros > 0) +
     pill(4, 'campaigns', 'A/B Campaigns', camps + ' seq', camps > 0) +
-    pill(5, 'outbox', 'Preview &amp; Approve', pending + ' waiting', pending > 0);
+    pill(5, 'outbox', 'Preview &amp; Approve', pending + ' waiting', pending > 0 ? 'attention' : (camps > 0 && approved > 0));
 }
 
 function navCount(id, n) {
@@ -1258,7 +1310,7 @@ async function loadSetupStatus() {
   if (pct === 100) {
     el.innerHTML =
       '<div class="card setup-card">' +
-        '<div class="setup-head"><div><h3>System Ready</h3>' +
+        '<div class="setup-head"><div><h2>System Ready</h2>' +
         '<p class="muted">All required pipeline &amp; email checks passed.</p></div>' +
         '<span class="badge t-good">100% Ready</span></div>' +
       '</div>';
@@ -1286,7 +1338,7 @@ async function loadSetupStatus() {
 
   el.innerHTML =
     '<div class="card setup-card" style="margin-bottom:0;height:100%">' +
-      '<div class="setup-head"><div><h3>Setup Checklist</h3>' +
+      '<div class="setup-head"><div><h2>Setup Checklist</h2>' +
         '<p class="muted">Next recommended action highlighted below.</p></div>' +
         '<span class="setup-pct">' + done + ' / ' + required.length + ' ready</span></div>' +
       '<div class="bar thick" style="margin-bottom:12px"><span style="width:' + pct + '%;background:var(--accent)"></span></div>' +
@@ -1557,7 +1609,7 @@ async function loadDiscoverProviders() {
       '<div class="prov-head"><h3>' + escHtml(p.label) + '</h3>' + ready + '</div>' +
       '<div class="blurb">' + escHtml(p.blurb) + '</div>' +
       '<div class="row"><span class="k">Cost</span><span class="v">' +
-        escHtml(p.cost_note) + (p.free_tier ? ' · ' + escHtml(p.free_tier) : '') + '</span></div>' +
+        escHtml(p.free_tier || p.cost_note || 'Free') + '</span></div>' +
     '</button>';
   }).join('') + '</div>';
 
@@ -1753,16 +1805,16 @@ function renderDiscoverResult(report, running, progress) {
   }
   if (!report) { el.innerHTML = ''; return; }
 
-  const stat = (label, value, tone) =>
+  const stat = (label, value, tone, sub) =>
     '<div class="stat-card"><div class="label">' + label + '</div>' +
     '<div class="value"' + (tone ? ' style="color:var(--' + tone + ')"' : '') + '>' +
-    value + '</div></div>';
+    value + '</div>' + (sub ? '<div class="stat-sub">' + escHtml(sub) + '</div>' : '') + '</div>';
 
   if (report.profiled_companies !== undefined && report.new_companies === undefined) {
     el.innerHTML = '<div class="subhead">Last run</div><div class="stats-grid">' +
       stat('Websites read', report.profiled_companies || 0, 'accent') +
       stat('Facts recorded', report.profile_observations || 0) +
-      stat('Cost', 'free') + '</div>' +
+      stat('Cost', 'Free') + '</div>' +
       (report.stopped ? '<div class="test-result error" style="margin-top:14px">Stopped early: ' + escHtml(report.stopped) + '</div>' : '');
     return;
   }
@@ -1776,12 +1828,11 @@ function renderDiscoverResult(report, running, progress) {
     '</div>' +
     '<div class="stats-grid">' +
       stat('New companies', report.new_companies || 0, 'accent') +
-      stat('Already known', report.known_companies || 0) +
+      stat('Already known', report.known_companies || 0, '', (report.junk || 0) ? (report.junk + ' junk filtered') : 'Unique domains matched') +
       stat('Websites read', report.profiled_companies || 0) +
       stat('Contacts added', report.contacts_added || 0, (report.contacts_added || 0) ? 'good' : '') +
       stat('Observations', (report.observations || 0) + (report.profile_observations || 0)) +
-      stat('Filtered as junk', report.junk || 0) +
-      stat('Actual cost', report.actual_cost ? '$' + report.actual_cost.toFixed(4) : 'free') +
+      stat('Cost', report.actual_cost ? '$' + report.actual_cost.toFixed(4) : 'Free') +
     '</div>' +
     (report.stopped ? '<div class="test-result error" style="margin-top:14px">' +
       'Stopped early: ' + escHtml(report.stopped) + '</div>' : '') +
@@ -2853,7 +2904,7 @@ function renderTodayAgentic(ag) {
 
   el.innerHTML = '<div class="card agentic-card" aria-label="Agentic Workbench">' +
     '<div class="agentic-head">' +
-      '<div><h3>Agentic Workbench</h3><p class="desc" style="margin:2px 0 0">Run prospecting, OSINT research, Clay AI, and draft writing anytime — even before connecting a mailbox.</p></div>' +
+      '<div><h2>Agentic Workbench</h2><p class="desc" style="margin:2px 0 0">Run prospecting, OSINT research, Clay AI, and draft writing anytime — even before connecting a mailbox.</p></div>' +
       '<div class="agentic-chips">' + brainTag + spendTag + mailTag + '</div>' +
     '</div>' +
     qhNote +
@@ -3180,8 +3231,8 @@ async function loadUsage() {
   const days = (data.by_day || []).slice(-30);
   if (days.length) {
     const maxOut = Math.max(...days.map(d => d.output_tokens || 0), 1);
-    dailyEl.innerHTML = '<h2>Output tokens per day <span class="hint muted" style="font-weight:400">last ' +
-      days.length + ' days · peak ' + fmtTokens(maxOut) + '</span></h2>' +
+    dailyEl.innerHTML = '<div class="settings-card-title-row" style="margin-bottom:10px"><h2>Output tokens per day</h2><span class="hint muted">last ' +
+      days.length + ' days · peak ' + fmtTokens(maxOut) + '</span></div>' +
       '<div class="chart-cols" role="img" aria-label="Output tokens per day">' + days.map(d =>
         '<span class="col" title="' + escHtml(d.day || '') + ': ' + fmtTokens(d.output_tokens) + ' out, ' +
           (d.calls || 0) + ' calls' + (Number(d.cost_usd || 0) > 0 ? ', ' + fmtUsd(d.cost_usd) : '') +
@@ -3563,9 +3614,10 @@ function renderDesk(items, i) {
         ' onclick="event.stopPropagation();toggleOutboxSelect(' + jsq(it.id) + ',this.checked)">' +
       '<button type="button" class="desk-go-btn" onclick="deskGo(' + n + ')">' +
         '<span class="avatar">' + initials(parts[0], parts[1]) + '</span>' +
-        '<div class="di-text"><div class="to">' + escHtml(who) +
-          (heldReason(it) ? ' <span class="tag t-bad" title="VeloReach held this instead of sending it">Held</span>' : '') +
-          (hasTags ? ' <span class="tag t-warn" title="Unrendered merge tag found">Tag!</span>' : '') +
+        '<div class="di-text"><div class="to"><span class="to-name">' + escHtml(who) + '</span>' +
+          (it.kind === 'sequence' ? '<span class="tag">S' + escHtml(String(it.step || 1)) + '</span>' : '') +
+          (heldReason(it) ? '<span class="tag t-bad" title="VeloReach held this instead of sending it">Held</span>' : '') +
+          (hasTags ? '<span class="tag t-warn" title="Email still contains an unrendered merge placeholder">Tag</span>' : '') +
           '</div>' +
         '<div class="sub">' + escHtml(it.subject || '(no subject)') + '</div></div>' +
       '</button>' +
@@ -3646,9 +3698,6 @@ function renderDesk(items, i) {
           'email can try to steer what VeloReach writes.</div></div></div>'
         : '') +
       draft + signoffPreview + footer +
-      '<details class="more-fields desk-context-wrap" style="margin-top:var(--sp-4)"><summary>Lead context &amp; signals</summary>' +
-        renderDeskContext(cur.context) +
-      '</details>' + rewriteBar +
       '<div class="desk-actions">' + actions +
         '<div class="desk-pager">' +
           '<button type="button" class="btn btn-ghost btn-sm" ' + (i <= 0 ? 'disabled ' : '') + 'onclick="deskGo(' + (i - 1) + ')" title="Previous (K)">Previous</button>' +
@@ -3656,6 +3705,10 @@ function renderDesk(items, i) {
           '<button type="button" class="btn btn-ghost btn-sm" ' + (i >= items.length - 1 ? 'disabled ' : '') + 'onclick="deskGo(' + (i + 1) + ')" title="Next (J)">Next</button>' +
         '</div>' +
       '</div>' +
+      rewriteBar +
+      '<details class="more-fields desk-context-wrap" style="margin-top:var(--sp-3)"><summary>Lead context &amp; signals</summary>' +
+        renderDeskContext(cur.context) +
+      '</details>' +
     '</div></div>';
 }
 
@@ -4707,8 +4760,7 @@ function renderLmsKpiStrip() {
     '<div class="lms-kpi-pill"><span class="k">Active Pipeline</span><span class="v">' + fmtUsd(s.total_pipeline_value) + '</span><span class="s">Won / Booked: ' + fmtUsd(s.won_value) + '</span></div>' +
     '<div class="lms-kpi-pill"><span class="k">Grade A Priority</span><span class="v">' + Number(grades.A || 0) + '</span><span class="s">B: ' + Number(grades.B || 0) + ' · C: ' + Number(grades.C || 0) + ' · ' + Number(s.verified_leads || 0) + ' verified</span></div>' +
     '<button type="button" class="lms-kpi-pill" onclick="setProspectsView(\'tasks\')"><span class="k">Follow-Up Tasks</span><span class="v">' + Number(s.open_tasks || 0) + '</span><span class="s">' + escHtml(overdueNote) + '</span></button>' +
-    '<button type="button" class="lms-kpi-pill" onclick="setProspectsView(\'lists\')"><span class="k">Lead Lists &amp; Hygiene</span><span class="v">' + Number(s.lists_count || 0) + ' lists</span><span class="s">' + escHtml(dupNote) + '</span></button>' +
-    '<button type="button" class="btn btn-secondary btn-sm" style="align-self:center" onclick="recomputeLmsScores(this)" title="Re-grade all contacts by email reachability, seniority, LinkedIn, phone, and company fit">Re-Score Leads</button>';
+    '<button type="button" class="lms-kpi-pill" onclick="setProspectsView(\'lists\')"><span class="k">Lead Lists &amp; Hygiene</span><span class="v">' + Number(s.lists_count || 0) + ' lists</span><span class="s">' + escHtml(dupNote) + '</span></button>';
 }
 
 async function recomputeLmsScores(btn) {
@@ -4785,10 +4837,11 @@ async function loadProspects(ensureId) {
               'aria-label="Search contacts" oninput="_contactQuery=this.value;renderContacts()"></label>' +
             '<select class="form-input toolbar-select" id="contact-tag-filter" aria-label="Filter by tag" ' +
               'onchange="_contactTag=this.value;renderContacts()"><option value="">All tags</option></select>' +
-            '<div class="segmented" id="contact-filters" role="group" aria-label="Filter by status"></div>' +
             '<select class="form-input toolbar-select" id="apollo-sort" aria-label="Sort contacts" onchange="updateApolloFacet(\'sort\', this.value)">' +
               '<option value="score">Sort: Best Score</option><option value="deal_value">Sort: Deal Value ($)</option><option value="newest">Sort: Newest</option><option value="company">Sort: Company</option><option value="name">Sort: Name</option>' +
             '</select>' +
+            '<div class="toolbar-break"></div>' +
+            '<div class="segmented" id="contact-filters" role="group" aria-label="Filter by status"></div>' +
           '</div>' +
           '<div id="contacts-bulk-bar"></div><div id="contact-rows"></div>' +
         '</div>' +
@@ -5339,7 +5392,7 @@ function renderContacts() {
     '<th class="col-check"><input type="checkbox" aria-label="Select all visible contacts"' +
       (allVisibleSelected ? ' checked' : '') + ' onchange="toggleSelectAllVisibleContacts(this.checked)"></th>' +
     '<th class="col-name">Name</th><th class="col-company">Company &amp; Tags</th><th class="col-email">Email</th>' +
-    '<th>Grade / Score</th><th>Status &amp; Deal</th><th>Source</th><th></th></tr></thead><tbody>';
+    '<th>Grade / Score</th><th>Status &amp; Source</th><th></th></tr></thead><tbody>';
 
   for (const [p, i] of rows) {
     const tags = parseTags(p.tags);
@@ -5361,13 +5414,17 @@ function renderContacts() {
     const gr = lmsGradeOf(p);
     const dv = Number(p.deal_value || 0);
     const taskNote = p.next_follow_up ? '<span class="cell-sub">Due ' + escHtml(String(p.next_follow_up).slice(0, 10)) + '</span>' : '';
+    const nameInfo = contactDisplayName(p);
+    const cleanTitle = formatRoleTitle(p.title);
+    const srcMeta = [sourceLabel(p.source), relTime(p.created_at)].filter(Boolean).join(' · ');
     html += '<tr>' +
       '<td class="col-check"><input type="checkbox" aria-label="Select ' + escHtml(p.email || 'contact') + '"' +
         (_contactSelected.has(p.id) ? ' checked' : '') + ' onchange="toggleContactSelect(' + jsq(p.id) + ',this.checked)"></td>' +
-      '<td class="col-name"><div class="cell-row"><span class="avatar">' + initials(p.first_name, p.last_name) + '</span>' +
-        '<div class="cell-stack"><span class="cell-main"><a href="#" onclick="openContactDetailModal(' + jsq(p.id) + ');return false">' +
-          escHtml([p.first_name, p.last_name].filter(Boolean).join(' ') || p.email || 'Unnamed') + '</a></span>' +
-        '<span class="cell-sub">' + escHtml(p.title) + '</span></div></div></td>' +
+      '<td class="col-name"><div class="cell-row"><span class="avatar">' + initials(p.first_name, p.last_name, p.company || p.email) + '</span>' +
+        '<div class="cell-stack"><span class="cell-main"><a href="#" onclick="openContactDetailModal(' + jsq(p.id) + ');return false"' +
+          (nameInfo.roleFallback ? ' class="muted"' : '') + '>' +
+          escHtml(nameInfo.text) + '</a></span>' +
+        (cleanTitle ? '<span class="cell-sub cell-title-truncate" title="' + escHtml(p.title) + '">' + escHtml(cleanTitle) + '</span>' : '') + '</div></div></td>' +
       '<td class="col-company"><span>' + escHtml(p.company) + '</span>' + metaBadges + tagPills + '</td>' +
       '<td class="col-email"><div class="cell-stack"><span>' + escHtml(p.email) + '</span>' +
         '<span class="cell-sub">' + [emailTag(p).trim(), p.phone ? escHtml(p.phone) +
@@ -5378,9 +5435,8 @@ function renderContacts() {
         (p.score || p.score === 0 ? meterHtml(p.score) : '') + '</div></td>' +
       '<td><div class="cell-stack"><span>' + badge(p.status) + '</span>' +
         (dv > 0 ? '<span class="cell-sub">' + fmtUsd(dv) + (p.owner ? ' · ' + escHtml(p.owner) : '') + '</span>' : (p.owner ? '<span class="cell-sub">' + escHtml(p.owner) + '</span>' : '')) +
+        (srcMeta ? '<span class="cell-sub muted">' + srcMeta + '</span>' : '') +
         taskNote + '</div></td>' +
-      '<td class="muted"><div class="cell-stack"><span>' + sourceLabel(p.source) + '</span>' +
-        '<span class="cell-sub">' + relTime(p.created_at) + '</span></div></td>' +
       '<td class="actions-td"><div class="cell-row">' +
         '<button type="button" class="btn btn-ghost btn-sm row-action" onclick="openContactDetailModal(' + jsq(p.id) + ')" title="Edit contact &amp; view email timeline">Edit</button>' +
         '<details class="more-wrap" ontoggle="this.classList.toggle(\'open\', this.open)">' +
@@ -5397,7 +5453,7 @@ function renderContacts() {
           '</div>' +
         '</details>' +
       '</div></td></tr>';
-    if (_optOut.id === p.id) html += '<tr class="detail-row"><td colspan="8">' + optOutPanel(p) + '</td></tr>';
+    if (_optOut.id === p.id) html += '<tr class="detail-row"><td colspan="7">' + optOutPanel(p) + '</td></tr>';
   }
   rowsEl.innerHTML = html + '</tbody></table></div>' +
     '<div class="apollo-pager">' +
@@ -6502,7 +6558,7 @@ function openCampaignBuilderModal(campaignId) {
         }))
       : [
           { step: 1, delay_days: 0, subject: '{Idea|Note} for {{company}}', body: '{{company}} stands out locally.\n\n{Hi|Hello} {{first_name|there}}, noticed a booking gap on your site.\n', subject_b: '', body_b: '', _showB: false },
-          { step: 2, delay_days: 3, subject: 'Re: Note for {{company}}', body: 'Hi {{first_name|there}},\n\nWanted to float this back up in case it got buried.\n', subject_b: '', body_b: '', _showB: false },
+          { step: 2, delay_days: 3, subject: 'Re: Note for {{company}}', body: '{{first_name|Hi}},\n\nSharing the short benchmark note mentioned earlier for {{company}} — happy to send the 2-minute summary if timing makes sense.\n', subject_b: '', body_b: '', _showB: false },
         ],
   };
   const title = document.getElementById('campaign-builder-title');
@@ -6997,14 +7053,14 @@ function setCampaignFilter(f) {
 
 async function loadCampaigns() {
   const el = document.getElementById('campaigns-list');
-  const [fwData, statsData] = await Promise.all([
+  const [data, fwData, statsData] = await Promise.all([
+    api('/api/campaigns'),
     api('/api/frameworks'),
     api('/api/stats'),
     ensureTemplatesLoaded(false),
   ]);
   renderCampaignsFunnel(statsData);
   renderFrameworks(fwData);
-  const data = await api('/api/campaigns');
   if (!data) { if (el) el.innerHTML = offlineState(); return; }
   _campaigns = data;
   renderCampaignsList();
@@ -7100,9 +7156,9 @@ function renderCampaignsList() {
       '<div class="campaign-title"><h3>' + escHtml(c.name || 'Untitled Campaign') + '</h3>' +
         (c.framework ? '<span class="mini" title="Copywriting framework this campaign tests">' + escHtml(c.framework) + '</span>' : '') +
         '<div class="campaign-actions">' +
-          '<button class="btn btn-primary btn-sm" onclick="launchCampaignById(' + jsq(c.id) + ', this)">Launch to Outbox</button>' +
+          '<button class="btn btn-secondary btn-sm" onclick="launchCampaignById(' + jsq(c.id) + ', this)">Launch to Outbox</button>' +
           '<button class="btn btn-secondary btn-sm" onclick="openCampaignBuilderModal(' + jsq(c.id) + ')">Edit</button>' +
-          '<button class="btn btn-ghost btn-sm" onclick="toggleCampaignAnalytics(' + jsq(c.id) + ')">Analytics</button>' +
+          '<button class="btn btn-secondary btn-sm" onclick="toggleCampaignAnalytics(' + jsq(c.id) + ')">Analytics</button>' +
           '<details class="more-wrap" ontoggle="this.classList.toggle(\'open\', this.open)">' +
             '<summary class="more-btn" aria-label="More actions for ' + escHtml(c.name || 'campaign') + '">More</summary>' +
             '<div class="more-menu" role="menu">' +
@@ -7158,7 +7214,9 @@ async function loadConversations() {
   _convos = data;
   if (!data.length) {
     el.innerHTML = emptyState(icon('conversations'), 'No conversations yet',
-      'No prospects have replied so far. When they do, the Handler agent classifies each reply and responds — every thread shows up here.');
+      'No prospects have replied so far. When they do, VeloReach classifies each reply and drafts a response here.') +
+      '<div class="empty-actions"><button type="button" class="btn btn-primary btn-sm" onclick="goTab(\'outbox\')">Open Outbox</button>' +
+      '<button type="button" class="btn btn-secondary btn-sm" onclick="goTab(\'settings\')">Configure Mailbox</button></div>';
     return;
   }
   // Open on "Needs you" only when something needs you.
@@ -7490,7 +7548,7 @@ async function setConvoStatus(id, status) {
 // ── Inboxes: the main mailbox and the extra ones you connected ──
 
 const INBOX_STATE = {
-  sending: ['Sending', 't-good'],
+  sending: ['Active', 't-good'],
   paused: ['Paused', 't-waiting'],
   not_connected: ['Not connected', 't-bad'],
 };
@@ -7552,7 +7610,7 @@ function renderDomainHealthCard(defaultDomain) {
         '<input type="text" class="form-input" id="dh-domain-input" aria-label="Sending domain" placeholder="sender-domain.com" value="' + escHtml(domVal) + '" ' +
           'style="width:190px;height:34px;font-size:13px" oninput="_domainHealthInput=this.value">' +
         '<button type="submit" class="btn btn-secondary btn-sm" id="dh-audit-btn">Run DNS Audit</button>' +
-        '<button type="button" class="btn btn-primary btn-sm" id="dh-audit-all-btn" onclick="auditAllInboxDomains(this)">Audit All Inboxes</button>' +
+        '<button type="button" class="btn btn-secondary btn-sm" id="dh-audit-all-btn" onclick="auditAllInboxDomains(this)">Audit All Inboxes</button>' +
       '</form>' +
     '</div>' +
     (uniqueDomains.length
@@ -7701,7 +7759,7 @@ async function loadInboxes() {
     '<div class="kpi"><div class="kpi-label">Connected Mailboxes</div><div class="kpi-value">' + list.length + '</div><div class="kpi-note">' + sending.length + ' actively sending</div></div>' +
     '<div class="kpi"><div class="kpi-label">Daily Fleet Capacity</div><div class="kpi-value">' + Math.min(capToday || Number(data.max_daily_sends || 0), Number(data.max_daily_sends || capToday || 0)) + '</div><div class="kpi-note">' + sentToday + ' sent today</div></div>' +
     '<div class="kpi"><div class="kpi-label">Sequence Queue</div><div class="kpi-value">' + waiting + '</div><div class="kpi-note">first emails waiting</div></div>' +
-    '<div class="kpi"><div class="kpi-label">Domain Health Avg</div><div class="kpi-value">' + (avgDomScore !== null ? avgDomScore : '—') + '</div><div class="kpi-note">' + (auditedVals.length ? auditedVals.length + ' domain(s) audited' : 'Click Audit All') + '</div></div>' +
+    '<div class="kpi"><div class="kpi-label">Domain Health Avg</div><div class="kpi-value' + (avgDomScore === null ? ' muted-text' : '') + '">' + (avgDomScore !== null ? avgDomScore : 'Not audited') + '</div><div class="kpi-note">' + (auditedVals.length ? auditedVals.length + ' domain(s) audited' : 'Click Audit All above') + '</div></div>' +
   '</div>';
 
   html += '<div class="inbox-list">';
@@ -7731,12 +7789,14 @@ async function loadInboxes() {
   html += '</div>';
 
   if (!data.several) {
-    html += '<div class="card"><div class="card-title">Why add another inbox?</div><div class="inbox-help">' +
-      '<div class="inset"><h4>Send more each day</h4><p>Each inbox sends up to ' + Number(data.per_inbox_daily_cap) +
-      ' cold emails a day. Two inboxes, twice as many, all under your daily total of ' + Number(data.max_daily_sends) + '.</p></div>' +
-      '<div class="inset"><h4>Protect your main address</h4><p>Send cold email from a second domain, so a bad week never touches your everyday mail.</p></div>' +
-      '<div class="inset"><h4>Pick per campaign</h4><p>Choose which inboxes each campaign sends from. Replies always come back to the inbox that started the thread.</p></div>' +
-      '</div><div class="btn-group"><button class="btn btn-secondary" onclick="openAddInbox()">' + icon('plus') + 'Add inbox</button></div></div>';
+    html += '<details class="card inbox-guide-drawer"' + (!list.length ? ' open' : '') + '>' +
+      '<summary class="inbox-guide-summary"><span>Why add another inbox?</span><span class="hint">Daily capacity &amp; domain safety</span></summary>' +
+      '<div class="inbox-help">' +
+      '<div class="inset"><h4>Scale daily capacity</h4><p>Each connected mailbox adds up to ' + Number(data.per_inbox_daily_cap) +
+      ' cold emails/day toward your workspace limit of ' + Number(data.max_daily_sends) + ' total daily sends.</p></div>' +
+      '<div class="inset"><h4>Protect your main domain</h4><p>Send cold outreach from dedicated secondary domains so deliverability issues never affect everyday company mail.</p></div>' +
+      '<div class="inset"><h4>Route per campaign</h4><p>Assign specific sender pools per sequence. Replies automatically route back to the mailbox that started the thread.</p></div>' +
+      '</div><div class="btn-group" style="margin-top:12px"><button class="btn btn-secondary btn-sm" onclick="openAddInbox()">' + icon('plus') + 'Add inbox</button></div></details>';
   }
   el.innerHTML = html;
 }
@@ -9004,7 +9064,7 @@ async function loadBrainStudio() {
 
   const keyBar = document.getElementById('brain-key-bar');
   if (keyBar && data.env_keys_set) {
-    keyBar.innerHTML = Object.entries(data.env_keys_set).map(([k, ok]) => {
+    keyBar.innerHTML = '<span class="chain-key-lbl">Env API keys:</span>' + Object.entries(data.env_keys_set).map(([k, ok]) => {
       const short = k.replace(/_API_KEY$/, '').toLowerCase();
       return '<button type="button" class="chip' + (ok ? ' on' : '') + '" onclick="openBrainInlineKey(' + jsq(k) + ',' + jsq(short) + ')" title="' +
         escHtml(k + (ok ? ' configured — click to update key' : ' not set — click to paste key')) + '">' +
@@ -9444,6 +9504,12 @@ async function loadEnrichment() {
     return;
   }
   const cols = data.columns || [];
+  const runEnrBtn = document.getElementById('enrichment-run-btn');
+  if (runEnrBtn) {
+    runEnrBtn.disabled = !cols.length;
+    runEnrBtn.className = cols.length ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
+    runEnrBtn.title = cols.length ? 'Run enrichment across un-enriched companies' : 'Add at least one AI column first';
+  }
   const vals = data.values || {};
   const companiesMap = data.companies || {};
   const presetsHtml = renderEnrichmentPresetsHtml(cols);

@@ -4,22 +4,29 @@ A unified design token & component standard synthesizing Linear's precision mono
 
 ## 1. Visual Surfaces & Modes
 
-- **Primary Mode (Workspace / Operate):** Crisp Alabaster Daylight (`--bg: #f6f6f3`, `--surface: #ffffff`, `--surface-2: #f0f0ec`) paired with True Obsidian Dark Mode (`--bg: #0c0c0b`, `--surface: #141413`, `--surface-2: #1c1c1a`).
+- **Primary Mode (Workspace / Operate):** Crisp Mineral Platinum Daylight (`--bg: #F1F3F6`, `--rail-bg: #F6F7FA`, `--surface: #F7F8FA`, `--surface-solid: #F7F8FA`, `--surface-2: #FCFCFE`, `--surface-subtle: #E8EBF0`) paired with Crisp Charcoal Obsidian Dark Mode (`--bg: #121417`, `--rail-bg: #14171B`, `--surface: #181B20`, `--surface-solid: #181B20`, `--surface-2: #1F2329`, `--surface-subtle: #14171B`).
 - **Editorial Mode (Showcase / Persuade at `/static/welcome.html`):** Deep Obsidian (`#09090b`) and elevated `#111114` surfaces with hairline `1px solid rgba(255, 255, 255, 0.08)` framing and high-contrast `#f4f4f5` ink.
-- **Accent:** Warm Terracotta (`#c85d38` light / `#d9734f` dark) reserved exclusively for primary actions, live focus rings, active tab indicators, and editorial emphasis.
+- **Accent:** Unified Warm Terracotta (`#B24622` light primary/fill & `#96391A` hover; `#B84923` dark button fill with `#E07A55` dark ink & active indicators) paired with `#FAF9F6` contrast ink (`--accent-text`, `--bad-ink`) so primary buttons, error toasts, and active controls meet WCAG AA (`>= 4.5:1`).
 
 ## 2. Typography & Scale
 
-- **Display / Editorial Serif (`--serif`):** `Newsreader` (optical serif) for marquee headlines and showcase contrast.
-- **UI Sans (`--sans`):** `Geist`, system fallback stack, `14px` body, `-0.015em` tight display tracking.
-- **Numeric / Data Mono (`--mono`):** `Geist Mono`, always paired with `font-variant-numeric: tabular-nums` across scores, caps, counts, DNS records, and timestamps.
-- **Hierarchy Restraint:** Maximum two text scales per card; zero decorative eyebrows/kickers; zero multi-stop gradient text fills.
+- **Display (`--font-display`):** Self-hosted `Archivo` (`500–700`, `clamp(1.625rem, 2.2vw, 1.95rem)`) for primary page headings (`h1`, `.section-head h1, .section-head h2`) with balanced wrapping (`text-wrap: balance`) and `font-synthesis: none`.
+- **UI Sans (`--sans`):** Self-hosted `IBM Plex Sans` (`400/700`, `latin` + `latin-ext`), `14px` body, `>= 12px` caption floor (`--fs-caption`) across all chips, badges, helper copy, and metadata.
+- **Numeric / Data Mono (`--mono`):** Self-hosted `IBM Plex Mono` (`400/500/600`), always paired with `font-variant-numeric: tabular-nums` across scores, caps, counts, DNS records, and timestamps.
+- **Hierarchy Restraint:** Clear display-to-body ratio (`>= 1.85x`), maximum two text scales per card, zero uppercase eyebrow clutter on status badges, and zero multi-stop gradient text fills.
 
-## 3. Borders, Elevation & Spatial Discipline
+## 3. Borders, Surface Ladder & Spatial Discipline
 
-- **Single Elevation Rule:** Interactive cards use either a clean `1px solid var(--line)` border OR a calibrated shadow—never stacked nested cards (`card-in-card`) where borders multiply noise.
-- **Whitespace:** `8px` grid discipline (`4 / 8 / 12 / 16 / 24 / 32px` cadence); generous table row breathing room (`11px 14px` padding).
-- **Accessible Contrast:** Minimum `4.5:1` contrast on primary and muted readable labels (`--text-2` / `--muted`).
+- **6-Rung Surface Ladder:** Distinct elevation tiers prevent uniform boxed cards:
+  1. **Canvas** (`--bg`)
+  2. **Hairline Rows** (border-only or `1px` dividers without card fill)
+  3. **Recessed Wells** (`--surface-subtle`, inset panels and static table headers)
+  4. **Subtle Chips** (`--chip-bg`, pill badges and inline indicators)
+  5. **Primary Cards** (`--surface`, crisp `1px solid var(--line)` containers)
+  6. **Elevated Workspaces & Overlays** (`--surface-2` / `--surface-solid`, sticky `.app-topbar`, drawers, dialogs, and composers)
+- **Clean Chrome Discipline:** Single elevation per container (no card-in-card grey boxes); one sticky topbar (`.app-topbar` with `position: sticky; top: 0` paired with a fixed desktop sidebar and static `th`); no left side-stripe tabs, no decorative pulsing animations, no pseudo-element status dots, and no `::backdrop` blur outside the topbar.
+- **Whitespace:** Strict `4px` grid discipline (`4 / 8 / 12 / 16 / 20 / 28 / 44px` cadence); non-wrapping action buttons and clean column sizing in data tables and inbox lists.
+- **Accessible Contrast:** Minimum `4.5:1` contrast across primary text, `--accent-text`, `--bad-ink`, and muted labels (`--text-2`).
 
 ## 4. Motion Choreography & Reduced Motion
 
