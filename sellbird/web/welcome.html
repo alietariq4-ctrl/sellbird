@@ -6,6 +6,7 @@
 <meta name="referrer" content="same-origin">
 <title>VeloReach — Signal-Grounded B2B Outbound Engine</title>
 <meta name="description" content="Open-source Apollo-grade prospecting, waterfall enrichment, live DNS/DNSBL deliverability checks, and critic-reviewed AI outbound in one local workspace.">
+<script>document.documentElement.classList.add('js-ready');</script>
 <link rel="icon" href="/static/sellbird-mark.svg" type="image/svg+xml">
 <style>
 @font-face {
@@ -115,9 +116,11 @@ button { font: inherit; color: inherit; }
   left: 0;
   bottom: -1px;
   height: 2px;
-  width: 0%;
+  width: 100%;
   background: var(--accent);
-  transition: width 0.08s linear;
+  transform-origin: left;
+  transform: scaleX(0);
+  transition: transform 0.08s linear;
 }
 .nav-inner {
   display: flex;
@@ -325,14 +328,19 @@ button { font: inherit; color: inherit; }
   padding: 76px 0;
   border-bottom: 1px solid var(--line);
 }
-.band.reveal {
-  opacity: 0;
-  transform: translateY(14px);
-  transition: opacity 0.45s var(--ease), transform 0.45s var(--ease);
-}
-.band.reveal.in {
+.js-ready .band.reveal {
   opacity: 1;
   transform: translateY(0);
+}
+.js-ready .band.reveal.in {
+  animation: bandReveal 0.45s var(--ease) both;
+}
+@keyframes bandReveal {
+  from { opacity: 0.88; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .js-ready .band.reveal.in { animation: none; }
 }
 .band-head {
   display: flex;
@@ -449,9 +457,11 @@ button { font: inherit; color: inherit; }
 }
 .sim-meter-fill {
   height: 100%;
-  width: 94%;
+  width: 100%;
   background: var(--good);
-  transition: width 0.35s var(--ease), background-color 0.25s ease;
+  transform-origin: left;
+  transform: scaleX(0.94);
+  transition: transform 0.35s var(--ease), background-color 0.25s ease;
 }
 .sim-checks {
   display: grid;
@@ -1019,7 +1029,7 @@ function selectSim(idx) {
   badge.style.background = s.cls === 'good' ? 'var(--good-bg)' : 'var(--wait-bg)';
   badge.style.borderColor = s.cls === 'good' ? 'rgba(63,185,120,0.28)' : 'rgba(227,167,59,0.28)';
   const meter = document.getElementById('sim-meter');
-  meter.style.width = s.score + '%';
+  meter.style.transform = 'scaleX(' + (Math.max(0, Math.min(100, s.score)) / 100).toFixed(3) + ')';
   meter.style.background = s.cls === 'good' ? 'var(--good)' : 'var(--wait)';
   document.getElementById('sim-checks').innerHTML = s.checks.map(c =>
     '<div class="sim-pill"><b>' + c.name + '</b><span class="' + c.status + '">' + c.text + '</span></div>'
@@ -1043,7 +1053,7 @@ function updateScrollProgress() {
   const max = Math.max(1, doc.scrollHeight - window.innerHeight);
   const pct = Math.min(100, Math.max(0, (window.scrollY / max) * 100));
   const bar = document.getElementById('scroll-progress');
-  if (bar) bar.style.width = pct.toFixed(1) + '%';
+  if (bar) bar.style.transform = 'scaleX(' + (pct / 100).toFixed(4) + ')';
 }
 window.addEventListener('scroll', updateScrollProgress, { passive: true });
 updateScrollProgress();

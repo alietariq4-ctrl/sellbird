@@ -413,7 +413,7 @@ function showToast(msg, type = 'info') {
   const t = document.createElement('div');
   t.className = 'toast ' + kind;
   if (typeof t.setAttribute === 'function') t.setAttribute('role', kind === 'error' ? 'alert' : 'status');
-  const glyph = kind === 'error' ? 'alert' : kind === 'success' ? 'check' : 'sparkle';
+  const glyph = kind === 'error' ? 'alert' : kind === 'success' ? 'check' : 'activity';
   t.innerHTML =
     '<svg class="icon toast-icon" aria-hidden="true"><use href="#i-' + glyph + '"/></svg>' +
     '<span class="toast-msg">' + escHtml(msg) + '</span>' +
@@ -1552,13 +1552,13 @@ async function loadDiscoverProviders() {
       : (p.configured
         ? '<span class="badge t-good">Ready</span>'
         : '<span class="badge t-waiting">Needs API key</span>');
-    return '<div class="prov-card ' + (p.key === _provider ? 'selected' : '') +
+    return '<button type="button" class="prov-card ' + (p.key === _provider ? 'selected' : '') +
       '" onclick="pickProvider(' + jsq(p.key) + ')">' +
       '<div class="prov-head"><h3>' + escHtml(p.label) + '</h3>' + ready + '</div>' +
       '<div class="blurb">' + escHtml(p.blurb) + '</div>' +
       '<div class="row"><span class="k">Cost</span><span class="v">' +
         escHtml(p.cost_note) + (p.free_tier ? ' · ' + escHtml(p.free_tier) : '') + '</span></div>' +
-    '</div>';
+    '</button>';
   }).join('') + '</div>';
 
   const running = data.running;
@@ -1830,9 +1830,8 @@ function renderCohortBuilder() {
   const numeric = confirmed.filter(s => s.value_type === 'num');
   const bound = (code, side) => {
     const v = (_cohort.ranges[code] || {})[side];
-    return '<input type="number" class="cohort-bound" placeholder="' + side + '" ' +
+    return '<input type="number" class="cohort-bound" aria-label="' + escHtml(code) + ' ' + side + '" placeholder="' + side + '" ' +
       'value="' + (v === undefined || v === null ? '' : escHtml(String(v))) + '" ' +
-      'aria-label="' + escHtml(code) + ' ' + side + '" ' +
       'onchange="setCohortRange(' + jsq(code) + ',' + jsq(side) + ',this.value)">';
   };
   const rangeCol = numeric.length ?
@@ -2212,7 +2211,7 @@ function setSettingsSubtab(tab, btn) {
     b.classList.toggle('active', active);
     if (typeof b.setAttribute === 'function') b.setAttribute('aria-selected', active ? 'true' : 'false');
   });
-  document.querySelectorAll('#settings .settings-panel').forEach(p => {
+  document.querySelectorAll('#settings .settings-pane').forEach(p => {
     const pt = typeof p.getAttribute === 'function' ? p.getAttribute('data-settings-tab') : '';
     p.classList.toggle('subview-hidden', pt !== chosen);
   });
@@ -2515,7 +2514,7 @@ function saveGmail() {
 function jumpSettings(targetId) {
   const el = document.getElementById(targetId);
   if (el && typeof el.closest === 'function') {
-    const panel = el.closest('.settings-panel');
+    const panel = el.closest('.settings-pane');
     const tab = panel && typeof panel.getAttribute === 'function' ? panel.getAttribute('data-settings-tab') : '';
     if (tab) setSettingsSubtab(tab);
   }
@@ -2926,7 +2925,7 @@ function _showCycleComplete(res) {
     (res.note || '');
   showToast('Agentic cycle finished.', 'success');
   setTodayAgenticResult('<span>' + escHtml(summary) + '</span> ' +
-    '<button class="btn btn-ghost btn-sm" onclick="goTab(\'outbox\')">Open Outbox &rarr;</button>');
+    '<button class="btn btn-ghost btn-sm" onclick="goTab(\'outbox\')">Open Outbox</button>');
 }
 
 async function _pollAgenticCycle(button, origLabel) {
@@ -3559,15 +3558,17 @@ function renderDesk(items, i) {
     const parts = String(who || '').split(/[\s@.]+/);
     const checked = _outboxSelected.has(it.id) ? ' checked' : '';
     const hasTags = Array.isArray(it.unrendered_tags) && it.unrendered_tags.length > 0;
-    return '<div class="desk-item ' + (n === i ? 'active' : '') + '" onclick="deskGo(' + n + ')">' +
+    return '<div class="desk-item ' + (n === i ? 'active' : '') + '">' +
       '<input type="checkbox" class="desk-check" aria-label="Select email to ' + escHtml(who) + '"' + checked +
         ' onclick="event.stopPropagation();toggleOutboxSelect(' + jsq(it.id) + ',this.checked)">' +
-      '<span class="avatar">' + initials(parts[0], parts[1]) + '</span>' +
-      '<div class="di-text"><div class="to">' + escHtml(who) +
-        (heldReason(it) ? ' <span class="tag t-bad" title="VeloReach held this instead of sending it">Held</span>' : '') +
-        (hasTags ? ' <span class="tag t-warn" title="Unrendered merge tag found">Tag!</span>' : '') +
-        '</div>' +
-      '<div class="sub">' + escHtml(it.subject || '(no subject)') + '</div></div>' +
+      '<button type="button" class="desk-go-btn" onclick="deskGo(' + n + ')">' +
+        '<span class="avatar">' + initials(parts[0], parts[1]) + '</span>' +
+        '<div class="di-text"><div class="to">' + escHtml(who) +
+          (heldReason(it) ? ' <span class="tag t-bad" title="VeloReach held this instead of sending it">Held</span>' : '') +
+          (hasTags ? ' <span class="tag t-warn" title="Unrendered merge tag found">Tag!</span>' : '') +
+          '</div>' +
+        '<div class="sub">' + escHtml(it.subject || '(no subject)') + '</div></div>' +
+      '</button>' +
     '</div>';
   }).join('');
 
@@ -3650,9 +3651,9 @@ function renderDesk(items, i) {
       '</details>' + rewriteBar +
       '<div class="desk-actions">' + actions +
         '<div class="desk-pager">' +
-          '<button type="button" class="btn btn-ghost btn-sm" ' + (i <= 0 ? 'disabled ' : '') + 'onclick="deskGo(' + (i - 1) + ')" title="Previous (K)">&larr; Prev</button>' +
+          '<button type="button" class="btn btn-ghost btn-sm" ' + (i <= 0 ? 'disabled ' : '') + 'onclick="deskGo(' + (i - 1) + ')" title="Previous (K)">Previous</button>' +
           '<span class="muted" style="font-size:12px">' + (i + 1) + ' of ' + items.length + '</span>' +
-          '<button type="button" class="btn btn-ghost btn-sm" ' + (i >= items.length - 1 ? 'disabled ' : '') + 'onclick="deskGo(' + (i + 1) + ')" title="Next (J)">Next &rarr;</button>' +
+          '<button type="button" class="btn btn-ghost btn-sm" ' + (i >= items.length - 1 ? 'disabled ' : '') + 'onclick="deskGo(' + (i + 1) + ')" title="Next (J)">Next</button>' +
         '</div>' +
       '</div>' +
     '</div></div>';
@@ -4050,8 +4051,8 @@ function renderCompaniesPage(page) {
         escHtml(c.domain || website.replace(/^https?:\/\//i, '')) + '</a>'
       : escHtml(c.domain);
     const st = c.register_status || 'pending';
-    html += '<tr class="clickable" onclick="showCompanyContacts(' + i + ')">' +
-      '<td><div class="cell-stack"><span class="cell-main">' + escHtml(c.name) + '</span>' +
+    html += '<tr class="clickable" data-co-idx="' + i + '">' +
+      '<td><div class="cell-stack"><button type="button" class="co-row-btn cell-main" onclick="showCompanyContacts(' + i + ')">' + escHtml(c.name) + '</button>' +
         '<span class="cell-sub">' + domain + '</span></div></td>' +
       '<td title="' + escHtml((c.fit_reasons || []).join(' · ')) + '">' +
         (typeof c.fit === 'number' ? meterHtml(c.fit) : '') + '</td>' +
@@ -4063,14 +4064,22 @@ function renderCompaniesPage(page) {
   });
   const pager = pages > 1
     ? ' &nbsp; <button class="btn btn-ghost btn-sm" ' + (_companiesPage === 0 ? 'disabled ' : '') +
-        'onclick="renderCompaniesPage(' + (_companiesPage - 1) + ')">&larr; Prev</button> ' +
+        'onclick="renderCompaniesPage(' + (_companiesPage - 1) + ')">Previous</button> ' +
       'Page ' + (_companiesPage + 1) + ' of ' + pages +
       ' <button class="btn btn-ghost btn-sm" ' + (_companiesPage >= pages - 1 ? 'disabled ' : '') +
-        'onclick="renderCompaniesPage(' + (_companiesPage + 1) + ')">Next &rarr;</button>'
+        'onclick="renderCompaniesPage(' + (_companiesPage + 1) + ')">Next</button>'
     : '';
   el.innerHTML = html + '</tbody></table></div>' +
     '<div class="table-foot">' + (start + 1) + '–' + Math.min(start + COMPANIES_PER_PAGE, data.length) +
     ' of ' + data.length + ' compan' + (data.length === 1 ? 'y' : 'ies') + pager + '</div>';
+  const tb = el.querySelector && el.querySelector('tbody');
+  if (tb && tb.addEventListener) {
+    tb.addEventListener('click', (e) => {
+      if (e.target && e.target.closest && e.target.closest('a, button, input, select')) return;
+      const tr = e.target && e.target.closest && e.target.closest('tr[data-co-idx]');
+      if (tr) showCompanyContacts(Number(tr.getAttribute('data-co-idx')));
+    });
+  }
 }
 
 let _currentCompanyIndex = -1;
@@ -4460,7 +4469,7 @@ function renderApolloSegmentsBar() {
   }
   if (_apolloSaveOpen) {
     html += '<form onsubmit="submitApolloSegment(event)" style="display:inline-flex;align-items:center;gap:6px">' +
-      '<input type="text" class="form-input form-input-sm" id="apollo-seg-name" placeholder="Segment name" required style="width:170px;height:28px;font-size:12px">' +
+      '<input type="text" class="form-input form-input-sm" id="apollo-seg-name" aria-label="Smart list name" placeholder="Segment name" required style="width:170px;height:28px;font-size:12px">' +
       '<button type="submit" class="btn btn-primary btn-sm">Save</button>' +
       '<button type="button" class="btn btn-ghost btn-sm" onclick="_apolloSaveOpen=false;renderApolloSegmentsBar()">Cancel</button>' +
     '</form>';
@@ -4534,11 +4543,11 @@ function renderApolloFacetRail() {
     '</div>' +
     '<div class="facet-group">' +
       '<div class="facet-title"><span>Company &amp; Tech Signals</span></div>' +
-      '<input type="search" class="form-input" id="apollo-location" placeholder="Location (e.g. Austin)" value="' + escHtml(_apolloFacets.location || '') + '" ' +
+      '<input type="search" class="form-input" id="apollo-location" aria-label="Filter by location" placeholder="Location (e.g. Austin)" value="' + escHtml(_apolloFacets.location || '') + '" ' +
         'style="height:30px;font-size:12px" onchange="updateApolloFacet(\'location\', this.value)">' +
-      '<input type="search" class="form-input" id="apollo-industry" placeholder="Industry (e.g. dental)" value="' + escHtml(_apolloFacets.industry || '') + '" ' +
+      '<input type="search" class="form-input" id="apollo-industry" aria-label="Filter by industry" placeholder="Industry (e.g. dental)" value="' + escHtml(_apolloFacets.industry || '') + '" ' +
         'style="height:30px;font-size:12px" onchange="updateApolloFacet(\'industry\', this.value)">' +
-      '<input type="search" class="form-input" id="apollo-tech" placeholder="Tech stack (e.g. react)" value="' + escHtml(_apolloFacets.tech || '') + '" ' +
+      '<input type="search" class="form-input" id="apollo-tech" aria-label="Filter by tech stack" placeholder="Tech stack (e.g. react)" value="' + escHtml(_apolloFacets.tech || '') + '" ' +
         'style="height:30px;font-size:12px" onchange="updateApolloFacet(\'tech\', this.value)">' +
       (topTechs.length
         ? '<div class="tag-pills" style="margin-top:4px">' + topTechs.map(t =>
@@ -4697,8 +4706,8 @@ function renderLmsKpiStrip() {
   strip.innerHTML =
     '<div class="lms-kpi-pill"><span class="k">Active Pipeline</span><span class="v">' + fmtUsd(s.total_pipeline_value) + '</span><span class="s">Won / Booked: ' + fmtUsd(s.won_value) + '</span></div>' +
     '<div class="lms-kpi-pill"><span class="k">Grade A Priority</span><span class="v">' + Number(grades.A || 0) + '</span><span class="s">B: ' + Number(grades.B || 0) + ' · C: ' + Number(grades.C || 0) + ' · ' + Number(s.verified_leads || 0) + ' verified</span></div>' +
-    '<div class="lms-kpi-pill" style="cursor:pointer" onclick="setProspectsView(\'tasks\')"><span class="k">Follow-Up Tasks</span><span class="v">' + Number(s.open_tasks || 0) + '</span><span class="s">' + escHtml(overdueNote) + '</span></div>' +
-    '<div class="lms-kpi-pill" style="cursor:pointer" onclick="setProspectsView(\'lists\')"><span class="k">Lead Lists &amp; Hygiene</span><span class="v">' + Number(s.lists_count || 0) + ' lists</span><span class="s">' + escHtml(dupNote) + '</span></div>' +
+    '<button type="button" class="lms-kpi-pill" onclick="setProspectsView(\'tasks\')"><span class="k">Follow-Up Tasks</span><span class="v">' + Number(s.open_tasks || 0) + '</span><span class="s">' + escHtml(overdueNote) + '</span></button>' +
+    '<button type="button" class="lms-kpi-pill" onclick="setProspectsView(\'lists\')"><span class="k">Lead Lists &amp; Hygiene</span><span class="v">' + Number(s.lists_count || 0) + ' lists</span><span class="s">' + escHtml(dupNote) + '</span></button>' +
     '<button type="button" class="btn btn-secondary btn-sm" style="align-self:center" onclick="recomputeLmsScores(this)" title="Re-grade all contacts by email reachability, seniority, LinkedIn, phone, and company fit">Re-Score Leads</button>';
 }
 
@@ -4901,8 +4910,8 @@ function renderSuppressionsPanel() {
       '<button class="btn btn-ghost btn-sm" onclick="toggleSuppressionsPanel()">Hide</button>' +
     '</div>' +
     '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center;">' +
-      '<input type="text" class="form-input" id="sup-value" placeholder="user@company.com or competitor.com" style="flex:1;min-width:220px;">' +
-      '<select class="form-input" id="sup-reason" style="width:auto;">' +
+      '<input type="text" class="form-input" id="sup-value" aria-label="Email or domain to suppress" placeholder="user@company.com or competitor.com" style="flex:1;min-width:220px;">' +
+      '<select class="form-input" id="sup-reason" aria-label="Suppression reason" style="width:auto;">' +
         '<option value="manual">Manual DNC</option>' +
         '<option value="opted_out">Opted out</option>' +
         '<option value="bounced">Bounced</option>' +
@@ -5104,7 +5113,7 @@ function renderContactsBulkBar() {
           '<button type="button" class="btn btn-secondary btn-sm" onclick="bulkAddToLeadList(this)">Add to List</button>' +
         '</span>'
       : '') +
-    '<input type="text" class="form-input form-input-sm" id="bulk-tag-input" placeholder="tag (e.g. saas, vip)" autocomplete="off">' +
+    '<input type="text" class="form-input form-input-sm" id="bulk-tag-input" aria-label="Tag name to add or remove" placeholder="tag (e.g. saas, vip)" autocomplete="off">' +
     '<button class="btn btn-secondary btn-sm" onclick="bulkContactAction(\'tag\', this)">Add Tag</button>' +
     '<button class="btn btn-ghost btn-sm" onclick="bulkContactAction(\'untag\', this)">Remove Tag</button>' +
     '<button class="btn btn-secondary btn-sm" onclick="exportSelectedContactsCsv()">Export Selected CSV</button>' +
@@ -5301,7 +5310,7 @@ function renderContacts() {
                 const gr = lmsGradeOf(p);
                 const dv = Number(p.deal_value || 0);
                 return '<div class="kanban-card">' +
-                  '<div class="kanban-name" onclick="openContactDetailModal(' + jsq(p.id) + ')">' + escHtml(nm) + '</div>' +
+                  '<button type="button" class="kanban-name" onclick="openContactDetailModal(' + jsq(p.id) + ')">' + escHtml(nm) + '</button>' +
                   '<div class="kanban-sub">' + escHtml(p.company || p.email || '') + (dv > 0 ? ' &middot; ' + fmtUsd(dv) : '') + '</div>' +
                   '<div class="kanban-foot">' +
                     '<span class="lms-grade g-' + gr + '">' + gr + '</span>' +
@@ -5464,10 +5473,10 @@ function renderCdNotesPane(notes) {
   if (!el) return;
   const formHtml =
     '<div class="lms-inline-composer">' +
-      '<select id="cd-note-kind" class="form-input" style="width:auto;height:30px;font-size:12px">' +
+      '<select id="cd-note-kind" class="form-input" aria-label="Note entry kind" style="width:auto;height:30px;font-size:12px">' +
         '<option value="note">Note</option><option value="call">Call Log</option><option value="meeting">Meeting</option>' +
       '</select>' +
-      '<input type="text" id="cd-note-input" class="form-input" placeholder="Log call outcome, objection, or context…" style="flex:1;min-width:180px;height:30px;font-size:12.5px">' +
+      '<input type="text" id="cd-note-input" class="form-input" aria-label="CRM note or call log" placeholder="Log call outcome, objection, or context…" style="flex:1;min-width:180px;height:30px;font-size:12.5px">' +
       '<button type="button" class="btn btn-primary btn-sm" onclick="submitCdNote(this)">Add Note</button>' +
     '</div>';
   const rows = (notes || []).map(n =>
@@ -5484,9 +5493,9 @@ function renderCdTasksPane(tasks) {
   if (!el) return;
   const formHtml =
     '<div class="lms-inline-composer">' +
-      '<input type="text" id="cd-task-title" class="form-input" placeholder="Follow up on pricing / call…" style="flex:1;min-width:180px;height:30px;font-size:12.5px">' +
-      '<input type="date" id="cd-task-due" class="form-input" style="width:auto;height:30px;font-size:12px">' +
-      '<select id="cd-task-prio" class="form-input" style="width:auto;height:30px;font-size:12px">' +
+      '<input type="text" id="cd-task-title" class="form-input" aria-label="Follow-up task title" placeholder="Follow up on pricing / call…" style="flex:1;min-width:180px;height:30px;font-size:12.5px">' +
+      '<input type="date" id="cd-task-due" class="form-input" aria-label="Task due date" style="width:auto;height:30px;font-size:12px">' +
+      '<select id="cd-task-prio" class="form-input" aria-label="Task priority" style="width:auto;height:30px;font-size:12px">' +
         '<option value="medium">Medium</option><option value="high">High</option><option value="low">Low</option>' +
       '</select>' +
       '<button type="button" class="btn btn-primary btn-sm" onclick="submitCdTask(this)">Add Task</button>' +
@@ -5791,7 +5800,7 @@ function renderLmsListsAndDedupView() {
       '<h3 style="margin:0">Static Lead Lists</h3><span class="hint">' + _lmsLists.length + ' total</span>' +
     '</div>' +
     '<form class="lms-inline-composer" onsubmit="createLmsList(event)">' +
-      '<input type="text" id="new-lms-list-name" class="form-input" placeholder="e.g. Q4 Enterprise Priority" required style="flex:1;min-width:160px;height:30px">' +
+      '<input type="text" id="new-lms-list-name" class="form-input" aria-label="New lead list name" placeholder="e.g. Q4 Enterprise Priority" required style="flex:1;min-width:160px;height:30px">' +
       '<button type="submit" class="btn btn-primary btn-sm">+ Create List</button>' +
     '</form>' +
     (_lmsLists.length
@@ -6609,11 +6618,11 @@ function renderBuilderSteps() {
         '</div>' +
       '</div>' +
       '<div class="form-group" style="margin-bottom:8px">' +
-        '<input type="text" class="form-input" placeholder="Subject line Variant A (supports {{company}}, {{first_name}}, {Hi|Hello})" ' +
+        '<input type="text" class="form-input" aria-label="Step ' + (idx + 1) + ' Variant A subject" placeholder="Subject line Variant A (supports {{company}}, {{first_name}}, {Hi|Hello})" ' +
           'value="' + escHtml(s.subject || '') + '" onfocus="trackBuilderField(this,' + idx + ',\'subject\')" oninput="updateBuilderStepField(' + idx + ',\'subject\',this.value)">' +
       '</div>' +
       '<div class="form-group" style="margin-bottom:0">' +
-        '<textarea class="form-input" rows="4" placeholder="Email body Variant A..." ' +
+        '<textarea class="form-input" rows="4" aria-label="Step ' + (idx + 1) + ' Variant A body" placeholder="Email body Variant A..." ' +
           'onfocus="trackBuilderField(this,' + idx + ',\'body\')" oninput="updateBuilderStepField(' + idx + ',\'body\',this.value)">' + escHtml(s.body || '') + '</textarea>' +
       '</div>' +
       (s._showB
@@ -6623,11 +6632,11 @@ function renderBuilderSteps() {
               '<button type="button" class="btn btn-ghost btn-sm" onclick="copyVariantAToB(' + idx + ')">Copy A &rarr; B</button>' +
             '</div>' +
             '<div class="form-group" style="margin-bottom:8px">' +
-              '<input type="text" class="form-input" placeholder="Subject line Variant B (optional)" ' +
+              '<input type="text" class="form-input" aria-label="Step ' + (idx + 1) + ' Variant B subject" placeholder="Subject line Variant B (optional)" ' +
                 'value="' + escHtml(s.subject_b || '') + '" onfocus="trackBuilderField(this,' + idx + ',\'subject_b\')" oninput="updateBuilderStepField(' + idx + ',\'subject_b\',this.value)">' +
             '</div>' +
             '<div class="form-group" style="margin-bottom:0">' +
-              '<textarea class="form-input" rows="3" placeholder="Body Variant B (blank reuses Variant A body)" ' +
+              '<textarea class="form-input" rows="3" aria-label="Step ' + (idx + 1) + ' Variant B body" placeholder="Body Variant B (blank reuses Variant A body)" ' +
                 'onfocus="trackBuilderField(this,' + idx + ',\'body_b\')" oninput="updateBuilderStepField(' + idx + ',\'body_b\',this.value)">' + escHtml(s.body_b || '') + '</textarea>' +
             '</div>' +
           '</div>'
@@ -6938,7 +6947,7 @@ function renderCampaignAnalyticsPanel(c) {
     const barW = rate > 0 ? Math.max(6, rate) : 0;
     return '<div class="ab-compare-card' + (isWin ? ' winner' : '') + '">' +
       '<div class="ab-compare-top"><span>Variant ' + label + (isWin ? ' · Leading' : '') + '</span><span>' + rate + '% reply</span></div>' +
-      '<div class="ab-bar-track"><div class="ab-bar-fill" style="width:' + barW + '%"></div></div>' +
+      '<div class="ab-bar-track"><div class="ab-bar-fill" style="transform:scaleX(' + (barW / 100).toFixed(3) + ')"></div></div>' +
       '<div class="muted">' + Number(v.sent || 0) + ' sent &middot; ' + Number(v.pending || 0) + ' pending &middot; ' + Number(v.replies || 0) + ' replies</div>' +
     '</div>';
   };
@@ -7540,8 +7549,8 @@ function renderDomainHealthCard(defaultDomain) {
       '</div>' +
       '<form class="health-audit-form" onsubmit="event.preventDefault();runDomainHealthAudit(document.getElementById(\'dh-audit-btn\'))">' +
         (r ? '<span class="health-score-pill ' + tone + '">' + r.score + '/100 · Grade ' + escHtml(r.grade || 'C') + '</span>' : '') +
-        '<input type="text" class="form-input" id="dh-domain-input" placeholder="sender-domain.com" value="' + escHtml(domVal) + '" ' +
-          'aria-label="Sending domain" style="width:190px;height:34px;font-size:13px" oninput="_domainHealthInput=this.value">' +
+        '<input type="text" class="form-input" id="dh-domain-input" aria-label="Sending domain" placeholder="sender-domain.com" value="' + escHtml(domVal) + '" ' +
+          'style="width:190px;height:34px;font-size:13px" oninput="_domainHealthInput=this.value">' +
         '<button type="submit" class="btn btn-secondary btn-sm" id="dh-audit-btn">Run DNS Audit</button>' +
         '<button type="button" class="btn btn-primary btn-sm" id="dh-audit-all-btn" onclick="auditAllInboxDomains(this)">Audit All Inboxes</button>' +
       '</form>' +
@@ -7806,16 +7815,16 @@ function openInbox(i) {
   }
   const id = jsq(ib.id);
   body += '<div class="modal-section"><h4>Daily cold-email cap</h4>' +
-    '<div class="inline-edit"><input class="form-input" id="ib-cap" type="number" min="1" max="500" inputmode="numeric" placeholder="Default (' +
+    '<div class="inline-edit"><input class="form-input" id="ib-cap" type="number" min="1" max="500" inputmode="numeric" aria-label="Daily cold-email cap" placeholder="Default (' +
     Number(_inboxes.per_inbox_daily_cap) + ')" value="' + (ib.cap_is_yours ? Number(ib.cold_cap) : '') + '">' +
     '<button class="btn btn-secondary" onclick="saveInboxCap(' + id + ')">Save</button></div>' +
     '<div class="form-hint">Leave empty for the default. Warming inboxes start lower on their own.</div></div>';
   body += '<div class="modal-section"><h4>Sender name</h4>' +
-    '<div class="inline-edit"><input class="form-input" id="ib-name" maxlength="100" placeholder="Your persona name" value="' + escHtml(ib.name || '') + '">' +
+    '<div class="inline-edit"><input class="form-input" id="ib-name" maxlength="100" aria-label="Sender display name" placeholder="Your persona name" value="' + escHtml(ib.name || '') + '">' +
     '<button class="btn btn-secondary" onclick="saveInboxName(' + id + ')">Save</button></div>' +
     '<div class="form-hint">The name people see in From.</div></div>';
   body += '<div class="modal-section"><h4>Remove this inbox</h4><p>VeloReach stops sending from it, and threads it started end. Its sign-in stays in your keychain.</p>' +
-    '<div class="inline-edit" style="margin-top:8px"><input class="form-input" id="ib-confirm" placeholder="Type ' + escHtml(ib.address) + ' to confirm">' +
+    '<div class="inline-edit" style="margin-top:8px"><input class="form-input" id="ib-confirm" aria-label="Confirm inbox address to remove" placeholder="Type ' + escHtml(ib.address) + ' to confirm">' +
     '<button class="btn btn-danger" onclick="removeInbox(' + id + ')">Remove</button></div></div>';
 
   const pauseBtn = ib.paused_reason
@@ -8191,7 +8200,7 @@ const COMPANY_PRESETS = {
     product: {
       name: 'LocalFlow SaaS',
       pricing: 'Starting at $149/mo per location',
-      description: 'All-in-one automation & booking SaaS built specifically for local service businesses to capture missed calls and fill their calendar.',
+      description: 'Local appointment and call-capture SaaS built for dental, HVAC, plumbing, and home-service businesses.',
       key_benefits: [
         'Replies to missed calls and web leads within 60 seconds',
         'Turns Google Maps traffic into confirmed appointments automatically',
@@ -8396,7 +8405,7 @@ async function loadCompany() {
       <span class="hint">Type in plain English or Roman Urdu — VeloReach fills your Product, Offer, Target Audience &amp; Cities</span>
     </div>
     <div class="form-group" style="margin-bottom:8px">
-      <textarea class="form-input" id="co-brief-input" rows="2" placeholder="Example: Main apni AI appointment SaaS ($99/mo) dentists aur salons ko Austin, TX aur Denver, CO mein pitch karna chahta hoon. Free 15-min demo offer hai."></textarea>
+      <textarea class="form-input" id="co-brief-input" rows="2" aria-label="Business brief in plain English or Roman Urdu" placeholder="Example: Main apni AI appointment SaaS ($99/mo) dentists aur salons ko Austin, TX aur Denver, CO mein pitch karna chahta hoon. Free 15-min demo offer hai."></textarea>
     </div>
     <div class="offer-actions">
       <button class="btn btn-primary btn-sm" id="co-brief-btn" onclick="setupCompanyFromBrief(this)">Auto-Fill &amp; Save Setup</button>
@@ -8410,7 +8419,7 @@ async function loadCompany() {
       <span class="hint">Crawl your SaaS or agency URL and auto-populate product, ICP, and objections</span>
     </div>
     <div class="company-train-row">
-      <input type="url" class="form-input" id="co-train-url" placeholder="https://your-saas.com" autocomplete="off">
+      <input type="url" class="form-input" id="co-train-url" aria-label="Company website URL" placeholder="https://your-saas.com" autocomplete="off">
       <button class="btn btn-primary btn-sm" id="co-train-btn" onclick="trainCompanyFromUrl()">Train VeloReach</button>
     </div>
     <div id="co-train-status" class="hint" aria-live="polite" style="margin-top:8px"></div>
@@ -8928,7 +8937,7 @@ function openBrainInlineKey(envVar, label) {
     '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
       '<b style="font-size:12.5px">Connect ' + escHtml(label || envVar) + '</b>' +
       '<code style="font-size:11.5px">' + escHtml(envVar) + '</code>' +
-      '<input type="password" class="form-input" id="brain-inline-key-input" placeholder="Paste API key…" style="flex:1;min-width:220px;height:32px" autocomplete="off">' +
+      '<input type="password" class="form-input" id="brain-inline-key-input" aria-label="' + escHtml(label || envVar) + ' API key" placeholder="Paste API key…" style="flex:1;min-width:220px;height:32px" autocomplete="off">' +
       '<button type="button" class="btn btn-primary btn-sm" onclick="saveBrainInlineKey(this)">Save &amp; Fetch Models</button>' +
       '<button type="button" class="btn btn-ghost btn-sm" onclick="closeBrainInlineKey()">Cancel</button>' +
     '</div>';
@@ -9228,7 +9237,7 @@ function renderBrainRoles(profiles) {
         <div class="role-box-inputs">
           <div class="model-picker" data-provider="${escHtml(curProv || 'openrouter')}" data-base-url="">
             <div class="model-input-row">
-              <input type="text" class="form-input role-model" placeholder="Inherit chain (or type model)" value="${escHtml(p.model || '')}" oninput="filterPickerMenu(this)" onfocus="filterPickerMenu(this)">
+              <input type="text" class="form-input role-model" aria-label="${escHtml(role.name)} model override" placeholder="Inherit chain (or type model)" value="${escHtml(p.model || '')}" oninput="filterPickerMenu(this)" onfocus="filterPickerMenu(this)">
               <button type="button" class="model-fetch-btn" title="Fetch live models" onclick="fetchRowModels(this, true)">Fetch</button>
             </div>
             <div class="model-menu" role="listbox"></div>

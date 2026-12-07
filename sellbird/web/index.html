@@ -147,7 +147,7 @@
 <header class="app-topbar" aria-label="Workspace command bar">
   <div class="topbar-left">
     <span class="topbar-crumb">VeloReach <span aria-hidden="true">/</span> <b id="topbar-crumb">Today</b></span>
-    <span class="badge t-waiting" id="topbar-mailer-pill" onclick="goTab('settings')" style="cursor:pointer" title="Click to manage email sender">Checking mailer…</span>
+    <button type="button" class="badge t-waiting badge-btn" id="topbar-mailer-pill" onclick="goTab('settings')" title="Click to manage email sender">Checking mailer…</button>
   </div>
   <div class="topbar-right">
     <div class="topbar-search">
@@ -556,7 +556,7 @@
         <label class="form-label" for="import-csv-text" style="margin:0">Or paste CSV rows</label>
         <button type="button" class="btn btn-ghost btn-sm" onclick="loadSampleImportCsv()">Load sample CSV</button>
       </div>
-      <textarea class="form-input" id="import-csv-text" rows="7" placeholder="first_name,last_name,email,title,company,domain&#10;Jane,Doe,jane@acme.com,VP Sales,Acme Corp,acme.com"></textarea>
+      <textarea class="form-input" id="import-csv-text" rows="7" placeholder="first_name,last_name,email,title,company,domain&#10;Maya,Patel,maya@northstarhvac.com,Operations Director,Northstar HVAC,northstarhvac.com"></textarea>
       <div class="form-hint">Expected columns: <code>first_name</code>, <code>last_name</code> (or <code>full_name</code>), <code>email</code>, <code>title</code> (or <code>role</code>), <code>company</code>, <code>domain</code> (or <code>website</code>), optional <code>linkedin_url</code>, <code>industry</code>, <code>location</code>, <code>email_status</code>. Max 2,000 rows; DNC and suppressed contacts are skipped automatically.</div>
     </div>
   </div>
@@ -575,31 +575,31 @@
     <div class="form-row">
       <div class="form-group">
         <label class="form-label" for="ac-first">First name</label>
-        <input type="text" class="form-input" id="ac-first" placeholder="Jane" autocomplete="off">
+        <input type="text" class="form-input" id="ac-first" placeholder="Maya" autocomplete="off">
       </div>
       <div class="form-group">
         <label class="form-label" for="ac-last">Last name</label>
-        <input type="text" class="form-input" id="ac-last" placeholder="Doe" autocomplete="off">
+        <input type="text" class="form-input" id="ac-last" placeholder="Patel" autocomplete="off">
       </div>
     </div>
     <div class="form-group">
       <label class="form-label" for="ac-email">Work email *</label>
-      <input type="email" class="form-input" id="ac-email" placeholder="jane@acme.com" autocomplete="off">
+      <input type="email" class="form-input" id="ac-email" placeholder="maya@northstarhvac.com" autocomplete="off">
     </div>
     <div class="form-row">
       <div class="form-group">
         <label class="form-label" for="ac-title">Role / Title</label>
-        <input type="text" class="form-input" id="ac-title" placeholder="VP Sales" autocomplete="off">
+        <input type="text" class="form-input" id="ac-title" placeholder="Operations Director" autocomplete="off">
       </div>
       <div class="form-group">
         <label class="form-label" for="ac-company">Company</label>
-        <input type="text" class="form-input" id="ac-company" placeholder="Acme Corp" autocomplete="off">
+        <input type="text" class="form-input" id="ac-company" placeholder="Northstar HVAC" autocomplete="off">
       </div>
     </div>
     <div class="form-row">
       <div class="form-group">
         <label class="form-label" for="ac-domain">Company domain</label>
-        <input type="text" class="form-input" id="ac-domain" placeholder="acme.com" autocomplete="off">
+        <input type="text" class="form-input" id="ac-domain" placeholder="northstarhvac.com" autocomplete="off">
       </div>
       <div class="form-group">
         <label class="form-label" for="ac-status">Deliverability</label>
@@ -850,7 +850,7 @@
             <input type="text" class="form-input" id="tpl-tags" placeholder="saas, founder" autocomplete="off"></div>
         </div>
         <div class="form-group"><label class="form-label" for="tpl-body">Body *</label>
-          <textarea class="form-input" id="tpl-body" rows="4" placeholder="Hi {{first_name}}, ..."></textarea></div>
+          <textarea class="form-input" id="tpl-body" rows="4" aria-label="Email template body" placeholder="Write a concise outreach note using {{first_name}} and {{company}}…"></textarea></div>
         <button type="button" class="btn btn-primary btn-sm" id="tpl-save-btn" onclick="saveTemplateForm(this)">Save Template</button>
       </div>
     </div>
@@ -953,7 +953,7 @@
       <button class="btn btn-secondary" id="brain-doctor-btn" onclick="runBrainDoctor()">Run Brain Doctor</button>
       <span id="brain-doctor-status" class="hint">Check API connectivity and credentials</span>
     </div>
-    <div id="brain-doctor-results" class="doctor-panel" style="display: none;"></div>
+    <div id="brain-doctor-results" class="doctor-results" style="display: none;"></div>
 
     <div style="margin-top: var(--sp-5); border-top: 1px solid var(--line); padding-top: var(--sp-4);">
       <h3>Interactive Model Probe</h3>
@@ -1099,7 +1099,7 @@
     <button type="button" class="subtab-btn" role="tab" aria-selected="false" data-settings-tab="watch" onclick="setSettingsSubtab('watch', this)">Watch &amp; Verifiers</button>
   </div>
 
-  <div class="settings-panel" data-settings-tab="email">
+  <div class="settings-pane" data-settings-tab="email">
     <div class="settings-toolbar" id="settings-email-providers">
       <span class="settings-toolbar-title">Mail Providers <span class="hint">Active sender: <b id="active-provider">…</b></span></span>
       <span class="hint">Select a provider card below to inspect or update credentials</span>
@@ -1151,7 +1151,7 @@
       <div class="card settings-card ep-panel" data-ep-panel="smtp">
         <div class="settings-card-head">
           <div>
-            <h3>SMTP + IMAP mailbox <span class="tag accent">Resend SMTP Ready</span></h3>
+          <div class="settings-card-title-row"><h3>SMTP + IMAP mailbox</h3> <span class="tag accent">Resend SMTP Ready</span></div>
             <p class="desc">Use <strong>Resend</strong> (3,000 free/mo for live tests &amp; domain sending) or any SMTP+IMAP mailbox (AgentMail, Fastmail, Workspace app password). Resend is outbound SMTP only.</p>
           </div>
           <button type="button" class="btn btn-secondary btn-sm" onclick="fillResendPreset()">Use Resend SMTP Preset</button>
@@ -1276,7 +1276,7 @@
     </div>
   </div>
 
-  <div class="settings-panel subview-hidden" data-settings-tab="compliance">
+  <div class="settings-pane subview-hidden" data-settings-tab="compliance">
     <div id="compliance-card" class="settings-comp-shell">
       <div class="settings-grid-2">
         <div class="card settings-card">
@@ -1389,7 +1389,7 @@
     </div>
   </div>
 
-  <div class="settings-panel subview-hidden" data-settings-tab="ai">
+  <div class="settings-pane subview-hidden" data-settings-tab="ai">
     <div class="card settings-card" id="settings-ai-providers">
       <div class="settings-card-head">
         <div>
@@ -1477,7 +1477,7 @@
     </div>
   </div>
 
-  <div class="settings-panel subview-hidden" data-settings-tab="integrations">
+  <div class="settings-pane subview-hidden" data-settings-tab="integrations">
     <div class="card settings-card" id="settings-search-crm">
       <div class="settings-card-head">
         <div>
@@ -1655,12 +1655,12 @@
     </div>
   </div>
 
-  <div class="settings-panel subview-hidden" data-settings-tab="watch">
+  <div class="settings-pane subview-hidden" data-settings-tab="watch">
     <div class="settings-grid-2 watch-grid">
       <div class="card settings-card" id="settings-verifiers">
         <div class="settings-card-head">
           <div>
-            <h3>Email Verifiers <span class="tag accent">$0 Self-Hosted or API</span></h3>
+          <div class="settings-card-title-row"><h3>Email Verifiers</h3> <span class="tag accent">$0 Self-Hosted or API</span></div>
             <p class="desc">Validate found emails before sending so addresses don't stay <span class="email-tag guess" style="margin:0">guess</span>. Connect self-hosted <b>Reacher</b> for $0 unlimited verification, or Reoon/ZeroBounce/Hunter.</p>
           </div>
         </div>
@@ -1714,8 +1714,8 @@
         </div>
         <div id="cw-watches"></div>
         <div class="cw-add">
-          <input type="text" class="form-input" id="cw-name" placeholder="e.g. Rival pricing" autocomplete="off">
-          <input type="text" class="form-input" id="cw-url" placeholder="https://rival.example/pricing" autocomplete="off">
+          <input type="text" class="form-input" id="cw-name" aria-label="Competitor name" placeholder="e.g. Rival pricing" autocomplete="off">
+          <input type="text" class="form-input" id="cw-url" aria-label="Competitor page URL" placeholder="https://rival.example/pricing" autocomplete="off">
           <select class="form-input" id="cw-kind" aria-label="What kind of page is this">
             <option value="pricing">pricing</option>
             <option value="hiring">hiring</option>
@@ -1736,7 +1736,7 @@
 <!-- Agent Loop -->
 <div id="controls" class="section">
   <div class="section-head"><div><h2>Agent Loop &amp; Live Logs</h2><p>Start or pause VeloReach's automated background cycle and inspect real-time worker logs.</p></div></div>
-  <div class="control-panel">
+  <div class="controls-grid">
     <div class="card">
       <h2>Autonomous Worker</h2>
       <div class="status-big" id="control-status">
@@ -1879,7 +1879,7 @@
     </div>
   </div>
   <form class="copilot-form" onsubmit="sendCopilotMessage(event)">
-    <input type="text" class="form-input" id="copilot-input" placeholder="Ask Copilot (e.g. Inspect top Austin leads)…" autocomplete="off">
+    <input type="text" class="form-input" id="copilot-input" aria-label="Ask AI Sales Copilot" placeholder="Ask Copilot (e.g. Inspect top Austin leads)…" autocomplete="off">
     <button type="submit" class="btn btn-primary btn-sm" id="copilot-send-btn">Ask</button>
   </form>
 </aside>
@@ -1887,7 +1887,7 @@
 <dialog id="cmdk-dialog" class="cmdk-dialog" aria-label="Command menu">
   <div class="cmdk-head">
     <svg class="icon" aria-hidden="true"><use href="#i-discover"/></svg>
-    <input type="text" class="cmdk-input" id="cmdk-input" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="cmdk-list" placeholder="Jump to tab, run action, or search contacts…" autocomplete="off" spellcheck="false">
+    <input type="text" class="cmdk-input" id="cmdk-input" aria-label="Command menu search" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="cmdk-list" placeholder="Jump to tab, run action, or search contacts…" autocomplete="off" spellcheck="false">
     <span class="cmdk-esc">Esc</span>
   </div>
   <div class="cmdk-list" id="cmdk-list" role="listbox"></div>
