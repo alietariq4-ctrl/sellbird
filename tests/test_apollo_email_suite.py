@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -79,8 +80,17 @@ compliance:
     asyncio.run(sm.init_db())
     token = dash.token_store.get()
     headers = {"Authorization": f"Bearer {token}", "Origin": ORIGIN}
-    with TestClient(dash.app, base_url=ORIGIN, headers=headers) as client:
-        yield client, headers, sm, db
+    orig_env = dict(os.environ)
+    try:
+        with TestClient(dash.app, base_url=ORIGIN, headers=headers) as client:
+            yield client, headers, sm, db
+    finally:
+        for k in list(os.environ):
+            if k not in orig_env:
+                os.environ.pop(k, None)
+        for k, v in orig_env.items():
+            if os.environ.get(k) != v:
+                os.environ[k] = v
 
 
 def test_spintax_and_fallback_merge_determinism():
@@ -762,3 +772,211 @@ async def test_sender_native_staging_renders_spintax_and_ab_split(tmp_path):
     assert "{" not in row_b["body"] and "team" in row_b["body"]
     # Possessive grammar preserved when company ends in 's'
     assert "Harbor Clinics' hiring update" in row_b["body"]
+
+
+def test_pipeline_interested_and_accepted_offer_parity(apollo_env):
+    client, _, sm, db = apollo_env
+    import sqlite3
+
+    async def _seed():
+        await sm.add_prospect(Prospect(
+            id="p-int", first_name="A", last_name="One", email="a1@x.test", status="interested",
+        ))
+        await sm.add_prospect(Prospect(
+            id="p-acc", first_name="B", last_name="Two", email="b2@x.test", status="accepted_offer",
+        ))
+        await sm.add_prospect(Prospect(
+            id="p-wait", first_name="C", last_name="Three", email="c3@x.test", status="contacted",
+        ))
+        await sm.add_prospect(Prospect(
+            id="p-lost", first_name="D", last_name="Four", email="d4@x.test", status="interested",
+        ))
+        await sm.add_outbox_item(
+            prospect_id="p-int", to_email="a1@x.test", subject="Hi", body="Body",
+            send_at="2026-10-01T12:00:00", status="sent", kind="sequence",
+        )
+        await sm.add_outbox_item(
+            prospect_id="p-acc", to_email="b2@x.test", subject="Hi", body="Body",
+            send_at="2026-10-01T12:00:00", status="sent", kind="sequence",
+        )
+        await sm.add_outbox_item(
+            prospect_id="p-wait", to_email="c3@x.test", subject="Hi", body="Body",
+            send_at="2026-10-01T12:00:00", status="sent", kind="sequence",
+        )
+
+    asyncio.run(_seed())
+    with sqlite3.connect(db) as conn:
+        conn.execute(
+            "INSERT INTO conversations (id, prospect_id, intent, stage, updated_at) "
+            "VALUES ('conv-lost', 'p-lost', 'not_interested', 'closed_lost', '2026-10-05')"
+        )
+        conn.commit()
+
+    stats = client.get("/api/stats").json()
+    assert stats["pipeline"]["interested"] == 2
+    assert stats["pipeline"]["closed_out"] == 1
+    assert stats["pipeline"]["contacted"] == 1
+    assert stats["funnel"]["sent"] == 4
+    assert stats["funnel"]["replied"] == 3
+
+    awaiting = client.get("/api/conversations?awaiting=true").json()
+    awaiting_pids = {r["prospect_id"] for r in awaiting}
+    assert "p-wait" in awaiting_pids
+    assert "p-int" not in awaiting_pids
+    assert "p-acc" not in awaiting_pids
+
+    live = {s["label"]: s for s in client.get("/api/live-status").json()["steps"]}
+    assert live["Replies"]["done"] == 3
+
+
+def test_setup_status_verifiers_and_settings_calendar_parity(apollo_env, monkeypatch):
+    client, _, _, _ = apollo_env
+    for k in (
+        "REOON_API_KEY", "ZEROBOUNCE_API_KEY", "HUNTER_API_KEY",
+        "MILLIONVERIFIER_API_KEY", "REACHER_URL",
+        "CALENDAR_PROVIDER", "CALCOM_API_URL", "GOOGLE_CALENDAR_ID",
+        "GOOGLE_CALENDAR_ACCESS_TOKEN", "M365_CALENDAR_ACCESS_TOKEN",
+        "FETCH_RENDER_JS", "SCAVIO_API_KEY", "TINYFISH_API_KEY",
+    ):
+        monkeypatch.delenv(k, raising=False)
+
+    def _verifier_done():
+        checks = {c["id"]: c for c in client.get("/api/setup-status").json()["checks"]}
+        return checks["verifier"]["done"]
+
+    assert _verifier_done() is False
+
+    # Reacher URL alone satisfies verifier check
+    assert client.post("/api/settings/env", json={"REACHER_URL": "http://127.0.0.1:8080"}).json()["success"] is True
+    assert _verifier_done() is True
+
+    # Reset Reacher and test MillionVerifier key
+    assert client.post("/api/settings/env", json={"REACHER_URL": "", "MILLIONVERIFIER_API_KEY": "mv-test-123"}).json()["success"] is True
+    assert _verifier_done() is True
+
+    save_cal = client.post(
+        "/api/settings/env",
+        json={
+            "CALENDAR_PROVIDER": "google",
+            "CALCOM_API_URL": "https://cal.example.com/v2",
+            "GOOGLE_CALENDAR_ID": "team@example.com",
+            "GOOGLE_CALENDAR_ACCESS_TOKEN": "ya29.super-secret-google-token",
+            "M365_CALENDAR_ACCESS_TOKEN": "eyJ.super-secret-m365-token",
+            "FETCH_RENDER_JS": "false",
+            "SCAVIO_API_KEY": "scv-secret-1",
+            "TINYFISH_API_KEY": "tf-secret-2",
+        },
+    )
+    assert save_cal.status_code == 200
+    assert save_cal.json()["success"] is True
+
+    res = client.get("/api/settings")
+    assert res.status_code == 200
+    assert "super-secret-google-token" not in res.text
+    assert "super-secret-m365-token" not in res.text
+    assert "scv-secret-1" not in res.text
+    assert "tf-secret-2" not in res.text
+
+    got = res.json()
+    assert got["calendar_provider"] == "google"
+    assert got["calcom_api_url"] == "https://cal.example.com/v2"
+    assert got["google_calendar_id"] == "team@example.com"
+    assert got["google_calendar_access_token_set"] is True
+    assert got["m365_calendar_access_token_set"] is True
+    assert got["fetch_render_js"] is False
+    assert got["scavio_api_key_set"] is True
+    assert got["tinyfish_api_key_set"] is True
+
+
+def test_campaign_clone_schedule_launch_skipped_unverified_and_inbox_pool(apollo_env):
+    client, _, sm, db = apollo_env
+    from sellbird.mailboxes import MailboxStore
+
+    async def _seed():
+        await sm.add_prospect(Prospect(
+            id="p-guess-auto", first_name="Gus", last_name="One", company="Acme Labs",
+            email="gus@acme-labs.io", email_status="guess", tags="saas", status="new",
+        ))
+        await sm.add_prospect(Prospect(
+            id="p-ver-auto", first_name="Vera", last_name="Two", company="Acme Labs",
+            email="vera@acme-labs.io", email_status="verified", tags="saas", status="new",
+        ))
+        c = Campaign(
+            id="camp-parity",
+            name="Parity Sequence",
+            channel="email",
+            sequence=[EmailStep(step=1, delay_days=0, subject="Hi {{company}}", body="Hi {{first_name}}, quick note.")],
+            status="draft",
+            target_tags="saas",
+            schedule={
+                "days": ["tue", "thu"],
+                "start_hour": "10:00",
+                "end_hour": "16:00",
+                "timezone": "America/Los_Angeles",
+                "daily_limit": 15,
+                "stop_on_reply": False,
+                "text_only": True,
+            },
+        )
+        await sm.add_campaign(c)
+        mb = MailboxStore(str(db))
+        return await mb.add_mailbox(
+            mailbox_id="mbx_alias", address="alias@example.com",
+            provider="smtp", connection="smtp", display_name="Alias",
+        )
+
+    mb_id = asyncio.run(_seed())
+    assert client.post("/api/campaigns/camp-parity/inboxes", json={"inboxes": ["main", mb_id]}).json()["success"] is True
+
+    # GET /api/campaigns exposes inboxes + inbox_ids matching POST /api/campaigns/{id}/inboxes
+    camps = client.get("/api/campaigns").json()
+    camp_view = next(c for c in camps if c["id"] == "camp-parity")
+    assert camp_view["inboxes"] == sorted(["main", mb_id])
+    assert camp_view["inbox_ids"] == sorted(["main", mb_id])
+
+    # Clone preserves delivery schedule
+    clone_res = client.post("/api/campaigns/camp-parity/clone")
+    assert clone_res.status_code == 200
+    cloned_id = clone_res.json()["id"]
+    camps_after = client.get("/api/campaigns").json()
+    cloned = next(c for c in camps_after if c["id"] == cloned_id)
+    assert cloned["schedule"]["days"] == ["tue", "thu"]
+    assert cloned["schedule"]["daily_limit"] == 15
+    assert cloned["schedule"]["text_only"] is True
+    assert cloned["schedule"]["stop_on_reply"] is False
+
+    # Launch reports skipped_unverified in both auto and explicit modes
+    explicit_skip = client.post(
+        "/api/campaigns/camp-parity/launch",
+        json={"prospect_ids": ["p-guess-auto"], "include_unverified": False},
+    ).json()
+    assert explicit_skip["queued_prospects"] == 0
+    assert explicit_skip["skipped_unverified"] == 1
+
+    auto_launch = client.post(
+        "/api/campaigns/camp-parity/launch",
+        json={"target_tags": "saas", "include_unverified": False},
+    ).json()
+    assert auto_launch["queued_prospects"] == 1
+    assert auto_launch["skipped_unverified"] == 1
+
+    include_launch = client.post(
+        "/api/campaigns/camp-parity/launch",
+        json={"target_tags": "saas", "include_unverified": True},
+    ).json()
+    assert include_launch["queued_prospects"] == 1
+    assert include_launch["skipped_unverified"] == 0
+
+
+def test_enrichment_matrix_returns_up_to_200_recent_companies(apollo_env):
+    client, _, sm, _ = apollo_env
+
+    async def _seed():
+        for i in range(75):
+            await sm.add_company(Company(id=f"c-lim-{i}", name=f"Co {i}", domain=f"co{i}.example.com"))
+
+    asyncio.run(_seed())
+    res = client.get("/api/enrichment/columns")
+    assert res.status_code == 200
+    body = res.json()
+    assert len(body["companies"]) == 75

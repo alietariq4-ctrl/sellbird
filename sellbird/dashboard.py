@@ -387,12 +387,18 @@ async def get_setup_status():
     })
 
     # 4. Email verification (needed for addresses to be sendable, not 'guess')
-    verifier_set = _has("REOON_API_KEY") or _has("ZEROBOUNCE_API_KEY") or _has("HUNTER_API_KEY")
+    verifier_set = (
+        _has("REOON_API_KEY")
+        or _has("ZEROBOUNCE_API_KEY")
+        or _has("HUNTER_API_KEY")
+        or _has("MILLIONVERIFIER_API_KEY")
+        or _has("REACHER_URL")
+    )
     checks.append({
         "id": "verifier", "label": "Email verification key",
         "done": verifier_set,
         "required": True,
-        "help": "Add a Reoon (free 600/mo), ZeroBounce, or Hunter key in Settings — "
+        "help": "Add a Reoon (free 600/mo), MillionVerifier, ZeroBounce, Hunter key, or Reacher URL in Settings — "
                 "without one, found emails stay 'guess' and are never sent.",
     })
 
@@ -497,7 +503,10 @@ ALLOWED_ENV_KEYS = (
     "SEARXNG_URL", "FIRECRAWL_API_KEY", "SERPER_API_KEY", "SCAVIO_API_KEY",
     "TINYFISH_API_KEY", "FETCH_BACKEND", "FETCH_RENDER_JS",
     # Calendar, CRM & Operator Copilot
-    "CALCOM_API_KEY", "CALCOM_EVENT_TYPE_ID", "CALCOM_WEBHOOK_SECRET",
+    "CALENDAR_PROVIDER", "CALCOM_API_KEY", "CALCOM_API_URL",
+    "CALCOM_EVENT_TYPE_ID", "CALCOM_WEBHOOK_SECRET",
+    "GOOGLE_CALENDAR_ACCESS_TOKEN", "GOOGLE_CALENDAR_ID",
+    "M365_CALENDAR_ACCESS_TOKEN",
     "TWENTY_API_KEY", "TWENTY_BASE_URL",
     "WEBHOOK_URL", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID",
     "SLACK_WEBHOOK_URL",
@@ -581,14 +590,20 @@ async def get_settings():
         "searxng_url": env_vars.get("SEARXNG_URL", ""),
         "searxng_url_set": is_set("SEARXNG_URL"),
         "fetch_backend": env_vars.get("FETCH_BACKEND", "") or "auto",
+        "fetch_render_js": (env_vars.get("FETCH_RENDER_JS", "") or "true").strip().lower() not in ("0", "false", "no"),
         "firecrawl_api_key_set": is_set("FIRECRAWL_API_KEY"),
         "serper_api_key_set": is_set("SERPER_API_KEY"),
         "scavio_api_key_set": is_set("SCAVIO_API_KEY"),
         "tinyfish_api_key_set": is_set("TINYFISH_API_KEY"),
         # Calendar, CRM & Copilot
+        "calendar_provider": env_vars.get("CALENDAR_PROVIDER", ""),
         "calcom_api_key_set": is_set("CALCOM_API_KEY"),
+        "calcom_api_url": env_vars.get("CALCOM_API_URL", ""),
         "calcom_event_type_id": env_vars.get("CALCOM_EVENT_TYPE_ID", ""),
         "calcom_webhook_secret_set": is_set("CALCOM_WEBHOOK_SECRET"),
+        "google_calendar_id": env_vars.get("GOOGLE_CALENDAR_ID", ""),
+        "google_calendar_access_token_set": is_set("GOOGLE_CALENDAR_ACCESS_TOKEN"),
+        "m365_calendar_access_token_set": is_set("M365_CALENDAR_ACCESS_TOKEN"),
         "twenty_api_key_set": is_set("TWENTY_API_KEY"),
         "twenty_base_url": env_vars.get("TWENTY_BASE_URL", ""),
         "webhook_url_set": is_set("WEBHOOK_URL"),
@@ -1855,6 +1870,8 @@ def _pipeline_bucket(status: str | None, stage: str | None, intent: str | None,
         return "closed_out" if email_status == "invalid" else "contacted"
     if status == "meeting":
         return "ready_to_meet"
+    if status in ("interested", "accepted_offer") and stage != "closed_lost":
+        return "interested"
     if status == "replied" and stage != "closed_lost":
         if stage == "closing":
             return "ready_to_meet"
@@ -1957,7 +1974,7 @@ async def get_stats():
         } | {
             r["id"]
             for r in await query_db(
-                "SELECT id FROM prospects WHERE status IN ('contacted', 'replied', 'meeting', 'closed')"
+                "SELECT id FROM prospects WHERE status IN ('contacted', 'replied', 'interested', 'accepted_offer', 'meeting', 'closed')"
             )
             if r.get("id")
         }
@@ -1969,7 +1986,7 @@ async def get_stats():
             if r.get("prospect_id")
         } | {
             r["id"]
-            for r in await query_db("SELECT id FROM prospects WHERE status IN ('replied', 'meeting')")
+            for r in await query_db("SELECT id FROM prospects WHERE status IN ('replied', 'interested', 'accepted_offer', 'meeting')")
             if r.get("id")
         }
         booked_pids = {
@@ -4393,6 +4410,16 @@ async def get_campaigns():
     footer = _compliance_view()["footer"]
     committed = await _sellbird_committed_ids()
     hand_sent = await _hand_sent_ids()
+    pools: dict[str, list[str]] = {}
+    try:
+        from sellbird.mailboxes import MAIN, MailboxStore
+        mb_store = MailboxStore(db_path=str(_db_path()))
+        pools = {
+            cid: sorted("main" if m == MAIN else m for m in ids)
+            for cid, ids in (await mb_store.campaign_pools()).items()
+        }
+    except Exception:
+        pools = {}
     for row in rows:
         from sellbird.models.campaign import Campaign as _CampModel
         try:
@@ -4400,6 +4427,9 @@ async def get_campaigns():
         except (json.JSONDecodeError, TypeError):
             row["sequence"] = []
         row["schedule"] = _CampModel.schedule_from_json(row.get("schedule_json"))
+        pool_ids = pools.get(row["id"], [])
+        row["inboxes"] = pool_ids
+        row["inbox_ids"] = list(pool_ids)
         try:
             row["prospect_ids"] = json.loads(row.get("prospect_ids_json", "[]"))
         except (json.JSONDecodeError, TypeError):
@@ -4852,6 +4882,7 @@ async def clone_campaign_api(campaign_id: str):
         prospect_ids=[],
         framework=src.get("framework") or "",
         target_tags=src.get("target_tags") or "",
+        schedule=Campaign.schedule_from_json(src.get("schedule_json")),
     )
     new_id = await state.add_campaign(clone)
     await state.log_action("campaign_cloned", "dashboard", {"source_id": campaign_id, "new_id": new_id})
@@ -4897,7 +4928,8 @@ async def launch_campaign_api(campaign_id: str, request: Request):
 
     explicit_ids = [str(x).strip() for x in (body.get("prospect_ids") or []) if str(x).strip()]
     target_tags_raw = str(body.get("target_tags") if "target_tags" in body else (camp.get("target_tags") or "")).strip()
-    wanted_tags = {t.strip().lower() for t in target_tags_raw.split(",") if t.strip()}
+    wanted_tags = sorted({t.strip().lower() for t in target_tags_raw.split(",") if t.strip()})
+    wanted_tag_set = set(wanted_tags)
     include_guess = bool(body.get("include_unverified", False))
     allowed_email_statuses = ("verified", "risky", "guess") if include_guess else ("verified", "risky")
 
@@ -4923,10 +4955,10 @@ async def launch_campaign_api(campaign_id: str, request: Request):
         )
         candidates = [p for p in [await state.get_prospect(r["id"]) for r in rows] if p is not None]
 
-    if wanted_tags:
+    if wanted_tag_set:
         candidates = [
             p for p in candidates
-            if wanted_tags & {t.strip().lower() for t in (getattr(p, "tags", "") or "").split(",") if t.strip()}
+            if wanted_tag_set & {t.strip().lower() for t in (getattr(p, "tags", "") or "").split(",") if t.strip()}
         ]
 
     dnc = _live_dnc_entries()
@@ -4935,8 +4967,33 @@ async def launch_campaign_api(campaign_id: str, request: Request):
     queued_prospects = 0
     queued_emails = 0
     skipped = 0
+    skipped_unverified = 0
     variant_counts = {"A": 0, "B": 0}
     now = datetime.now(timezone.utc).replace(tzinfo=None)
+
+    if not include_guess and not explicit_ids:
+        guess_params = [f"%{t}%" for t in wanted_tags] if wanted_tags else []
+        guess_rows = await query_db(
+            f"SELECT p.id, p.email, p.tags FROM prospects p WHERE p.email != '' "
+            f"AND p.status IN ('new', 'queued') AND COALESCE(p.email_status, 'guess') = 'guess' "
+            f"AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.prospect_id = p.id AND o.kind = 'sequence' "
+            f"AND o.status IN ('pending_review', 'approved', 'sending')) "
+            f"{tag_clauses}",
+            tuple(guess_params),
+        )
+        if wanted_tag_set:
+            guess_rows = [
+                r for r in guess_rows
+                if wanted_tag_set & {t.strip().lower() for t in (r.get("tags") or "").split(",") if t.strip()}
+            ]
+        guess_emails = [(r.get("email") or "").strip().lower() for r in guess_rows if r.get("email")]
+        guess_suppressed = await state.suppressed_among(guess_emails) if guess_emails else set()
+        skipped_unverified = sum(
+            1 for r in guess_rows
+            if (em := (r.get("email") or "").strip().lower())
+            and em not in guess_suppressed
+            and not do_not_contact_match(em, dnc)
+        )
 
     for idx, prospect in enumerate(candidates):
         email = (prospect.email or "").strip().lower()
@@ -4945,6 +5002,8 @@ async def launch_campaign_api(campaign_id: str, request: Request):
             continue
         if (prospect.email_status or "guess").lower() not in allowed_email_statuses:
             skipped += 1
+            if not include_guess and (prospect.email_status or "guess").lower() == "guess":
+                skipped_unverified += 1
             continue
 
         cum_days = 0
@@ -5001,6 +5060,7 @@ async def launch_campaign_api(campaign_id: str, request: Request):
             "queued_prospects": queued_prospects,
             "queued_emails": queued_emails,
             "skipped": skipped,
+            "skipped_unverified": skipped_unverified,
             "ab_split": variant_counts,
         },
     )
@@ -5011,6 +5071,7 @@ async def launch_campaign_api(campaign_id: str, request: Request):
         "queued_prospects": queued_prospects,
         "queued_emails": queued_emails,
         "skipped": skipped,
+        "skipped_unverified": skipped_unverified,
         "ab_split": variant_counts,
     }
 
@@ -5642,7 +5703,7 @@ async def _awaiting_reply() -> list[dict]:
         "p.status AS prospect_status FROM outbox o "
         "JOIN prospects p ON p.id = o.prospect_id "
         "WHERE o.kind = 'sequence' AND o.status = 'sent' "
-        "AND p.status NOT IN ('replied', 'opted_out', 'lost', 'meeting', 'closed') "
+        "AND p.status NOT IN ('replied', 'interested', 'accepted_offer', 'opted_out', 'lost', 'meeting', 'closed') "
         "AND COALESCE(p.email_status, '') != 'invalid' "
         "AND NOT EXISTS (SELECT 1 FROM conversations c JOIN prospects q ON q.id = c.prospect_id "
         "WHERE q.id = p.id OR (q.company_id = p.company_id AND COALESCE(p.company_id, '') != '')) "
@@ -6311,8 +6372,8 @@ STALE_RUN_SECONDS = 900
 # Contact-finding has no run row; a recent prospects_checked_at means it is active.
 CONTACT_ACTIVE_SECONDS = 180
 # Moved on from "waiting to be emailed" (opted_out too: never offered again).
-SENT_STATUSES = ("contacted", "replied", "meeting", "closed", "lost", "opted_out")
-REPLY_STATUSES = ("replied", "meeting", "closed")
+SENT_STATUSES = ("contacted", "replied", "interested", "accepted_offer", "meeting", "closed", "lost", "opted_out")
+REPLY_STATUSES = ("replied", "interested", "accepted_offer", "meeting", "closed")
 
 
 def _eta_text(minutes) -> str:
@@ -9131,7 +9192,7 @@ async def get_enrichment_columns():
                 }
 
     recent_rows = await query_db(
-        "SELECT id, name, domain, industry FROM companies ORDER BY created_at DESC LIMIT 50"
+        "SELECT id, name, domain, industry FROM companies ORDER BY created_at DESC LIMIT 200"
     )
     for r in recent_rows:
         cid = str(r.get("id") or "")

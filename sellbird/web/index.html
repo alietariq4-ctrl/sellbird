@@ -16,7 +16,7 @@
 <!-- One icon set: 24px grid, 1.75 stroke, currentColor. -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
-    <symbol id="i-company" viewBox="0 0 24 24"><path d="M4 21V8l8-5 8 5v13"/><path d="M9 21v-6h6v6"/><path d="M4 21h16"/></symbol>
+    <symbol id="i-company" viewBox="0 0 24 24"><path d="M3 21h18"/><path d="M5 21V7l7-4v18"/><path d="M12 10h7v11"/><path d="M8.5 9.5h.01M8.5 13h.01M8.5 16.5h.01M15.5 13.5h.01M15.5 17h.01"/></symbol>
     <symbol id="i-today" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9v11h13V9"/><path d="M10 20v-5h4v5"/></symbol>
     <symbol id="i-signals" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19.1 4.9a10 10 0 0 1 0 14.2M4.9 19.1a10 10 0 0 1 0-14.2"/></symbol>
     <symbol id="i-discover" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
@@ -24,6 +24,7 @@
     <symbol id="i-contacts" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.2a6.5 6.5 0 0 1 3.5 5.8"/></symbol>
     <symbol id="i-campaigns" viewBox="0 0 24 24"><path d="M21 3 10 14"/><path d="M21 3 14.5 21l-4.5-7-7-4.5z"/></symbol>
     <symbol id="i-inboxes" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></symbol>
+    <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" stroke-width="1.5"/><path d="m3.5 7 8.5 6 8.5-6" stroke-width="1.5"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
@@ -113,7 +114,7 @@
     <div class="nav-group" data-nav-group="workspace">
       <button type="button" class="nav-group-toggle" aria-expanded="true" onclick="toggleNavGroup(this)"><span>Workspace</span><svg class="icon nav-chev" aria-hidden="true"><use href="#i-chevron"/></svg></button>
       <div class="nav-items">
-        <button type="button" data-tab="company" title="Your company" onclick="showTab('company', this)"><svg class="icon" aria-hidden="true"><use href="#i-company"/></svg><span class="label">Your company</span><span class="nav-count" id="nav-company"></span></button>
+        <button type="button" data-tab="company" title="Your Company &amp; Offer" onclick="showTab('company', this)"><svg class="icon" aria-hidden="true"><use href="#i-company"/></svg><span class="label">Your Company &amp; Offer</span><span class="nav-count" id="nav-company"></span></button>
         <button type="button" data-tab="settings" title="Settings" onclick="showTab('settings', this)"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span class="label">Settings</span></button>
         <button type="button" data-tab="help" title="Help" onclick="showTab('help', this)"><svg class="icon" aria-hidden="true"><use href="#i-help"/></svg><span class="label">Help</span></button>
         <button type="button" title="Product Tour" onclick="window.open('/static/welcome.html', '_blank', 'noopener')"><svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg><span class="label">Product Tour</span></button>
@@ -262,7 +263,7 @@
 <div id="company" class="section">
   <div class="section-head">
     <div>
-      <h1>Your company</h1>
+      <h1>Your Company &amp; Offer</h1>
       <p>What you sell, who you sell to, the offer every first email ends with, and who it’s from.</p>
     </div>
   </div>
@@ -299,8 +300,8 @@
 <div id="discover" class="section">
   <div class="section-head">
     <div>
-      <h1>Lead Finder</h1>
-      <p>Search any business vertical and location using $0 keyless or API sources, and extract verified leads straight into Companies &amp; Contacts.</p>
+      <h1>Discover</h1>
+      <p>Lead Finder across $0 keyless or API sources: extract verified leads straight into Companies &amp; Contacts.</p>
     </div>
   </div>
   <div id="discover-profile"></div>
@@ -410,6 +411,7 @@
         <summary class="btn btn-secondary btn-sm"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Export</summary>
         <div class="more-menu" role="menu">
           <button type="button" class="more-item" role="menuitem" onclick="downloadCsv('/api/export/prospects.csv', 'prospects.csv', this);var d=this.closest('details');if(d)d.open=false;">Export deliverable</button>
+          <button type="button" class="more-item" role="menuitem" onclick="exportFilteredProspectsCsv(this);var d=this.closest('details');if(d)d.open=false;">Export Filtered CSV</button>
           <button type="button" class="more-item" role="menuitem" onclick="downloadCsv('/api/export/prospects.csv?all=true', 'prospects-all.csv', this);var d=this.closest('details');if(d)d.open=false;">Export all</button>
         </div>
       </details>
@@ -606,8 +608,8 @@
         <label class="form-label" for="ac-status">Deliverability</label>
         <select class="form-input" id="ac-status">
           <option value="verified" selected>Verified</option>
-          <option value="risky">Risky</option>
-          <option value="guess">Guess</option>
+          <option value="risky">Catch-all</option>
+          <option value="guess">Pattern Guess</option>
         </select>
       </div>
     </div>
@@ -645,7 +647,24 @@
     <div class="form-row">
       <div class="form-group">
         <label class="form-label" for="cb-framework">Copywriting framework / angle</label>
-        <input type="text" class="form-input" id="cb-framework" placeholder="PAS, AIDA, Direct Value..." autocomplete="off">
+        <select class="form-input" id="cb-framework" onchange="toggleCustomFrameworkInput(this.value)">
+          <option value="">Auto (Thompson Bandit / Built-in)</option>
+          <optgroup label="Bandit Presets">
+            <option value="pas">PAS: Problem, Agitate, Solve (pas)</option>
+            <option value="bab">BAB: Before, After, Bridge (bab)</option>
+            <option value="direct_offer">Direct Offer (direct_offer)</option>
+            <option value="question_lead">Question Lead (question_lead)</option>
+          </optgroup>
+          <optgroup label="Structured Angles">
+            <option value="problem_agitate_solve">Problem, Agitate, Solve (problem_agitate_solve)</option>
+            <option value="signal_observation">Signal Observation (signal_observation)</option>
+            <option value="before_after_bridge">Before, After, Bridge (before_after_bridge)</option>
+            <option value="question_hook">Question Hook (question_hook)</option>
+            <option value="case_study_proof">Case Study Proof (case_study_proof)</option>
+          </optgroup>
+          <option value="__custom__">Custom framework…</option>
+        </select>
+        <input type="text" class="form-input" id="cb-framework-custom" aria-label="Custom framework key or angle" placeholder="Enter custom framework key or angle…" autocomplete="off" style="display:none;margin-top:8px">
       </div>
       <div class="form-group">
         <label class="form-label" for="cb-goal">Offer / campaign goal (for AI step drafter)</label>
@@ -708,6 +727,14 @@
         </div>
       </div>
     </details>
+    <div class="form-group" style="margin-top:12px">
+      <label class="form-label">Sender Pool (Inboxes) <span class="hint muted">Leave unchecked to rotate across all active inboxes</span></label>
+      <div id="cb-inboxes" class="cb-inboxes-grid"></div>
+    </div>
+    <div id="cb-feedback-box" class="cd-feedback-box" style="display:none"></div>
+    <div class="cb-launch-opts">
+      <label class="check-line"><input type="checkbox" id="cb-include-unverified"> Include Unverified / Pattern-Guess emails when launching</label>
+    </div>
   </div>
   <div class="modal-foot">
     <button class="btn btn-secondary" onclick="closeCampaignBuilderModal()">Cancel</button>
@@ -744,8 +771,9 @@
       <div class="form-group"><label class="form-label" for="cd-email-status">Deliverability</label>
         <select class="form-input" id="cd-email-status">
           <option value="verified">Verified</option>
-          <option value="risky">Risky</option>
-          <option value="guess">Guess</option>
+          <option value="risky">Catch-all</option>
+          <option value="guess">Pattern Guess</option>
+          <option value="unknown">Unverified</option>
           <option value="invalid">Invalid</option>
         </select></div>
       <div class="form-group"><label class="form-label" for="cd-status">Pipeline status</label>
@@ -804,9 +832,11 @@
     <div id="cd-notes-pane" class="cd-history-box" style="display:none"></div>
     <div id="cd-tasks-pane" class="cd-history-box" style="display:none"></div>
     <div id="cd-lists-pane" class="cd-history-box" style="display:none"></div>
+    <div id="cd-feedback-box" class="cd-feedback-box"></div>
   </div>
   <div class="modal-foot">
     <button class="btn btn-secondary" id="cd-enrich-btn" onclick="enrichEditingContact(this)" title="Verify email &amp; inspect company website">Waterfall Enrich</button>
+    <button type="button" class="btn btn-secondary" id="cd-undo-optout-btn" style="display:none" onclick="undoOptOutFromDetail(this)">Undo Opt-Out</button>
     <div style="flex:1"></div>
     <button class="btn btn-secondary" onclick="closeContactDetailModal()">Close</button>
     <button class="btn btn-primary" id="cd-save-btn" onclick="saveContactDetail(this)">Save Changes</button>
@@ -992,8 +1022,8 @@
 <div id="enrichment" class="section">
   <div class="section-head">
     <div>
-      <h1>AI Data Enrichment Matrix</h1>
-      <p>Extract custom structured intelligence across every company with source citations and CSV export.</p>
+      <h1>AI Enrichment</h1>
+      <p>Extract custom structured intelligence across every discovered company with source citations and CSV export.</p>
     </div>
     <div class="page-actions">
       <button type="button" class="btn btn-secondary btn-sm" onclick="openAddColumnModal()">+ Add AI Column</button>
@@ -1007,6 +1037,17 @@
       <div>
         <h2>Enriched Company Data Matrix</h2>
         <p class="desc" id="enrichment-run-status">Processes un-enriched companies and prospects across your custom AI columns.</p>
+      </div>
+      <div class="enr-toolbar">
+        <input type="search" class="form-input" id="enrichment-search" aria-label="Filter enrichment matrix" placeholder="Filter companies, domains, or values…" oninput="setEnrichmentQuery(this.value)">
+        <label class="enr-limit-label" for="enrichment-batch-limit">
+          <span class="hint">Batch limit</span>
+          <select class="form-input" id="enrichment-batch-limit" aria-label="Batch enrichment company limit">
+            <option value="10" selected>10 companies</option>
+            <option value="25">25 companies</option>
+            <option value="50">50 companies</option>
+          </select>
+        </label>
       </div>
     </div>
     <div id="clay-matrix-table">
@@ -1057,7 +1098,7 @@
 
 <!-- Usage -->
 <div id="usage" class="section">
-  <div class="section-head"><div><h1>Usage</h1><p>Model calls, tokens, and USD API spend by provider, agent and task. Subscription plans (Claude or Codex) track quota; API and Brain Router providers report dollar cost.</p></div></div>
+  <div class="section-head"><div><h1>Cost &amp; Usage</h1><p>Model calls, tokens, and USD API spend by provider, agent and task. Subscription plans (Claude or Codex) track quota; API and Brain Router providers report dollar cost.</p></div></div>
   <div id="usage-quota" class="card" style="display:none"></div>
   <div class="stats-grid" id="usage-stats"></div>
   <div class="card" id="usage-daily" style="display:none"></div>
@@ -1069,7 +1110,7 @@
   <div class="section-head">
     <div>
       <h1>Settings</h1>
-      <p>All keys stay local in <code>.env</code> and runtime config lives in <code>sellbird.local.yaml</code>.</p>
+      <p>All keys stay local in <code>.env</code> and settings sync cleanly with your workspace config.</p>
     </div>
   </div>
 
@@ -1088,7 +1129,7 @@
     </button>
     <button type="button" class="settings-sum-item" onclick="setSettingsSubtab('watch')">
       <span class="settings-sum-k">Email Verifiers</span>
-      <span class="settings-sum-v" id="settings-sum-verifiers">0 / 3 ready</span>
+      <span class="settings-sum-v" id="settings-sum-verifiers">0 / 5 ready</span>
     </button>
   </div>
 
@@ -1152,7 +1193,7 @@
       <div class="card settings-card ep-panel" data-ep-panel="smtp">
         <div class="settings-card-head">
           <div>
-          <div class="settings-card-title-row"><h2>SMTP + IMAP mailbox</h2> <span class="tag accent">Resend SMTP Ready</span></div>
+          <div class="settings-card-title-row"><h2>SMTP + IMAP mailbox</h2> <span class="badge t-good">Resend SMTP Ready</span></div>
             <p class="desc">Use <strong>Resend</strong> (3,000 free/mo for live tests &amp; domain sending) or any SMTP+IMAP mailbox (AgentMail, Fastmail, Workspace app password). Resend is outbound SMTP only.</p>
           </div>
           <button type="button" class="btn btn-secondary btn-sm" onclick="fillResendPreset()">Use Resend SMTP Preset</button>
@@ -1384,7 +1425,7 @@
       </div>
 
       <div class="card settings-save-bar">
-        <span class="hint">Compliance caps and schedule windows apply immediately on save to <code>sellbird.local.yaml</code>.</span>
+        <span class="hint">Compliance caps and schedule windows apply immediately on save to your workspace YAML config.</span>
         <button type="button" class="btn btn-primary btn-sm" id="comp-save-btn" onclick="saveComplianceSettings()">Save Compliance Rules</button>
       </div>
     </div>
@@ -1513,6 +1554,14 @@
           <div class="with-btn"><input type="password" class="form-input" id="serper-key" placeholder="2,500 free queries" autocomplete="off"><button type="button" class="btn btn-secondary" onclick="toggleVisibility('serper-key')">Show</button></div>
         </div>
         <div class="key-tile">
+          <div class="key-tile-head"><label class="form-label" for="scavio-key">Scavio API Key</label><span id="scavio-status" class="email-tag guess">not set</span></div>
+          <div class="with-btn"><input type="password" class="form-input" id="scavio-key" placeholder="Scavio Search + Maps API key" autocomplete="off"><button type="button" class="btn btn-secondary" onclick="toggleVisibility('scavio-key')">Show</button></div>
+        </div>
+        <div class="key-tile">
+          <div class="key-tile-head"><label class="form-label" for="tinyfish-key">TinyFish API Key</label><span id="tinyfish-status" class="email-tag guess">not set</span></div>
+          <div class="with-btn"><input type="password" class="form-input" id="tinyfish-key" placeholder="TinyFish browser agent key" autocomplete="off"><button type="button" class="btn btn-secondary" onclick="toggleVisibility('tinyfish-key')">Show</button></div>
+        </div>
+        <div class="key-tile">
           <div class="key-tile-head"><label class="form-label" for="tavily-key">Tavily Search Key</label><span id="tavily-status" class="email-tag guess">not set</span></div>
           <div class="with-btn"><input type="password" class="form-input" id="tavily-key" placeholder="tvly-..." autocomplete="off"><button type="button" class="btn btn-secondary" onclick="toggleVisibility('tavily-key')">Show</button></div>
         </div>
@@ -1535,6 +1584,7 @@
             <option value="http">Plain HTTP only</option>
             <option value="firecrawl">Firecrawl Cloud API</option>
           </select>
+          <label class="check-line" style="margin-top:4px"><input type="checkbox" id="fetch-render-js" checked> Render client-side JS when scraping (<code>FETCH_RENDER_JS</code>)</label>
         </div>
       </div>
       <div class="settings-card-foot">
@@ -1565,8 +1615,21 @@
       </div>
       <div class="key-tile-grid">
         <div class="key-tile">
+          <div class="key-tile-head"><label class="form-label" for="calendar-provider">Calendar Provider</label></div>
+          <select class="form-input" id="calendar-provider" aria-label="Calendar booking provider">
+            <option value="">Auto (detect configured)</option>
+            <option value="calcom">Cal.com</option>
+            <option value="google">Google Calendar</option>
+            <option value="microsoft">Microsoft 365 Calendar</option>
+          </select>
+        </div>
+        <div class="key-tile">
           <div class="key-tile-head"><label class="form-label" for="calcom-key">Cal.com API Key</label><span id="calcom-status" class="email-tag guess">not set</span></div>
           <div class="with-btn"><input type="password" class="form-input" id="calcom-key" placeholder="cal_live_..." autocomplete="off"><button type="button" class="btn btn-secondary" onclick="toggleVisibility('calcom-key')">Show</button></div>
+        </div>
+        <div class="key-tile">
+          <div class="key-tile-head"><label class="form-label" for="calcom-api-url">Cal.com API URL <span class="optional-tag">optional</span></label></div>
+          <input type="text" class="form-input" id="calcom-api-url" placeholder="https://api.cal.com/v2" autocomplete="off">
         </div>
         <div class="key-tile">
           <div class="key-tile-head"><label class="form-label" for="calcom-event-type-id">Cal.com Event Type ID</label></div>
@@ -1577,12 +1640,35 @@
           <div class="with-btn"><input type="password" class="form-input" id="calcom-webhook-secret" placeholder="Enter webhook signing secret" autocomplete="off"><button type="button" class="btn btn-secondary" onclick="toggleVisibility('calcom-webhook-secret')">Show</button></div>
         </div>
         <div class="key-tile">
+          <div class="key-tile-head"><label class="form-label" for="calcom-webhook-url">Cal.com Webhook URL</label><span class="tag">Copy endpoint</span></div>
+          <div class="with-btn">
+            <input type="text" class="form-input mono" id="calcom-webhook-url" readonly autocomplete="off" aria-label="Cal.com Webhook URL">
+            <button type="button" class="btn btn-secondary" onclick="copyCalcomWebhookUrl()">Copy</button>
+          </div>
+        </div>
+        <div class="key-tile">
+          <div class="key-tile-head"><label class="form-label" for="google-calendar-id">Google Calendar ID</label></div>
+          <input type="text" class="form-input" id="google-calendar-id" placeholder="primary or team@domain.com" autocomplete="off">
+        </div>
+        <div class="key-tile">
+          <div class="key-tile-head"><label class="form-label" for="google-calendar-access-token">Google Calendar Access Token</label><span id="google-calendar-status" class="email-tag guess">not set</span></div>
+          <div class="with-btn"><input type="password" class="form-input" id="google-calendar-access-token" placeholder="OAuth access token (ya29....)" autocomplete="off"><button type="button" class="btn btn-secondary" onclick="toggleVisibility('google-calendar-access-token')">Show</button></div>
+        </div>
+        <div class="key-tile">
+          <div class="key-tile-head"><label class="form-label" for="m365-calendar-access-token">M365 Calendar Access Token</label><span id="m365-calendar-status" class="email-tag guess">not set</span></div>
+          <div class="with-btn"><input type="password" class="form-input" id="m365-calendar-access-token" placeholder="Microsoft Graph access token" autocomplete="off"><button type="button" class="btn btn-secondary" onclick="toggleVisibility('m365-calendar-access-token')">Show</button></div>
+        </div>
+        <div class="key-tile">
           <div class="key-tile-head"><label class="form-label" for="twenty-url">Twenty CRM URL</label><span id="twenty-status" class="email-tag guess">not set</span></div>
           <input type="text" class="form-input" id="twenty-url" placeholder="https://twenty.example.com" autocomplete="off">
         </div>
         <div class="key-tile">
           <div class="key-tile-head"><label class="form-label" for="twenty-key">Twenty CRM API Key</label></div>
           <div class="with-btn"><input type="password" class="form-input" id="twenty-key" placeholder="Enter API key" autocomplete="off"><button type="button" class="btn btn-secondary" onclick="toggleVisibility('twenty-key')">Show</button></div>
+        </div>
+        <div class="key-tile">
+          <div class="key-tile-head"><label class="form-label" for="webhook-url">General Outbound Webhook URL</label><span id="webhook-url-status" class="email-tag guess">not set</span></div>
+          <div class="with-btn"><input type="password" class="form-input" id="webhook-url" placeholder="https://hooks.example.com/veloreach" autocomplete="off"><button type="button" class="btn btn-secondary" onclick="toggleVisibility('webhook-url')">Show</button></div>
         </div>
         <div class="key-tile">
           <div class="key-tile-head"><label class="form-label" for="telegram-token">Telegram Bot Token</label><span id="telegram-status" class="email-tag guess">not set</span></div>
@@ -1662,7 +1748,7 @@
         <div class="settings-card-head">
           <div>
           <div class="settings-card-title-row"><h2>Email Verifiers</h2> <span class="tag accent">$0 Self-Hosted or API</span></div>
-            <p class="desc">Validate found emails before sending so addresses don’t stay <span class="email-tag guess" style="margin:0">guess</span>. Connect self-hosted <b>Reacher</b> for $0 unlimited verification, or Reoon/ZeroBounce/Hunter.</p>
+            <p class="desc">Validate found emails before sending so addresses don’t stay <span class="email-tag guess" style="margin:0">pattern guess</span>. Connect self-hosted <b>Reacher</b> for $0 unlimited verification, or <b>Reoon</b>, <b>ZeroBounce</b>, <b>MillionVerifier</b>, and <b>Hunter</b>.</p>
           </div>
         </div>
         <div class="key-tile-grid">

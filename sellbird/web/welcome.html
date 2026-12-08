@@ -10,7 +10,7 @@
 <link rel="icon" href="/static/sellbird-mark.svg" type="image/svg+xml">
 <style>
 /* Hallmark · v2.0.0 · genre: modern-minimal · posture: restrained · hero: settled · nav: edge-aligned · footer: colophon · modes: light+dark */
-/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V4 · weakest: S, generic italic serif display, background square grid, uniform 6-card bento, and clipped 1280x800 fold; replaced with upright Archivo display, IBM Plex Sans + Mono, warm Alabaster/Obsidian tokens, hairline-divided asymmetric layout, and full-viewport hero framing */
+/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 · weakest: uniform boxed cards and excess vertical words across sec 2-4; replaced with interactive 5-node signal topology hero specimen, sticky-rail hairline capability ledger, unboxed 2px-divider editorial diff stage, recessed radial DNS gauge console with 6-row TXT matrix, and live JSON payload execution specimen */
 
 @font-face {
   font-family: 'Archivo';
@@ -103,6 +103,8 @@
   --color-wait-bg: rgba(227, 167, 59, 0.12);
   --color-wait-line: rgba(227, 167, 59, 0.30);
   --color-bad: #ea6c69;
+  --color-bad-bg: rgba(234, 108, 105, 0.13);
+  --color-bad-line: rgba(234, 108, 105, 0.32);
 
   --font-display: 'Archivo', 'Archivo Fallback', system-ui, sans-serif;
   --font-body: 'IBM Plex Sans', 'IBM Plex Sans Fallback', system-ui, sans-serif;
@@ -117,6 +119,7 @@
   --space-2xl: 48px;
   --space-3xl: 64px;
   --space-4xl: 80px;
+  --space-5xl: 112px;
 
   --radius-sm: 6px;
   --radius-md: 8px;
@@ -130,14 +133,14 @@
 }
 
 :root[data-theme="light"] {
-  --color-paper: #f1f3f6;
-  --color-surface: #f8f9fb;
-  --color-paper-2: #e6e9ef;
+  --color-paper: #eceff4;
+  --color-surface: #fcfdfe;
+  --color-paper-2: #e1e5ed;
   --color-ink: #15171c;
   --color-ink-2: #3a3f48;
   --color-muted: #4b515c;
-  --color-line: rgba(21, 23, 28, 0.11);
-  --color-line-strong: rgba(21, 23, 28, 0.20);
+  --color-line: rgba(21, 23, 28, 0.12);
+  --color-line-strong: rgba(21, 23, 28, 0.22);
   --color-accent: #b24622;
   --color-accent-hover: #96391a;
   --color-accent-ink: #fdfbf7;
@@ -150,6 +153,8 @@
   --color-wait-bg: rgba(180, 98, 12, 0.11);
   --color-wait-line: rgba(180, 98, 12, 0.30);
   --color-bad: #ad2222;
+  --color-bad-bg: rgba(173, 34, 34, 0.10);
+  --color-bad-line: rgba(173, 34, 34, 0.28);
   color-scheme: light;
 }
 
@@ -233,23 +238,47 @@ p { text-wrap: pretty; }
 .nav-rail {
   display: flex;
   align-items: center;
-  gap: var(--space-2xs);
-  padding: var(--space-2xs);
-  border-radius: var(--radius-md);
-  background: var(--color-paper-2);
+  gap: var(--space-xs);
   font-size: 14px;
   font-weight: 500;
   color: var(--color-ink-2);
 }
 .nav-rail a {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
   padding: var(--space-2xs) var(--space-sm);
-  border-radius: var(--radius-sm);
   white-space: nowrap;
-  transition: background-color 0.16s var(--ease), color 0.16s var(--ease);
+  transition: color 0.16s var(--ease);
 }
-.nav-rail a:hover {
-  background: var(--color-surface);
+.nav-rail a::after {
+  content: "";
+  position: absolute;
+  left: var(--space-sm);
+  right: var(--space-sm);
+  bottom: var(--space-2xs);
+  height: 1px;
+  background: var(--color-accent);
+  transform: scaleX(0);
+  transform-origin: right center;
+  transition: transform 0.28s var(--ease);
+}
+@media (hover: hover) {
+  .nav-rail a:hover { color: var(--color-ink); }
+  .nav-rail a:hover::after {
+    transform: scaleX(1);
+    transform-origin: left center;
+  }
+}
+.nav-rail a:focus-visible,
+.nav-rail a[aria-current="location"] {
   color: var(--color-ink);
+}
+.nav-rail a:focus-visible::after,
+.nav-rail a[aria-current="location"]::after {
+  transform: scaleX(1);
+  transform-origin: left center;
 }
 .topbar-cta {
   display: inline-flex;
@@ -274,15 +303,26 @@ p { text-wrap: pretty; }
   color: var(--color-muted);
   cursor: pointer;
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2xs);
   transition: background-color 0.16s var(--ease), color 0.16s var(--ease);
 }
-.theme-opt:hover { color: var(--color-ink); }
+.theme-opt svg { width: 14px; height: 14px; flex: none; }
+@media (hover: hover) {
+  .theme-opt:hover { color: var(--color-ink); }
+}
 .theme-opt[aria-pressed="true"] {
   background: var(--color-paper-2);
   color: var(--color-ink);
 }
 
+/* Interactive Buttons: GPU scaleX() wipe, zero box-shadow transitions */
 .btn {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -297,20 +337,46 @@ p { text-wrap: pretty; }
   color: var(--color-ink);
   white-space: nowrap;
   cursor: pointer;
-  transition: transform 0.16s var(--ease), border-color 0.16s var(--ease), background-color 0.16s var(--ease), color 0.16s var(--ease);
+  transition: transform 0.18s var(--ease), border-color 0.18s var(--ease), color 0.18s var(--ease);
+}
+:root[data-theme="light"] .btn:not(.btn-primary) { border-color: var(--color-ink-2); }
+.btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--color-paper-2);
+  transform: scaleX(0);
+  transform-origin: right center;
+  transition: transform 0.34s var(--ease);
 }
 .btn-quiet {
   min-height: 40px;
   font-size: 13.5px;
 }
-.btn:hover { border-color: var(--color-ink-2); background: var(--color-surface); }
+.topbar-cta .btn-quiet {
+  min-height: 38px;
+  border-color: var(--color-accent-fg);
+  color: var(--color-accent-fg);
+  font-weight: 600;
+}
+@media (hover: hover) {
+  .btn:hover { border-color: var(--color-ink-2); }
+  .btn:hover::before {
+    transform: scaleX(1);
+    transform-origin: left center;
+  }
+}
+.btn:focus-visible::before {
+  transform: scaleX(1);
+  transform-origin: left center;
+}
 .btn:active { transform: scale(0.985); }
 .btn:disabled,
-.btn[aria-disabled="true"],
 .lab-tab:disabled,
-.lab-tab[aria-disabled="true"],
+.trace-tab:disabled,
 .theme-opt:disabled {
-  opacity: 0.48;
+  opacity: 0.45;
   cursor: not-allowed;
   pointer-events: none;
 }
@@ -320,46 +386,33 @@ p { text-wrap: pretty; }
   color: var(--color-accent-ink);
   font-weight: 600;
 }
-.btn-primary:hover {
+.btn-primary::before {
   background: var(--color-accent-hover);
-  border-color: var(--color-accent-hover);
+}
+@media (hover: hover) {
+  .btn-primary:hover {
+    border-color: var(--color-accent-hover);
+  }
+}
+.btn-primary:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 2px;
 }
 
-/* Hero Split (Settled full-fold posture, clean ground) */
+/* Hero Split */
 .hero {
   position: relative;
   min-height: max(680px, calc(100dvh - 64px));
   display: flex;
   align-items: center;
-  padding: var(--space-xl) 0;
+  padding: var(--space-lg) 0 var(--space-2xl);
   border-top: 1px solid var(--color-line);
   border-bottom: 1px solid var(--color-line);
 }
 .hero > .wrap { width: 100%; }
-.hero-flow {
-  margin-top: var(--space-xl);
-  padding-top: var(--space-md);
-  border-top: 1px solid var(--color-line);
+.split-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: var(--space-sm);
-}
-.hero-flow-step {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2xs);
-  font-size: 12.5px;
-  color: var(--color-muted);
-}
-.hero-flow-step strong {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--color-ink-2);
-}
-.hero-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
   gap: var(--space-2xl);
   align-items: center;
 }
@@ -368,17 +421,17 @@ p { text-wrap: pretty; }
   font-family: var(--font-display);
   font-weight: 600;
   font-style: normal;
-  font-size: clamp(2.15rem, 3.35vw, 3.05rem);
-  line-height: 1.06;
-  letter-spacing: -0.025em;
+  font-size: clamp(2.4rem, 4.1vw, 3.625rem);
+  line-height: 1.04;
+  letter-spacing: -0.028em;
   color: var(--color-ink);
 }
 .hero-copy {
   margin: 0 0 var(--space-lg);
-  max-width: 48ch;
+  max-width: 46ch;
   font-size: 16.5px;
   color: var(--color-ink-2);
-  line-height: 1.55;
+  line-height: 1.5;
 }
 .hero-actions {
   display: flex;
@@ -397,7 +450,7 @@ p { text-wrap: pretty; }
   display: block;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 16px;
+  font-size: 15.5px;
   font-weight: 600;
   color: var(--color-ink);
 }
@@ -408,23 +461,61 @@ p { text-wrap: pretty; }
   margin-top: var(--space-2xs);
 }
 
-/* Telemetry Panel (flat hairline frame, zero nested cards) */
-.ledger-panel {
+/* Interactive Hero Specimen + 5-Node Topology SVG */
+.hero-specimen {
   background: var(--color-surface);
   border: 1px solid var(--color-line-strong);
   border-radius: var(--radius-lg);
   overflow: hidden;
 }
-.ledger-head {
+.specimen-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-lg);
+  border-bottom: 1px solid var(--color-line);
+}
+.specimen-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-sm);
-  padding: var(--space-md) var(--space-lg);
-  border-bottom: 1px solid var(--color-line);
-  font-size: 13px;
+}
+.specimen-title {
+  font-size: 13.5px;
   font-weight: 600;
   color: var(--color-ink-2);
+}
+.trace-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+  padding: var(--space-2xs);
+  border-radius: var(--radius-sm);
+  background: var(--color-paper-2);
+  border: 1px solid var(--color-line);
+}
+.trace-tab {
+  min-height: 32px;
+  padding: 0 var(--space-sm);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-ink-2);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.16s var(--ease), color 0.16s var(--ease), border-color 0.16s var(--ease);
+}
+@media (hover: hover) {
+  .trace-tab:hover { color: var(--color-ink); background: var(--color-surface); }
+}
+.trace-tab[aria-selected="true"] {
+  background: var(--color-surface);
+  border-color: var(--color-line-strong);
+  color: var(--color-ink);
+  font-weight: 600;
 }
 .status-chip {
   display: inline-flex;
@@ -432,7 +523,7 @@ p { text-wrap: pretty; }
   gap: var(--space-xs);
   padding: var(--space-2xs) var(--space-sm);
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
   background: var(--color-good-bg);
   color: var(--color-good);
@@ -442,25 +533,128 @@ p { text-wrap: pretty; }
   background: var(--color-wait-bg);
   color: var(--color-wait);
 }
+.specimen-diagram-wrap {
+  padding: var(--space-xl) var(--space-lg);
+  border-bottom: 1px solid var(--color-line);
+  background: var(--color-paper);
+}
+.hero-diagram {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.diag-rail {
+  stroke: var(--color-line-strong);
+  stroke-width: 1.5;
+  fill: none;
+}
+.diag-drop {
+  stroke: var(--color-line-strong);
+  stroke-width: 1.5;
+}
+.diag-pulse {
+  fill: none;
+  stroke: var(--color-good);
+  stroke-width: 2.5;
+  stroke-dasharray: 28 44;
+  stroke-linecap: round;
+  animation: signalPulse 1.7s linear infinite;
+}
+.diag-pulse-blocked {
+  display: none;
+  stroke: var(--color-wait);
+}
+.diag-node-box {
+  fill: var(--color-surface);
+  stroke: var(--color-line-strong);
+  stroke-width: 1;
+}
+.diag-node-pin {
+  fill: var(--color-good);
+}
+.diag-node-num {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  fill: var(--color-accent-fg);
+}
+.diag-node-lbl {
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 500;
+  fill: var(--color-ink);
+}
+.diag-gate-mark {
+  display: none;
+  stroke: var(--color-wait);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+.hero-specimen[data-trace="peakcloud"] .diag-pulse-clear {
+  stroke: var(--color-accent);
+}
+.hero-specimen[data-trace="peakcloud"] .diag-node-pin {
+  fill: var(--color-accent);
+}
+.hero-specimen[data-trace="northwind"] .diag-node-inbox .diag-node-box,
+.hero-specimen[data-trace="peakcloud"] .diag-node-inbox .diag-node-box {
+  stroke: var(--color-good);
+}
+.hero-specimen[data-trace="peakcloud"] .diag-node-inbox .diag-node-box {
+  stroke: var(--color-accent);
+}
+.hero-specimen[data-trace="blocked"] .diag-pulse-clear {
+  display: none;
+}
+.hero-specimen[data-trace="blocked"] .diag-pulse-blocked {
+  display: block;
+}
+.hero-specimen[data-trace="blocked"] .diag-node-pin {
+  fill: var(--color-wait);
+}
+.hero-specimen[data-trace="blocked"] .diag-node-inbox .diag-node-pin {
+  fill: var(--color-line-strong);
+}
+.hero-specimen[data-trace="blocked"] .diag-node-critic .diag-node-box {
+  stroke: var(--color-wait);
+}
+.hero-specimen[data-trace="blocked"] .diag-gate-mark {
+  display: block;
+}
+.hero-specimen[data-trace="blocked"] .diag-node-inbox {
+  opacity: 0.36;
+}
+.hero-specimen[data-trace="blocked"] .diag-node-inbox .diag-node-box {
+  stroke-dasharray: 3 3;
+}
+.hero-specimen.is-offscreen .diag-pulse {
+  animation-play-state: paused;
+}
+@keyframes signalPulse {
+  from { stroke-dashoffset: 72; }
+  to { stroke-dashoffset: 0; }
+}
+.specimen-rows {
+  display: flex;
+  flex-direction: column;
+}
 .ledger-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: 76px minmax(0, 1fr) auto;
   gap: var(--space-md);
   padding: var(--space-lg);
   border-bottom: 1px solid var(--color-line);
   align-items: center;
 }
 .ledger-row:last-child { border-bottom: 0; }
-.ledger-title {
-  font-size: 14px;
+.ledger-key {
+  font-size: 13px;
   font-weight: 600;
-  color: var(--color-ink);
-}
-.ledger-sub {
-  font-family: var(--font-mono);
-  font-size: 12.5px;
   color: var(--color-muted);
-  margin-top: var(--space-2xs);
+}
+.ledger-val {
+  font-size: 13.5px;
+  color: var(--color-ink);
   overflow-wrap: break-word;
 }
 .ledger-score {
@@ -471,15 +665,17 @@ p { text-wrap: pretty; }
   color: var(--color-ink);
   white-space: nowrap;
 }
+.ledger-score.good { color: var(--color-good); }
+.ledger-score.wait { color: var(--color-wait); }
 
 /* Sections & Surface Alternation */
 .band {
   padding: var(--space-4xl) 0;
   border-bottom: 1px solid var(--color-line);
 }
-.band-alt {
-  background: var(--color-paper-2);
-}
+.band-alt { background: var(--color-paper-2); }
+.band-roomy { padding: var(--space-5xl) 0; }
+.band-arch { padding: var(--space-5xl) 0 var(--space-4xl); }
 .js-ready .band.reveal {
   opacity: 1;
   transform: translateY(0);
@@ -497,90 +693,131 @@ p { text-wrap: pretty; }
   justify-content: space-between;
   gap: var(--space-lg);
   flex-wrap: wrap;
-  margin-bottom: var(--space-2xl);
+  margin-bottom: var(--space-3xl);
 }
-.band-head h2 {
+.band-head h2,
+.cap-rail h2,
+.closing h2 {
   margin: 0;
   max-width: 24ch;
   font-family: var(--font-display);
   font-weight: 600;
-  font-size: clamp(1.85rem, 2.9vw, 2.625rem);
-  line-height: 1.1;
+  font-size: clamp(2rem, 3.2vw, 2.85rem);
+  line-height: 1.08;
   letter-spacing: -0.025em;
 }
 .band-head p {
   margin: 0;
   max-width: 46ch;
   color: var(--color-ink-2);
-  font-size: 15px;
+  font-size: 15.5px;
 }
 
-/* Capabilities Asymmetric 12-Column Editorial Index */
-.cap-layout {
+/* Section 2: Sticky-Rail Editorial Ledger */
+.cap-split {
   display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: var(--space-xl) var(--space-lg);
-  counter-reset: cap;
+  grid-template-columns: minmax(0, 0.84fr) minmax(0, 1.16fr);
+  gap: var(--space-2xl);
+  align-items: start;
 }
-.cap-item {
-  padding-top: var(--space-lg);
-  border-top: 1px solid var(--color-line-strong);
+.cap-rail {
+  position: sticky;
+  top: 88px;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
   gap: var(--space-md);
+}
+.cap-row:first-child {
+  padding-top: var(--space-md);
+}
+.cap-lead {
+  margin: 0;
+  max-width: 34ch;
+  font-size: 16px;
+  color: var(--color-ink-2);
+}
+.cap-stack {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--color-muted);
+  padding-top: var(--space-sm);
+  border-top: 1px solid var(--color-line-strong);
+  max-width: 32ch;
+}
+.cap-ledger {
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--color-line-strong);
+  counter-reset: cap;
+}
+.cap-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  gap: var(--space-md);
+  align-items: baseline;
+  padding: var(--space-lg) 0;
+  border-top: 1px solid var(--color-line-strong);
   counter-increment: cap;
 }
-.cap-item > div::before {
+.cap-row::before {
   content: "0" counter(cap);
-  display: block;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
-  color: var(--color-accent);
-  margin-bottom: var(--space-xs);
+  color: var(--color-accent-fg);
 }
-.cap-wide { grid-column: span 7; }
-.cap-narrow { grid-column: span 5; }
-.cap-item h3 {
-  margin: 0 0 var(--space-xs);
-  font-size: 18px;
+.cap-row-main h3 {
+  margin: 0 0 var(--space-2xs);
+  font-size: 17px;
   font-weight: 600;
   letter-spacing: -0.015em;
   color: var(--color-ink);
 }
-.cap-item p {
+.cap-row-main p {
   margin: 0;
-  max-width: 60ch;
   font-size: 14.5px;
   color: var(--color-ink-2);
-  line-height: 1.55;
+  max-width: 52ch;
 }
 .cap-spec {
-  font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: var(--color-muted);
+  white-space: nowrap;
 }
 
-/* Interactive Cold Email Quality Comparator & Simulator */
-.lab-shell {
-  background: var(--color-surface);
-  border: 1px solid var(--color-line-strong);
-  border-radius: var(--radius-lg);
-  overflow: hidden;
+/* Section 3: Open Editorial Diff Stage (unboxed) */
+.lab-stage {
+  border-top: 2px solid var(--color-line-strong);
+  padding-top: var(--space-xl);
 }
-.lab-bar {
+.lab-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-lg);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-3xl);
+}
+.lab-head h2 {
+  margin: 0 0 var(--space-xs);
+  max-width: 22ch;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: clamp(2rem, 3.2vw, 2.85rem);
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+}
+.lab-head p {
+  margin: 0;
+  color: var(--color-ink-2);
+  font-size: 15.5px;
+  max-width: 46ch;
+}
+.lab-controls {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-sm);
   flex-wrap: wrap;
-  padding: var(--space-md) var(--space-lg);
-  border-bottom: 1px solid var(--color-line);
-  background: var(--color-paper-2);
-}
-.band-alt .lab-bar {
-  background: var(--color-surface);
 }
 .lab-tabs {
   display: inline-flex;
@@ -588,9 +825,9 @@ p { text-wrap: pretty; }
   flex-wrap: wrap;
 }
 .lab-tab {
-  min-height: 36px;
+  min-height: 44px;
   padding: 0 var(--space-md);
-  border: 1px solid transparent;
+  border: 1px solid var(--color-line-strong);
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--color-ink-2);
@@ -600,7 +837,9 @@ p { text-wrap: pretty; }
   white-space: nowrap;
   transition: background-color 0.16s var(--ease), color 0.16s var(--ease), border-color 0.16s var(--ease);
 }
-.lab-tab:hover { color: var(--color-ink); background: var(--color-surface); }
+@media (hover: hover) {
+  .lab-tab:hover { color: var(--color-ink); background: var(--color-surface); }
+}
 .lab-tab[aria-selected="true"], .lab-tab[aria-pressed="true"] {
   background: var(--color-accent-soft);
   border-color: var(--color-accent);
@@ -609,15 +848,21 @@ p { text-wrap: pretty; }
 }
 .lab-body {
   display: grid;
-  grid-template-columns: minmax(0, 1.32fr) minmax(0, 0.88fr);
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.9fr);
+  gap: var(--space-2xl);
+  align-items: start;
 }
 .lab-draft {
-  padding: var(--space-lg);
-  border-right: 1px solid var(--color-line);
+  padding: var(--space-xs) 0 var(--space-xs) var(--space-xl);
+  box-shadow: inset 2px 0 0 var(--color-good);
+  transition: box-shadow 0.22s var(--ease);
+}
+.lab-draft.is-slop {
+  box-shadow: inset 2px 0 0 var(--color-bad);
 }
 .lab-subj {
   font-family: var(--font-mono);
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 500;
   color: var(--color-ink);
   padding-bottom: var(--space-md);
@@ -625,17 +870,29 @@ p { text-wrap: pretty; }
   border-bottom: 1px solid var(--color-line);
 }
 .lab-copy {
-  font-size: 15px;
+  font-size: 15.5px;
   line-height: 1.65;
   color: var(--color-ink-2);
   white-space: pre-line;
-  max-width: 62ch;
+  max-width: 60ch;
+}
+mark.tok-signal {
+  background: var(--color-good-bg);
+  color: var(--color-good);
+  padding: 1px var(--space-2xs);
+  border-radius: 4px;
+}
+mark.tok-slop {
+  background: var(--color-bad-bg);
+  color: var(--color-bad);
+  padding: 1px var(--space-2xs);
+  border-radius: 4px;
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
 }
 .lab-diag {
-  padding: var(--space-lg);
   display: flex;
   flex-direction: column;
-  justify-content: flex-start;
   gap: var(--space-md);
 }
 .diag-meters {
@@ -647,12 +904,18 @@ p { text-wrap: pretty; }
 }
 .diag-meter-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 96px;
+  grid-template-columns: minmax(0, 1fr) 88px 36px;
   align-items: center;
-  gap: var(--space-sm);
-  font-family: var(--font-mono);
-  font-size: 12px;
+  gap: var(--space-xs);
+  font-size: 13px;
   color: var(--color-ink-2);
+}
+.diag-meter-pct {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  text-align: right;
+  color: var(--color-muted);
 }
 .diag-meter-track {
   height: 5px;
@@ -695,68 +958,142 @@ p { text-wrap: pretty; }
   border-top: 1px solid var(--color-line);
 }
 
-/* Deliverability Simulator (hairline-divided strip, zero nested card boxes) */
-.sim-body {
-  padding: var(--space-lg);
+/* Section 4: Recessed DNS & Radial Gauge Console */
+.sim-console {
+  display: grid;
+  grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.12fr);
+  gap: var(--space-2xl);
+  align-items: start;
+}
+.sim-left {
   display: flex;
   flex-direction: column;
   gap: var(--space-lg);
 }
-.sim-top {
+.sim-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+.sim-stack .lab-tab {
+  min-height: 48px;
+  width: 100%;
+  text-align: left;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-md);
+  background: var(--color-surface);
+}
+.sim-stack .lab-tab[aria-pressed="true"] {
+  background: var(--color-accent-soft);
+}
+.sim-gauge-panel {
+  background: var(--color-surface);
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-lg);
+  padding: var(--space-lg);
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: var(--space-lg);
+  align-items: center;
+}
+.sim-gauge-chart {
+  display: block;
+  width: 120px;
+  height: 120px;
+}
+.gauge-track {
+  fill: none;
+  stroke: var(--color-line-strong);
+  stroke-width: 8;
+}
+.gauge-arc {
+  fill: none;
+  stroke: var(--color-good);
+  stroke-width: 8;
+  stroke-linecap: round;
+  transform: rotate(-90deg);
+  transform-origin: 60px 60px;
+  transition: stroke-dashoffset 0.55s var(--ease), stroke 0.25s var(--ease);
+}
+.gauge-arc.is-wait { stroke: var(--color-wait); }
+.gauge-center-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 26px;
+  font-weight: 600;
+  fill: var(--color-ink);
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+.sim-readout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+.sim-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
   flex-wrap: wrap;
 }
 .sim-summary {
-  font-size: 14.5px;
+  font-size: 14px;
   color: var(--color-ink-2);
-  margin-top: var(--space-xs);
-  max-width: 62ch;
+  margin: 0;
+  max-width: 44ch;
 }
-.sim-meter-track {
-  height: 6px;
-  width: 100%;
-  border-radius: var(--radius-pill);
-  background: var(--color-line-strong);
+.sim-right {
+  background: var(--color-surface);
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-lg);
   overflow: hidden;
 }
-.sim-meter-fill {
-  height: 100%;
+.dns-table {
   width: 100%;
-  background: var(--color-good);
-  transform-origin: left;
-  transform: scaleX(0.94);
-  transition: transform 0.35s var(--ease), background-color 0.25s ease;
+  border-collapse: collapse;
+  font-size: 13.5px;
 }
-.sim-meter-fill.is-wait { background: var(--color-wait); }
-.sim-checks {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  border-top: 1px solid var(--color-line);
-  padding-top: var(--space-md);
-  gap: var(--space-md);
+.dns-table th,
+.dns-table td {
+  text-align: left;
+  padding: var(--space-sm) var(--space-md);
+  border-bottom: 1px solid var(--color-line);
+  vertical-align: top;
 }
-.sim-pill {
+.dns-table th {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-muted);
+  background: var(--color-paper);
+}
+.dns-table tr:last-child td { border-bottom: 0; }
+.dns-rec {
+  font-weight: 600;
+  color: var(--color-ink);
+  white-space: nowrap;
+}
+.dns-state {
   font-family: var(--font-mono);
-  font-size: 13px;
-  padding-left: var(--space-md);
-  border-left: 1px solid var(--color-line);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
 }
-.sim-pill:first-child {
-  padding-left: 0;
-  border-left: 0;
+.dns-state.ok { color: var(--color-good); }
+.dns-state.warn { color: var(--color-wait); }
+.dns-val {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--color-ink-2);
+  overflow-wrap: anywhere;
 }
-.sim-pill b { display: block; color: var(--color-ink); margin-bottom: var(--space-2xs); font-weight: 600; }
-.sim-pill span.ok { color: var(--color-good); }
-.sim-pill span.warn { color: var(--color-wait); }
 
-/* Interactive 5-Stage Pipeline Choreography (Open ledger index + framed spec card) */
+/* Section 5: Stage Execution Specimen */
 .pipe-grid {
   display: grid;
-  grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.12fr);
-  gap: var(--space-xl);
+  grid-template-columns: minmax(0, 0.86fr) minmax(0, 1.14fr);
+  gap: var(--space-2xl);
   align-items: start;
 }
 .pipe-steps {
@@ -768,10 +1105,10 @@ p { text-wrap: pretty; }
   width: 100%;
   text-align: left;
   background: transparent;
-  border: none;
+  border: 0;
   border-top: 1px solid var(--color-line);
   border-radius: 0;
-  padding: var(--space-md) var(--space-sm);
+  padding: var(--space-sm);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -780,15 +1117,13 @@ p { text-wrap: pretty; }
   white-space: nowrap;
   transition: background-color 0.16s var(--ease), color 0.16s var(--ease);
 }
-.pipe-step:hover {
-  background: var(--color-surface);
+@media (hover: hover) {
+  .pipe-step:hover { background: var(--color-surface); }
 }
-.pipe-step.active {
-  background: var(--color-accent-soft);
-}
+.pipe-step.active { background: var(--color-accent-soft); }
 .pipe-step.active .pipe-step-name { color: var(--color-accent-fg); }
 .pipe-step-name { font-size: 15px; font-weight: 600; color: var(--color-ink); }
-.pipe-step-role { font-family: var(--font-mono); font-size: 12.5px; color: var(--color-muted); }
+.pipe-step-role { font-size: 13px; color: var(--color-muted); }
 .pipe-detail {
   background: var(--color-surface);
   border: 1px solid var(--color-line-strong);
@@ -796,17 +1131,41 @@ p { text-wrap: pretty; }
   padding: var(--space-lg);
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  gap: var(--space-md);
 }
+.pipe-bus {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-xs);
+  padding-bottom: var(--space-md);
+  border-bottom: 1px solid var(--color-line);
+}
+.pipe-bus-node {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--color-muted);
+}
+.pipe-bus-bar {
+  display: block;
+  height: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--color-line-strong);
+}
+.pipe-bus-node.is-done .pipe-bus-bar { background: var(--color-good); }
+.pipe-bus-node.is-now { color: var(--color-accent-fg); font-weight: 600; }
+.pipe-bus-node.is-now .pipe-bus-bar { background: var(--color-accent); }
 .pipe-detail h3 {
-  margin: 0 0 var(--space-sm);
+  margin: 0;
   font-family: var(--font-display);
   font-weight: 600;
   font-size: 26px;
   letter-spacing: -0.02em;
 }
 .pipe-detail p {
-  margin: 0 0 var(--space-lg);
+  margin: 0;
   color: var(--color-ink-2);
   font-size: 15px;
   max-width: 58ch;
@@ -817,11 +1176,22 @@ p { text-wrap: pretty; }
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm);
+  gap: var(--space-xs);
   border-top: 1px solid var(--color-line);
-  font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: 13.5px;
   color: var(--color-ink-2);
+}
+.pipe-artifact {
+  margin: 0;
+  padding: var(--space-md);
+  background: var(--color-paper);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--color-ink);
+  overflow-x: auto;
 }
 
 /* Closing */
@@ -836,13 +1206,7 @@ p { text-wrap: pretty; }
   gap: var(--space-lg);
   flex-wrap: wrap;
 }
-.closing h2 {
-  margin: 0 0 var(--space-xs);
-  font-family: var(--font-display);
-  font-weight: 600;
-  font-size: clamp(1.85rem, 2.9vw, 2.625rem);
-  letter-spacing: -0.025em;
-}
+.closing h2 { margin: 0 0 var(--space-xs); }
 .closing p { margin: 0; color: var(--color-ink-2); max-width: 52ch; font-size: 15.5px; }
 .footer-bar {
   border-top: 1px solid var(--color-line);
@@ -855,19 +1219,13 @@ p { text-wrap: pretty; }
   color: var(--color-muted);
 }
 
-.mobile-subnav {
-  display: none;
-}
+.mobile-subnav { display: none; }
 @media (max-width: 900px) {
-  .hero { min-height: auto; padding: var(--space-xl) 0; }
-  .hero-grid, .lab-body, .pipe-grid, .sim-checks {
+  .hero { min-height: auto; padding: var(--space-lg) 0 var(--space-xl); }
+  .split-grid, .cap-split, .lab-body, .sim-console, .pipe-grid {
     grid-template-columns: 1fr;
   }
-  .hero-flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .cap-wide, .cap-narrow { grid-column: span 12; }
-  .lab-draft { border-right: 0; border-bottom: 1px solid var(--color-line); }
-  .sim-pill { padding-left: 0; border-left: 0; padding-top: var(--space-sm); border-top: 1px solid var(--color-line); }
-  .sim-pill:first-child { padding-top: 0; border-top: 0; }
+  .cap-rail { position: static; }
   .nav-rail { display: none; }
   .mobile-subnav {
     display: flex;
@@ -875,35 +1233,58 @@ p { text-wrap: pretty; }
     gap: var(--space-xs);
     overflow-x: auto;
     scrollbar-width: none;
-    padding: var(--space-xs) var(--space-md);
+    padding: 0 var(--space-md);
     border-top: 1px solid var(--color-line);
     background: var(--color-paper-2);
   }
   .mobile-subnav a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
     font-size: 13px;
     font-weight: 500;
     color: var(--color-ink-2);
     white-space: nowrap;
-    padding: var(--space-2xs) var(--space-xs);
+    padding: 0 var(--space-xs);
+  }
+  .mobile-subnav a[aria-current="location"] {
+    color: var(--color-accent-fg);
+    font-weight: 600;
   }
 }
 @media (max-width: 520px) {
   .wrap { padding: 0 var(--space-md); }
-  .hero { padding: var(--space-lg) 0; }
-  .hero h1 { font-size: 1.75rem; }
-  .hero-metrics, .hero-flow { grid-template-columns: 1fr; gap: var(--space-sm); }
-  .pipe-step { white-space: normal; flex-wrap: wrap; }
+  .hero { padding: var(--space-md) 0 var(--space-lg); }
+  .hero h1 { font-size: 1.9rem; margin-bottom: var(--space-xs); }
+  .hero-copy { margin-bottom: var(--space-md); font-size: 15px; }
+  .hero-actions { margin-bottom: var(--space-md); }
+  .band-head h2, .cap-rail h2, .lab-head h2, .closing h2 { font-size: 1.65rem; }
+  .hero-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-xs); padding-top: var(--space-sm); }
+  .metric-val { font-size: 13px; }
+  .metric-lbl { font-size: 12px; }
   .hero-actions { flex-direction: column; align-items: stretch; }
   .hero-actions .btn { width: 100%; justify-content: center; }
+  .cap-row { grid-template-columns: 32px minmax(0, 1fr); }
+  .cap-spec { grid-column: 2; }
+  .sim-gauge-panel { grid-template-columns: 1fr; justify-items: start; }
+  .ledger-row { grid-template-columns: 64px minmax(0, 1fr); }
+  .ledger-score { grid-column: 2; }
+  .pipe-step { padding: var(--space-md) var(--space-xs); }
   .brand { font-size: 16px; }
-  .topbar-cta { gap: var(--space-xs); }
-  .theme-opt { padding: 0 var(--space-xs); font-size: 12px; }
+  .topbar-cta { gap: var(--space-xs); flex-shrink: 0; }
+  .theme-opt { min-height: 30px; min-width: 30px; padding: 0 var(--space-xs); font-size: 12px; }
+  .theme-opt span { display: none; }
   .topbar-cta .btn-quiet { padding: 0 var(--space-sm); min-height: 36px; font-size: 13px; }
+  .diag-node-num { font-size: 13px; }
+  .diag-node-lbl { font-size: 15px; }
+  .mobile-subnav a { min-height: 36px; }
+  .dns-table th, .dns-table td { padding: var(--space-xs) var(--space-sm); font-size: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .band.reveal { opacity: 1; transform: none; }
   .js-ready .band.reveal.in { animation: none; }
+  .diag-pulse { animation: none; stroke-dashoffset: 0; }
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
@@ -926,10 +1307,16 @@ p { text-wrap: pretty; }
     </nav>
     <div class="topbar-cta">
       <div class="theme-pill" role="group" aria-label="Showcase theme">
-        <button type="button" class="theme-opt" id="theme-btn-dark" aria-pressed="true" onclick="setShowcaseTheme('dark')">Obsidian</button>
-        <button type="button" class="theme-opt" id="theme-btn-light" aria-pressed="false" onclick="setShowcaseTheme('light')">Alabaster</button>
+        <button type="button" class="theme-opt" id="theme-btn-dark" aria-pressed="true" aria-label="Dark theme" onclick="setShowcaseTheme('dark')">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M13.5 9.8A5.8 5.8 0 0 1 6.2 2.5a6 6 0 1 0 7.3 7.3Z"/></svg>
+          <span>Dark</span>
+        </button>
+        <button type="button" class="theme-opt" id="theme-btn-light" aria-pressed="false" aria-label="Light theme" onclick="setShowcaseTheme('light')">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="3.2"/><path d="M8 1.5v1.3M8 13.2v1.3M1.5 8h1.3M13.2 8h1.3M3.4 3.4l.9.9M11.7 11.7l.9.9M12.6 3.4l-.9.9M4.3 11.7l-.9.9"/></svg>
+          <span>Light</span>
+        </button>
       </div>
-      <a href="/" class="btn btn-quiet">Open App</a>
+      <a href="/" class="btn btn-quiet"><span>Open App</span></a>
     </div>
   </div>
   <nav class="mobile-subnav" aria-label="Mobile sections">
@@ -944,153 +1331,190 @@ p { text-wrap: pretty; }
 <main id="top">
   <section class="hero">
     <div class="wrap">
-      <div class="hero-grid">
-      <div>
-        <h1>Signal-grounded outbound,<br>engineered for the inbox.</h1>
-        <p class="hero-copy">Local lead discovery, DNS checks, and critic-reviewed outbound in one VeloReach workspace.</p>
-        <div class="hero-actions">
-          <a href="/" class="btn btn-primary">Launch Live Workspace</a>
-          <a href="#quality-lab" class="btn">Inspect Email Proof Gate</a>
+      <div class="split-grid">
+        <div>
+          <h1>Signal-grounded outbound,<br>engineered for the inbox</h1>
+          <p class="hero-copy">Local discovery, DNS audits, and critic-gated outbound</p>
+          <div class="hero-actions">
+            <a href="/" class="btn btn-primary"><span>Launch Live Workspace</span></a>
+            <a href="#quality-lab" class="btn"><span>Inspect Proof Gate</span></a>
+          </div>
+          <div class="hero-metrics">
+            <div>
+              <span class="metric-val">100% Local</span>
+              <span class="metric-lbl">SQLite vault</span>
+            </div>
+            <div>
+              <span class="metric-val">MX/SPF/DMARC</span>
+              <span class="metric-lbl">Live DNSBL</span>
+            </div>
+            <div>
+              <span class="metric-val">Det. Spintax</span>
+              <span class="metric-lbl">SHA256 seed</span>
+            </div>
+          </div>
         </div>
-        <div class="hero-metrics">
-          <div>
-            <span class="metric-val">100% Local</span>
-            <span class="metric-lbl">SQLite vault, LAN token lock</span>
-          </div>
-          <div>
-            <span class="metric-val">MX, SPF, DMARC</span>
-            <span class="metric-lbl">Live DNS and DNSBL score</span>
-          </div>
-          <div>
-            <span class="metric-val">Det. Spintax</span>
-            <span class="metric-lbl">{variant|spintax} per lead ID</span>
-          </div>
-        </div>
-      </div>
 
-      <aside class="ledger-panel" aria-label="Live capability ledger">
-        <div class="ledger-head">
-          <span>Pipeline telemetry</span>
-          <span class="status-chip" role="status">All gates enforced</span>
-        </div>
-        <div class="ledger-row">
-          <div>
-            <div class="ledger-title">Multi-facet search &amp; smart lists</div>
-            <div class="ledger-sub">Seniority, score, verified in SQLite</div>
+        <aside class="hero-specimen" id="hero-specimen" data-trace="northwind" aria-label="Interactive signal trace diagram">
+          <div class="specimen-head">
+            <div class="specimen-top">
+              <span class="specimen-title">Signal trace</span>
+              <span class="status-chip" id="trace-status" role="status">Cleared 9.2/10</span>
+            </div>
+            <div class="trace-tabs" role="tablist" aria-label="Live trace scenarios">
+              <button type="button" class="trace-tab" role="tab" id="trace-btn-0" aria-selected="true" onclick="selectTrace(0)">Northwind</button>
+              <button type="button" class="trace-tab" role="tab" id="trace-btn-1" aria-selected="false" onclick="selectTrace(1)">PeakCloud</button>
+              <button type="button" class="trace-tab" role="tab" id="trace-btn-2" aria-selected="false" onclick="selectTrace(2)">Blocked</button>
+            </div>
           </div>
-          <span class="ledger-score">SQLite</span>
-        </div>
-        <div class="ledger-row">
-          <div>
-            <div class="ledger-title">Stealth waterfall verification</div>
-            <div class="ledger-sub">Site evidence and SMTP mailbox probe</div>
+          <div class="specimen-diagram-wrap">
+            <svg class="hero-diagram" viewBox="0 0 520 156" role="img" aria-label="Five-stage signal to inbox topology diagram">
+              <line class="diag-rail" x1="54" y1="120" x2="466" y2="120" />
+              <line class="diag-drop" x1="54" y1="84" x2="54" y2="120" />
+              <line class="diag-drop" x1="157" y1="84" x2="157" y2="120" />
+              <line class="diag-drop" x1="260" y1="84" x2="260" y2="120" />
+              <line class="diag-drop" x1="363" y1="84" x2="363" y2="120" />
+              <line class="diag-drop" x1="466" y1="84" x2="466" y2="120" />
+              <path class="diag-pulse diag-pulse-clear" d="M 54 120 L 466 120" />
+              <path class="diag-pulse diag-pulse-blocked" d="M 54 120 L 352 120" />
+              <line class="diag-gate-mark" x1="363" y1="106" x2="363" y2="134" />
+              <g class="diag-node" transform="translate(12,28)">
+                <rect class="diag-node-box" width="84" height="56" rx="6" />
+                <text class="diag-node-num" x="12" y="23">01</text>
+                <text class="diag-node-lbl" x="12" y="42">Scout</text>
+                <circle class="diag-node-pin" cx="42" cy="92" r="3.5" />
+              </g>
+              <g class="diag-node" transform="translate(115,28)">
+                <rect class="diag-node-box" width="84" height="56" rx="6" />
+                <text class="diag-node-num" x="12" y="23">02</text>
+                <text class="diag-node-lbl" x="12" y="42">Enrich</text>
+                <circle class="diag-node-pin" cx="42" cy="92" r="3.5" />
+              </g>
+              <g class="diag-node" transform="translate(218,28)">
+                <rect class="diag-node-box" width="84" height="56" rx="6" />
+                <text class="diag-node-num" x="12" y="23">03</text>
+                <text class="diag-node-lbl" x="12" y="42">Signals</text>
+                <circle class="diag-node-pin" cx="42" cy="92" r="3.5" />
+              </g>
+              <g class="diag-node diag-node-critic" transform="translate(321,28)">
+                <rect class="diag-node-box" width="84" height="56" rx="6" />
+                <text class="diag-node-num" x="12" y="23">04</text>
+                <text class="diag-node-lbl" x="12" y="42">Critic</text>
+                <circle class="diag-node-pin" cx="42" cy="92" r="3.5" />
+              </g>
+              <g class="diag-node diag-node-inbox" transform="translate(424,28)">
+                <rect class="diag-node-box" width="84" height="56" rx="6" />
+                <text class="diag-node-num" x="12" y="23">05</text>
+                <text class="diag-node-lbl" x="12" y="42">Inbox</text>
+                <circle class="diag-node-pin" cx="42" cy="92" r="3.5" />
+              </g>
+            </svg>
           </div>
-          <span class="ledger-score">Verified</span>
-        </div>
-        <div class="ledger-row">
-          <div>
-            <div class="ledger-title">Deliverability &amp; blacklist audit</div>
-            <div class="ledger-sub">MX, SPF, DKIM, DMARC, blocklists</div>
+          <div class="specimen-rows" id="trace-rows">
+            <div class="ledger-row">
+              <span class="ledger-key">Account</span>
+              <span class="ledger-val">Northwind Dental</span>
+              <span class="ledger-score good">Verified</span>
+            </div>
+            <div class="ledger-row">
+              <span class="ledger-key">Signal</span>
+              <span class="ledger-val">Static intake form</span>
+              <span class="ledger-score">Crawl OK</span>
+            </div>
+            <div class="ledger-row">
+              <span class="ledger-key">Critic</span>
+              <span class="ledger-val">Seed #1 cleared</span>
+              <span class="ledger-score good">9.2 / 10</span>
+            </div>
           </div>
-          <span class="ledger-score">0-100</span>
-        </div>
-        <div class="ledger-row">
-          <div>
-            <div class="ledger-title">Step preview &amp; spintax linter</div>
-            <div class="ledger-sub">Variants resolved, slop copy blocked</div>
-          </div>
-          <span class="ledger-score">Zero drift</span>
-        </div>
-      </aside>
-      </div>
-      <div class="hero-flow" aria-label="Five-stage outbound architecture">
-        <div class="hero-flow-step"><strong>01 Scout</strong><span>Keyless maps</span></div>
-        <div class="hero-flow-step"><strong>02 Enrich</strong><span>SMTP verify</span></div>
-        <div class="hero-flow-step"><strong>03 Research</strong><span>Site signals</span></div>
-        <div class="hero-flow-step"><strong>04 Writer + Critic</strong><span>Slop gate</span></div>
-        <div class="hero-flow-step"><strong>05 Inbox Router</strong><span>DNS &amp; Cal</span></div>
+        </aside>
       </div>
     </div>
   </section>
 
-  <section id="capabilities" class="band band-alt reveal">
+  <section id="capabilities" class="band band-alt band-roomy reveal">
     <div class="wrap">
-      <div class="band-head">
-        <h2>Full-stack outbound without SaaS lock-in.</h2>
-        <p>Every module runs locally, from discovery to Cal.com booking.</p>
-      </div>
-      <div class="cap-layout">
-        <article class="cap-item cap-wide">
-          <div>
-            <h3>Multi-Facet Contact Explorer &amp; Pipeline</h3>
-            <p>Filter contacts by seniority, email status, score, location, industry, and stack, or track deals on a 5-stage Kanban board.</p>
-          </div>
-          <span class="cap-spec">Multi-facet search, Smart Lists, Kanban</span>
-        </article>
-        <article class="cap-item cap-narrow">
-          <div>
-            <h3>Waterfall Enrich &amp; Direct Enroll</h3>
-            <p>Verify websites and emails for selected contacts, then enroll verified leads into sequences.</p>
-          </div>
-          <span class="cap-spec">MX and SMTP probe with bulk enroll</span>
-        </article>
-        <article class="cap-item cap-narrow">
-          <div>
-            <h3>Fleet DNS &amp; Batch Domain Audit</h3>
-            <p>Score sender domains 0-100 across MX, SPF, DKIM, DMARC, RDAP age, and DNSBL blacklists with inline pause controls.</p>
-          </div>
-          <span class="cap-spec">Live DNSBL + domain age scoring</span>
-        </article>
-        <article class="cap-item cap-wide">
-          <div>
-            <h3>Schedule Rules, Spintax &amp; Style Linter</h3>
-            <p>Configure send days, timezones, daily caps, stop-on-reply, deterministic spintax, and anti-slop linting before launch.</p>
-          </div>
-          <span class="cap-spec">Quiet windows, daily caps, variant preview</span>
-        </article>
-        <article class="cap-item cap-wide">
-          <div>
-            <h3>3-Pane Unibox CRM &amp; Cal.com Booking</h3>
-            <p>Read threaded replies beside a Deal CRM inspector to mark Interested, update stages, and book calendar slots.</p>
-          </div>
-          <span class="cap-spec">Threaded Unibox, Deal stages, Cal.com</span>
-        </article>
-        <article class="cap-item cap-narrow">
-          <div>
-            <h3>Multi-Inbox Warmup &amp; Rotation</h3>
-            <p>Rotate sends across Gmail, Microsoft 365, Resend, or custom SMTP with fleet KPIs and sticky reply routing.</p>
-          </div>
-          <span class="cap-spec">Multi-mailbox pools, sticky thread reply</span>
-        </article>
+      <div class="cap-split">
+        <div class="cap-rail">
+          <h2>Full-stack outbound without SaaS lock-in</h2>
+          <p class="cap-lead">Local execution, discovery to booking</p>
+          <div class="cap-stack">SQLite, FastAPI, SMTP</div>
+        </div>
+        <div class="cap-ledger">
+          <article class="cap-row">
+            <div class="cap-row-main">
+              <h3>Contact Explorer</h3>
+              <p>Filter seniority, status, stack</p>
+            </div>
+            <span class="cap-spec">Kanban</span>
+          </article>
+          <article class="cap-row">
+            <div class="cap-row-main">
+              <h3>Waterfall Enrich</h3>
+              <p>Profile sites, verify mailboxes</p>
+            </div>
+            <span class="cap-spec">SMTP probe</span>
+          </article>
+          <article class="cap-row">
+            <div class="cap-row-main">
+              <h3>Domain Audit</h3>
+              <p>Audit MX, SPF, DKIM, DMARC</p>
+            </div>
+            <span class="cap-spec">0 to 100</span>
+          </article>
+          <article class="cap-row">
+            <div class="cap-row-main">
+              <h3>Spintax Linter</h3>
+              <p>Enforce timezones, caps, copy gates</p>
+            </div>
+            <span class="cap-spec">SHA256</span>
+          </article>
+          <article class="cap-row">
+            <div class="cap-row-main">
+              <h3>Unibox CRM</h3>
+              <p>Triage replies beside stages and booking</p>
+            </div>
+            <span class="cap-spec">Cal.com</span>
+          </article>
+          <article class="cap-row">
+            <div class="cap-row-main">
+              <h3>Inbox Rotation</h3>
+              <p>Balance Gmail, M365, Resend, SMTP</p>
+            </div>
+            <span class="cap-spec">Sticky</span>
+          </article>
+        </div>
       </div>
     </div>
   </section>
 
-  <section id="quality-lab" class="band reveal">
+  <section id="quality-lab" class="band band-roomy reveal">
     <div class="wrap">
-      <div class="band-head">
-        <h2>Why messages earn replies instead of filters.</h2>
-        <p>Compare automated templates against VeloReach’s spintax-resolved drafts.</p>
-      </div>
-      <div class="lab-shell">
-        <div class="lab-bar">
-          <div class="lab-tabs" role="tablist" aria-label="Email quality comparison">
-            <button type="button" class="lab-tab" role="tab" id="tab-veloreach" aria-selected="true" onclick="setLabMode('veloreach')">VeloReach Critic-Cleared</button>
-            <button type="button" class="lab-tab" role="tab" id="tab-slop" aria-selected="false" onclick="setLabMode('slop')">Generic AI Template</button>
+      <div class="lab-stage">
+        <div class="lab-head">
+          <div>
+            <h2>Why messages earn replies instead of filters</h2>
+            <p>Compare generic templates against spintax drafts</p>
           </div>
-          <button type="button" class="btn btn-quiet" id="seed-btn" onclick="cycleSeed()"><span>Rotate seed (<span id="seed-num">1</span>/3)</span></button>
+          <div class="lab-controls">
+            <div class="lab-tabs" role="tablist" aria-label="Email quality comparison">
+              <button type="button" class="lab-tab" role="tab" id="tab-veloreach" aria-selected="true" onclick="setLabMode('veloreach')">VeloReach Critic-Cleared</button>
+              <button type="button" class="lab-tab" role="tab" id="tab-slop" aria-selected="false" onclick="setLabMode('slop')">Generic AI Template</button>
+            </div>
+            <button type="button" class="btn" id="seed-btn" onclick="cycleSeed()"><span>Rotate seed (<span id="seed-num">1</span>/3)</span></button>
+          </div>
         </div>
         <div class="lab-body">
-          <div class="lab-draft">
-            <div class="lab-subj" id="lab-subj">Subject: Scheduling idea for Northwind Dental</div>
+          <div class="lab-draft" id="lab-draft">
+            <div class="lab-subj" id="lab-subj">Subject: Northwind Dental scheduling</div>
             <div class="lab-copy" id="lab-copy"></div>
           </div>
           <div class="lab-diag">
             <div class="diag-score good" id="lab-score">9.2 / 10</div>
             <div class="diag-meters" aria-hidden="true">
-              <div class="diag-meter-row"><span>Signal grounding</span><span class="diag-meter-track"><i class="diag-meter-fill"></i></span></div>
-              <div class="diag-meter-row"><span>Inbox safety</span><span class="diag-meter-track"><i class="diag-meter-fill"></i></span></div>
-              <div class="diag-meter-row"><span>Variant uniqueness</span><span class="diag-meter-track"><i class="diag-meter-fill"></i></span></div>
+              <div class="diag-meter-row"><span>Grounding</span><span class="diag-meter-track"><i class="diag-meter-fill"></i></span><span class="diag-meter-pct"></span></div>
+              <div class="diag-meter-row"><span>Safety</span><span class="diag-meter-track"><i class="diag-meter-fill"></i></span><span class="diag-meter-pct"></span></div>
+              <div class="diag-meter-row"><span>Uniqueness</span><span class="diag-meter-track"><i class="diag-meter-fill"></i></span><span class="diag-meter-pct"></span></div>
             </div>
             <ul class="diag-list" id="lab-checks"></ul>
           </div>
@@ -1099,65 +1523,78 @@ p { text-wrap: pretty; }
     </div>
   </section>
 
-  <section id="deliverability" class="band band-alt reveal">
+  <section id="deliverability" class="band band-alt band-roomy reveal">
     <div class="wrap">
       <div class="band-head">
-        <h2>Domain reputation tested before the first send.</h2>
-        <p>Simulate DNS records, blacklist standing, domain age, and inbox rotation scores.</p>
+        <h2>Domain reputation tested before the first send</h2>
+        <p>Simulate DNS standing, age, and rotation</p>
       </div>
-      <div class="lab-shell">
-        <div class="lab-bar">
-          <div class="lab-tabs" role="group" aria-label="Deliverability setup scenarios">
-            <button type="button" class="lab-tab" id="sim-btn-0" aria-pressed="false" onclick="selectSim(0)">Fresh Domain (No DMARC)</button>
-            <button type="button" class="lab-tab" id="sim-btn-1" aria-pressed="true" onclick="selectSim(1)">Authenticated Primary</button>
-            <button type="button" class="lab-tab" id="sim-btn-2" aria-pressed="false" onclick="selectSim(2)">4-Inbox Rotation Cluster</button>
+      <div class="sim-console">
+        <div class="sim-left">
+          <div class="sim-stack" role="group" aria-label="Deliverability setup scenarios">
+            <button type="button" class="lab-tab" id="sim-btn-0" aria-pressed="false" onclick="selectSim(0)"><span>Fresh Domain (No DMARC)</span><span>D</span></button>
+            <button type="button" class="lab-tab" id="sim-btn-1" aria-pressed="true" onclick="selectSim(1)"><span>Authenticated Primary</span><span>A</span></button>
+            <button type="button" class="lab-tab" id="sim-btn-2" aria-pressed="false" onclick="selectSim(2)"><span>4-Inbox Cluster</span><span>A+</span></button>
           </div>
-          <span class="ledger-score" id="sim-cap">Safe Volume: 30 / day</span>
-        </div>
-        <div class="sim-body">
-          <div class="sim-top">
-            <div>
-              <div class="diag-score good" id="sim-score">94 / 100 <span class="score-grade">(Grade A)</span></div>
-              <div class="sim-summary" id="sim-summary">All authentication checks green. Ready for cold sequences.</div>
+          <div class="sim-gauge-panel">
+            <svg class="sim-gauge-chart" viewBox="0 0 120 120" role="img" aria-label="Domain reputation radial score chart">
+              <circle class="gauge-track" cx="60" cy="60" r="46" />
+              <circle class="gauge-arc" id="sim-meter" cx="60" cy="60" r="46" stroke-dasharray="289.027" stroke-dashoffset="17.34" />
+              <text class="gauge-center-num" id="sim-gauge-num" x="60" y="60">94</text>
+            </svg>
+            <div class="sim-readout">
+              <div class="sim-meta-row">
+                <div class="diag-score good" id="sim-score">94 / 100 <span class="score-grade">(Grade A)</span></div>
+                <span class="status-chip" id="sim-badge" role="status">Ready</span>
+              </div>
+              <div class="ledger-score" id="sim-cap">Safe: 30 / day</div>
+              <p class="sim-summary" id="sim-summary">MX, SPF, DKIM, and DMARC checks green</p>
             </div>
-            <span class="status-chip" id="sim-badge" role="status">Ready to send</span>
           </div>
-          <div class="sim-meter-track" aria-hidden="true">
-            <div class="sim-meter-fill" id="sim-meter"></div>
-          </div>
-          <div class="sim-checks" id="sim-checks"></div>
+        </div>
+        <div class="sim-right">
+          <table class="dns-table" aria-label="Live DNS and RDAP check results">
+            <thead>
+              <tr>
+                <th>Record</th>
+                <th>State</th>
+                <th>TXT / Detail</th>
+              </tr>
+            </thead>
+            <tbody id="sim-checks"></tbody>
+          </table>
         </div>
       </div>
     </div>
   </section>
 
-  <section id="architecture" class="band reveal">
+  <section id="architecture" class="band band-arch reveal">
     <div class="wrap">
       <div class="band-head">
-        <h2>Five deterministic stages from signal to booked call.</h2>
-        <p>Inspect each stage inside the VeloReach agent loop.</p>
+        <h2>Inside every local agent cycle</h2>
+        <p>Inspect SQLite artifacts, SMTP probes, and guardrails</p>
       </div>
       <div class="pipe-grid">
         <div class="pipe-steps" id="pipe-steps">
           <button type="button" class="pipe-step active" onclick="selectStage(0, this)">
             <span class="pipe-step-name">Scout</span>
-            <span class="pipe-step-role">Discovery &amp; Maps</span>
+            <span class="pipe-step-role">Maps</span>
           </button>
           <button type="button" class="pipe-step" onclick="selectStage(1, this)">
             <span class="pipe-step-name">Waterfall Enrich</span>
-            <span class="pipe-step-role">Verification &amp; Stack</span>
+            <span class="pipe-step-role">SMTP</span>
           </button>
           <button type="button" class="pipe-step" onclick="selectStage(2, this)">
             <span class="pipe-step-name">Deep Researcher</span>
-            <span class="pipe-step-role">Primary Evidence</span>
+            <span class="pipe-step-role">Signals</span>
           </button>
           <button type="button" class="pipe-step" onclick="selectStage(3, this)">
             <span class="pipe-step-name">Writer + Critic</span>
-            <span class="pipe-step-role">Spintax &amp; Gate</span>
+            <span class="pipe-step-role">Spintax</span>
           </button>
           <button type="button" class="pipe-step" onclick="selectStage(4, this)">
             <span class="pipe-step-name">Inbox &amp; Reply Router</span>
-            <span class="pipe-step-role">DNS Audit &amp; Cal.com</span>
+            <span class="pipe-step-role">Cal.com</span>
           </button>
         </div>
         <div class="pipe-detail" id="pipe-detail"></div>
@@ -1169,54 +1606,84 @@ p { text-wrap: pretty; }
     <div class="wrap">
       <div class="closing">
         <div>
-          <h2>Ready inside your local workspace.</h2>
-          <p>Open the dashboard to filter contacts, audit domains, and launch sequences.</p>
+          <h2>Ready inside your local workspace</h2>
+          <p>Filter contacts, audit domains, and launch sequences locally</p>
         </div>
-        <a href="/" class="btn btn-primary">Open VeloReach Dashboard</a>
+        <a href="/" class="btn btn-primary"><span>Open VeloReach Dashboard</span></a>
       </div>
       <footer class="footer-bar">
         <span>VeloReach local workspace</span>
-        <span>Served from your VeloReach instance, zero third-party telemetry</span>
+        <span>Served locally with zero external telemetry</span>
       </footer>
     </div>
   </section>
 </main>
 
 <script>
+const TRACE_SCENARIOS = [
+  {
+    key: 'northwind',
+    status: 'Cleared 9.2/10',
+    wait: false,
+    rows: [
+      { key: 'Account', val: 'Northwind Dental', score: 'Verified', cls: 'good' },
+      { key: 'Signal', val: 'Static intake form', score: 'Crawl OK', cls: '' },
+      { key: 'Critic', val: 'Seed #1 cleared', score: '9.2 / 10', cls: 'good' }
+    ]
+  },
+  {
+    key: 'peakcloud',
+    status: 'Cleared 9.4/10',
+    wait: false,
+    rows: [
+      { key: 'Account', val: 'PeakCloud Logistics', score: 'Verified', cls: 'good' },
+      { key: 'Signal', val: 'Hiring freight ops lead', score: 'Job feed', cls: '' },
+      { key: 'Critic', val: 'Grounded opener, SPF pass', score: '9.4 / 10', cls: 'good' }
+    ]
+  },
+  {
+    key: 'blocked',
+    status: 'Blocked at 04 Critic',
+    wait: true,
+    rows: [
+      { key: 'Account', val: 'Harbor Freight Partners', score: 'Role addr', cls: 'wait' },
+      { key: 'Signal', val: 'Missing site evidence', score: 'Stale', cls: 'wait' },
+      { key: 'Critic', val: 'Unmerged token caught', score: '3.1 / 10', cls: 'wait' }
+    ]
+  }
+];
+
 const LAB_SAMPLES = {
   veloreach: [
     {
-      subj: 'Subject: Scheduling idea for Northwind Dental',
-      copy: 'Hi Sarah,\n\nSaw Northwind’s Austin site still routes new patient inquiries through a multi-step contact form without instant slot selection.\n\nWhen clinics we work with switch intake to live confirmation, after-hours drop-off usually falls within two weeks.\n\nWorth a brief look at how that plugs into your existing calendar?',
+      subj: 'Subject: Northwind Dental scheduling',
+      html: 'Hi Sarah,\n\nSaw <mark class="tok-signal">Northwind uses a static form</mark> with no live booking.\n\n<mark class="tok-signal">Instant confirmation</mark> recovers evening inquiries.\n\nOpen to a walkthrough?',
       checks: [
-        'Verified direct signal on target domain (no invented claims)',
-        'Spintax resolved deterministically via SHA256 seed #1',
-        'Fallback safe: zero unresolved merge tokens in queue',
-        'Word count: 52 words, zero spam trigger phrases'
+        'Signal verified on domain',
+        'SHA256 seed #1 cleared',
+        'Zero spam triggers'
       ],
       score: '9.2 / 10',
       cls: 'good'
     },
     {
-      subj: 'Subject: Brief note for Northwind Dental intake',
-      copy: 'Hello Sarah,\n\nNoticed Northwind Dental’s Austin page collects appointment requests via static email rather than real-time calendar slots.\n\nAdding direct slot confirmation lets evening visitors lock a visit immediately instead of waiting for morning callbacks.\n\nOpen to a 10-minute peek at how clinics wire that up?',
+      subj: 'Subject: Brief note on intake',
+      html: 'Hello Sarah,\n\nNoticed <mark class="tok-signal">requests collect by email</mark> rather than slots.\n\n<mark class="tok-signal">Live confirmation</mark> books evening patients.\n\nWorth a quick look?',
       checks: [
-        'Spintax seed #2 altered opener, framing & CTA cleanly',
-        'Unique copy fingerprint per prospect avoids bulk-pattern flags',
-        'Grounded in website profile crawl evidence',
-        'Word count: 50 words, conversational tone'
+        'Seed #2 rotated opener',
+        'Unique copy hash',
+        'Critic gate passed'
       ],
       score: '9.1 / 10',
       cls: 'good'
     },
     {
-      subj: 'Subject: Northwind Dental patient scheduling',
-      copy: 'Hey Sarah,\n\nTook a look at Northwind Dental and noticed prospective patients still wait on manual email callbacks to confirm slots.\n\nTeams in your space cut missed inquiries quickly once live booking sits directly after intake.\n\nWant me to send over a quick two-step walkthrough?',
+      subj: 'Subject: Patient intake flow',
+      html: 'Hey Sarah,\n\nSaw <mark class="tok-signal">patients wait on manual callbacks</mark> after intake.\n\n<mark class="tok-signal">Direct scheduling</mark> cuts missed bookings.\n\nWant an overview?',
       checks: [
-        'Spintax seed #3 produces clean third copy permutation',
-        'Zero unmerged brackets or {{placeholder}} leaks',
-        'Domain health check green (MX/SPF/DKIM/DMARC verified)',
-        'Word count: 47 words, Critic passed'
+        'Seed #3 clean variant',
+        'Zero unmerged tokens',
+        'DNS standing green'
       ],
       score: '9.3 / 10',
       cls: 'good'
@@ -1224,13 +1691,12 @@ const LAB_SAMPLES = {
   ],
   slop: [
     {
-      subj: 'Subject: Quick question for {{company}} growth!!',
-      copy: 'Dear {{first_name}},\n\nI hope this email finds you well!! I am reaching out because I was blown away by what {{company}} is doing in the industry.\n\nWe help clinics triple booked demos using automated outreach workflows guaranteed to double pipeline.\n\nDo you have 15 minutes this Tuesday or Thursday for a quick intro call?!',
+      subj: 'Subject: Quick question for {{company}}!!',
+      html: 'Dear <mark class="tok-slop">{{first_name}}</mark>,\n\n<mark class="tok-slop">Hope this finds you well!!</mark> <mark class="tok-slop">Blown away</mark> by <mark class="tok-slop">{{company}}</mark>.\n\nWe <mark class="tok-slop">triple demos</mark> <mark class="tok-slop">guaranteed</mark><mark class="tok-slop">?!</mark>',
       checks: [
-        'FAIL: Unresolved {{first_name}} / {{company}} merge tags leaked',
-        'FAIL: Generic flattery ("hope this finds you well", "blown away")',
-        'FAIL: High spam-filter triggers ("guaranteed", "triple", "!!")',
-        'Score blocked at Critic gate: never reaches Outbox'
+        'FAIL: Unresolved merge tags',
+        'FAIL: Banned spam triggers',
+        'Blocked before outbox'
       ],
       score: '3.1 / 10',
       cls: 'bad'
@@ -1243,88 +1709,107 @@ const SIM_SCENARIOS = [
     score: 52,
     grade: 'D',
     cls: 'wait',
-    badge: 'Hold cold sends',
-    cap: 'Safe Volume: 5 / day (warmup only)',
-    summary: 'DMARC record missing and domain age under 14 days: hold cold blasts and continue warmup.',
+    badge: 'Hold sends',
+    cap: 'Safe: 5 / day',
+    summary: 'DMARC missing and domain age under 14 days',
     checks: [
-      { name: 'MX + SPF', status: 'ok', text: 'OK: Records valid' },
-      { name: 'DMARC Policy', status: 'warn', text: 'FAIL: Missing _dmarc TXT' },
-      { name: 'DNSBL + RDAP Age', status: 'warn', text: 'WARN: 9 days old' }
+      { rec: 'MX', status: 'ok', state: 'PASS', val: 'aspmx.l.google.com' },
+      { rec: 'SPF', status: 'ok', state: 'PASS', val: 'v=spf1 ~all' },
+      { rec: 'DKIM', status: 'ok', state: 'PASS', val: '2048-bit RSA' },
+      { rec: 'DMARC', status: 'warn', state: 'MISSING', val: '_dmarc absent' },
+      { rec: 'DNSBL', status: 'ok', state: 'CLEAN', val: '0/18 lists' },
+      { rec: 'RDAP', status: 'warn', state: '9 DAYS', val: 'Warmup' }
     ]
   },
   {
     score: 94,
     grade: 'A',
     cls: 'good',
-    badge: 'Ready to send',
-    cap: 'Safe Volume: 30 / day per inbox',
-    summary: 'All authentication checks green across MX, SPF, DKIM, DMARC, and clean DNSBL blocklist status.',
+    badge: 'Ready',
+    cap: 'Safe: 30 / day',
+    summary: 'MX, SPF, DKIM, and DMARC checks green',
     checks: [
-      { name: 'MX + SPF', status: 'ok', text: 'OK: Strict pass' },
-      { name: 'DKIM + DMARC', status: 'ok', text: 'OK: p=quarantine signed' },
-      { name: 'DNSBL + RDAP Age', status: 'ok', text: 'OK: 0 listings, 420d+' }
+      { rec: 'MX', status: 'ok', state: 'PASS', val: 'alt1.aspmx.l.google.com' },
+      { rec: 'SPF', status: 'ok', state: 'PASS', val: 'v=spf1 -all' },
+      { rec: 'DKIM', status: 'ok', state: 'PASS', val: 's2026 verified' },
+      { rec: 'DMARC', status: 'ok', state: 'PASS', val: 'p=quarantine' },
+      { rec: 'DNSBL', status: 'ok', state: 'CLEAN', val: '0/18 lists' },
+      { rec: 'RDAP', status: 'ok', state: '420 DAYS', val: 'Established' }
     ]
   },
   {
     score: 98,
-    grade: 'A',
+    grade: 'A+',
     cls: 'good',
-    badge: 'Cluster optimal',
-    cap: 'Safe Volume: 120 / day (4 x 30)',
-    summary: '4 secondary sender mailboxes evenly rotated with sticky thread-to-sender reply routing enabled.',
+    badge: 'Optimal',
+    cap: 'Safe: 120 / day',
+    summary: 'Four mailboxes rotated with sticky replies',
     checks: [
-      { name: '4-Inbox Pool', status: 'ok', text: 'OK: 30 cap per mailbox' },
-      { name: 'Primary Shield', status: 'ok', text: 'OK: Corporate domain isolated' },
-      { name: 'Sticky Replies', status: 'ok', text: 'OK: Original inbox replies' }
+      { rec: 'MX Pool', status: 'ok', state: '4 ACTIVE', val: 'Google + M365' },
+      { rec: 'SPF', status: 'ok', state: 'PASS', val: 'Isolated domains' },
+      { rec: 'DKIM', status: 'ok', state: 'PASS', val: '4 selectors' },
+      { rec: 'DMARC', status: 'ok', state: 'PASS', val: 'p=reject' },
+      { rec: 'DNSBL', status: 'ok', state: 'CLEAN', val: '0 listings' },
+      { rec: 'Routing', status: 'ok', state: 'STICKY', val: 'Pinned sender' }
     ]
   }
 ];
 
 const STAGES = [
   {
+    short: 'Scout',
     title: 'Scout',
-    body: 'Discovers decision makers and local businesses across search directories while deduplicating domains automatically into SQLite.',
+    body: 'Discovers decision makers and deduplicates domains in SQLite.',
     bullets: [
-      'Deduplicated company + prospect graph with ICP fit scoring',
-      'Seniority, tag, industry, and location extraction at ingest',
-      'Respects existing suppression list from day zero'
-    ]
+      'ICP scoring at ingest',
+      'Seniority and tags parsed',
+      'Suppression list enforced'
+    ],
+    payload: '{\n  "stage": "01_scout",\n  "lead_id": "ld_84f2",\n  "domain": "northwinddental.com",\n  "icp_fit": 92\n}'
   },
   {
+    short: 'Enrich',
     title: 'Waterfall Enrich',
-    body: 'Chains live website profiling and email verification so you never send blindly to stale or role-based addresses.',
+    body: 'Profiles websites and verifies mailboxes before sequence enrollment.',
     bullets: [
-      'Profiles target domain HTML/headers to detect tech stack & gaps',
-      'Waterfall resolution from published team pages + pattern MX/SMTP check',
-      'Triggered cleanly from the Contacts bulk actions toolbar'
-    ]
+      'Domain header and stack detection',
+      'MX lookup plus SMTP probe',
+      'Verified leads enrolled cleanly'
+    ],
+    payload: '{\n  "stage": "02_enrich",\n  "email": "sarah@northwinddental.com",\n  "smtp_rcpt": 250,\n  "status": "verified"\n}'
   },
   {
+    short: 'Signals',
     title: 'Deep Researcher',
-    body: 'Gathers primary evidence on target accounts, verifying claims so emails reference real operational details rather than guesses.',
+    body: 'Captures primary domain evidence instead of generic guesses.',
     bullets: [
-      'Structured fact cards cached per domain in company knowledge store',
-      'Cross-references signal freshness and competitor benchmarks',
-      'Exposes research summaries directly inside Contact & Company views'
-    ]
+      'Cached domain fact cards',
+      'Timestamped page evidence',
+      'Surfaced in contact inspector'
+    ],
+    payload: '{\n  "stage": "03_research",\n  "domain": "northwinddental.com",\n  "signal": "static_form",\n  "fresh_d": 1\n}'
   },
   {
+    short: 'Critic',
     title: 'Writer + Critic',
-    body: 'Synthesizes concise outreach using multi-step A/B sequences, deterministic spintax variants, and strict anti-slop critique.',
+    body: 'Builds deterministic spintax drafts gated by anti-slop checks.',
     bullets: [
-      'Resolves {Hi|Hello|Hey} + {{first_name|there}} deterministically per lead',
-      'Auto-strips banned corporate cliches and verifies factual grounding',
-      'Live preview & anti-slop linter available inside Campaign Builder'
-    ]
+      'SHA256 seed per lead',
+      'Banned phrase gate enforced',
+      'Weak drafts blocked pre-outbox'
+    ],
+    payload: '{\n  "stage": "04_critic",\n  "seed": "sha256:9b4e2a",\n  "slop_hits": 0,\n  "gate": "cleared"\n}'
   },
   {
+    short: 'Inbox',
     title: 'Inbox & Reply Router',
-    body: 'Protects domain reputation with pre-send DNS/DNSBL scoring, multi-inbox daily caps, sticky thread routing, and calendar booking.',
+    body: 'Guards sender reputation with DNS scoring and Cal.com booking.',
     bullets: [
-      'Live MX, SPF, DKIM, DMARC, RDAP age, and DNSBL audit scoring (0-100)',
-      'Replies classify objection vs interest and route back to original sender',
-      'One-click Cal.com / Google Calendar slot booking inside Conversations'
-    ]
+      'Live MX/SPF/DKIM/DMARC audit',
+      'Sticky thread-to-sender routing',
+      'One-click Cal.com booking'
+    ],
+    payload: '{\n  "stage": "05_inbox",\n  "dns_score": 94,\n  "sticky_reply": true,\n  "cal_booking": "ready"\n}'
   }
 ];
 
@@ -1338,11 +1823,34 @@ function setShowcaseTheme(mode) {
   document.getElementById('theme-btn-light').setAttribute('aria-pressed', mode === 'light' ? 'true' : 'false');
 }
 
+function selectTrace(idx) {
+  const t = TRACE_SCENARIOS[idx] || TRACE_SCENARIOS[0];
+  const el = document.getElementById('hero-specimen');
+  if (el) el.setAttribute('data-trace', t.key);
+  [0, 1, 2].forEach(i => {
+    const b = document.getElementById('trace-btn-' + i);
+    if (b) b.setAttribute('aria-selected', i === idx ? 'true' : 'false');
+  });
+  const chip = document.getElementById('trace-status');
+  if (chip) {
+    chip.textContent = t.status;
+    chip.className = t.wait ? 'status-chip is-wait' : 'status-chip';
+  }
+  const rowsEl = document.getElementById('trace-rows');
+  if (rowsEl) {
+    rowsEl.innerHTML = t.rows.map(r =>
+      '<div class="ledger-row"><span class="ledger-key">' + r.key + '</span><span class="ledger-val">' + r.val + '</span><span class="ledger-score ' + r.cls + '">' + r.score + '</span></div>'
+    ).join('');
+  }
+}
+
 function renderLab() {
   const list = LAB_SAMPLES[_labMode];
   const sample = list[_labMode === 'veloreach' ? (_seedIdx % list.length) : 0];
   document.getElementById('lab-subj').textContent = sample.subj;
-  document.getElementById('lab-copy').textContent = sample.copy;
+  document.getElementById('lab-copy').innerHTML = sample.html;
+  const draftEl = document.getElementById('lab-draft');
+  if (draftEl) draftEl.classList.toggle('is-slop', _labMode !== 'veloreach');
   const scoreEl = document.getElementById('lab-score');
   scoreEl.textContent = sample.score;
   scoreEl.className = 'diag-score ' + sample.cls;
@@ -1352,6 +1860,9 @@ function renderLab() {
   document.querySelectorAll('.diag-meter-fill').forEach((bar, i) => {
     bar.style.transform = 'scaleX(' + (pcts[i] || '0.90') + ')';
     bar.classList.toggle('bad', _labMode !== 'veloreach');
+  });
+  document.querySelectorAll('.diag-meter-pct').forEach((el, i) => {
+    el.textContent = Math.round(parseFloat(pcts[i] || '0.90') * 100) + '%';
   });
   const seedBtn = document.getElementById('seed-btn');
   const isDisabled = _labMode !== 'veloreach';
@@ -1385,23 +1896,52 @@ function selectSim(idx) {
   const badge = document.getElementById('sim-badge');
   badge.textContent = s.badge;
   badge.className = s.cls === 'good' ? 'status-chip' : 'status-chip is-wait';
-  const meter = document.getElementById('sim-meter');
-  meter.style.transform = 'scaleX(' + (Math.max(0, Math.min(100, s.score)) / 100).toFixed(3) + ')';
-  meter.className = s.cls === 'good' ? 'sim-meter-fill' : 'sim-meter-fill is-wait';
+  const arc = document.getElementById('sim-meter');
+  if (arc) {
+    const circ = 289.027;
+    const offset = circ * (1 - Math.max(0, Math.min(100, s.score)) / 100);
+    arc.setAttribute('stroke-dashoffset', offset.toFixed(2));
+    arc.setAttribute('class', s.cls === 'good' ? 'gauge-arc' : 'gauge-arc is-wait');
+  }
+  const numEl = document.getElementById('sim-gauge-num');
+  if (numEl) numEl.textContent = String(s.score);
   document.getElementById('sim-checks').innerHTML = s.checks.map(c =>
-    '<div class="sim-pill"><b>' + c.name + '</b><span class="' + c.status + '">' + c.text + '</span></div>'
+    '<tr><td class="dns-rec">' + c.rec + '</td><td class="dns-state ' + c.status + '">' + c.state + '</td><td class="dns-val">' + c.val + '</td></tr>'
   ).join('');
 }
 
 function selectStage(idx, btn) {
   const s = STAGES[idx];
   if (!s) return;
-  document.querySelectorAll('.pipe-step').forEach(el => el.classList.remove('active'));
-  if (btn) btn.classList.add('active');
+  const steps = document.querySelectorAll('.pipe-step');
+  steps.forEach(el => el.classList.remove('active'));
+  const targetBtn = btn || steps[idx];
+  if (targetBtn) targetBtn.classList.add('active');
+  const busHtml = STAGES.map((st, i) => {
+    const cls = i < idx ? 'is-done' : i === idx ? 'is-now' : '';
+    return '<div class="pipe-bus-node ' + cls + '"><span>0' + (i + 1) + ' ' + st.short + '</span><i class="pipe-bus-bar"></i></div>';
+  }).join('');
   document.getElementById('pipe-detail').innerHTML =
+    '<div class="pipe-bus" aria-hidden="true">' + busHtml + '</div>' +
     '<h3>' + s.title + '</h3>' +
     '<p>' + s.body + '</p>' +
-    '<ul class="pipe-bullets">' + s.bullets.map(b => '<li>' + b + '</li>').join('') + '</ul>';
+    '<ul class="pipe-bullets">' + s.bullets.map(b => '<li>' + b + '</li>').join('') + '</ul>' +
+    '<pre class="pipe-artifact"><code>' + s.payload + '</code></pre>';
+}
+
+function updateScrollSpy() {
+  const links = document.querySelectorAll('.nav-rail a, .mobile-subnav a');
+  const sections = ['capabilities', 'quality-lab', 'deliverability', 'architecture'];
+  let active = '';
+  const mark = window.scrollY + 140;
+  for (const id of sections) {
+    const sec = document.getElementById(id);
+    if (sec && sec.offsetTop <= mark) active = '#' + id;
+  }
+  links.forEach(a => {
+    if (active && a.getAttribute('href') === active) a.setAttribute('aria-current', 'location');
+    else a.removeAttribute('aria-current');
+  });
 }
 
 function updateScrollProgress() {
@@ -1410,19 +1950,43 @@ function updateScrollProgress() {
   const pct = Math.min(100, Math.max(0, (window.scrollY / max) * 100));
   const bar = document.getElementById('scroll-progress');
   if (bar) bar.style.transform = 'scaleX(' + (pct / 100).toFixed(4) + ')';
+  updateScrollSpy();
 }
 window.addEventListener('scroll', updateScrollProgress, { passive: true });
 updateScrollProgress();
+
+document.querySelectorAll('[role="tablist"]').forEach(list => {
+  list.addEventListener('keydown', (e) => {
+    const tabs = [...list.querySelectorAll('[role="tab"]')];
+    const i = tabs.indexOf(document.activeElement);
+    if (i < 0) return;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      e.preventDefault();
+      const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+      next.focus();
+      next.click();
+    }
+  });
+});
 
 if ('IntersectionObserver' in window) {
   const io = new IntersectionObserver((entries) => {
     entries.forEach(en => { if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); } });
   }, { threshold: 0.08 });
   document.querySelectorAll('.band.reveal').forEach(el => io.observe(el));
+
+  const heroSpec = document.getElementById('hero-specimen');
+  if (heroSpec) {
+    const diagIo = new IntersectionObserver((entries) => {
+      entries.forEach(en => heroSpec.classList.toggle('is-offscreen', !en.isIntersecting));
+    }, { threshold: 0.02 });
+    diagIo.observe(heroSpec);
+  }
 } else {
   document.querySelectorAll('.band.reveal').forEach(el => el.classList.add('in'));
 }
 
+selectTrace(0);
 renderLab();
 selectSim(1);
 selectStage(0, document.querySelector('.pipe-step'));

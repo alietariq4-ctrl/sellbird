@@ -59,8 +59,8 @@ def test_enrichment_columns_returns_companies_and_exports_safe_csv(env):
         col_id = await sm.add_enrichment_column(
             "Pricing Model", "Check pricing page", key="pricing_model", output_format="text"
         )
-        # Seed 55 companies: the oldest one (c_old) is referenced in enrichment_values
-        # and must still be returned alongside up to 50 recent companies.
+        # Seed 53 companies: the oldest one (c_old) is referenced in enrichment_values
+        # and must still be returned alongside up to 200 recent companies.
         with sqlite3.connect(db) as conn:
             conn.execute(
                 "INSERT INTO companies (id, name, domain, industry, created_at) "
@@ -98,7 +98,7 @@ def test_enrichment_columns_returns_companies_and_exports_safe_csv(env):
         "domain": "old.example",
         "industry": "SaaS",
     }
-    assert len(payload["companies"]) <= 51
+    assert len(payload["companies"]) <= 201
 
     csv_resp = client.get("/api/export/enrichment.csv")
     assert csv_resp.status_code == 200

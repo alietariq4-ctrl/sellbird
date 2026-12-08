@@ -135,7 +135,8 @@ const STATUS = {
   // email deliverability
   verified:       ['Verified', 'good'],
   risky:          ['Catch-all', 'waiting'],
-  guess:          ['Unverified', 'idle'],
+  guess:          ['Pattern Guess', 'idle'],
+  unknown:        ['Unverified', 'idle'],
   invalid:        ['Invalid', 'bad'],
   // runs
   running:        ['Running', 'active'],
@@ -349,14 +350,29 @@ function loadingState() {
 }
 
 async function api(path, opts) {
+  if (_locked) return null;
   try {
     const r = await authFetch(path, opts);
     if (await lockIfRefused(r)) return null;
     if (!r.ok) {
       // An action the server refused says why ("a run is already going");
       // pass that body on so the toast can show it. Reads stay null.
-      if (!opts || !opts.method || opts.method === 'GET') return null;
+      if (!opts || !opts.method || opts.method === 'GET') {
+        if (!r.bodyUsed) {
+          try {
+            if (typeof r.text === 'function') await r.text();
+            else if (r.body && typeof r.body.cancel === 'function') await r.body.cancel();
+          } catch { /* ignore */ }
+        }
+        return null;
+      }
       const body = await r.json().catch(() => null);
+      if (!body && !r.bodyUsed) {
+        try {
+          if (typeof r.text === 'function') await r.text();
+          else if (r.body && typeof r.body.cancel === 'function') await r.body.cancel();
+        } catch { /* ignore */ }
+      }
       return body && typeof body === 'object' ? {success: false, ...body} : null;
     }
     return await r.json();
@@ -370,13 +386,19 @@ async function api(path, opts) {
 let _locked = false;
 
 async function lockIfRefused(r) {
-  if (r.status !== 401 && r.status !== 503) {
-    if (r.ok && _locked) hideLock();
+  if (!r || (r.status !== 401 && r.status !== 503)) {
+    if (r && r.ok && _locked) hideLock();
     return false;
   }
   let why = '';
   if (r.status === 503) {
     try { why = ((await r.json()) || {}).message || ''; } catch { /* ignore */ }
+  }
+  if (!r.bodyUsed) {
+    try {
+      if (typeof r.text === 'function') await r.text();
+      else if (r.body && typeof r.body.cancel === 'function') await r.body.cancel();
+    } catch { /* ignore */ }
   }
   showLock(r.status === 503
     ? 'The dashboard server can\'t use its token file, so it is refusing every request. ' + why
@@ -426,7 +448,16 @@ async function downloadCsv(path, filename, btn) {
   try {
     const r = await authFetch(path);
     if (await lockIfRefused(r)) return;
-    if (!r.ok) { showToast('Export failed.', 'error'); return; }
+    if (!r.ok) {
+      if (!r.bodyUsed) {
+        try {
+          if (typeof r.text === 'function') await r.text();
+          else if (r.body && typeof r.body.cancel === 'function') await r.body.cancel();
+        } catch { /* ignore */ }
+      }
+      showToast('Export failed.', 'error');
+      return;
+    }
     const href = URL.createObjectURL(await r.blob());
     const a = document.createElement('a');
     a.href = href;
@@ -501,7 +532,13 @@ function toggleMobileNav(force) {
   const open = typeof force === 'boolean' ? force : !app.classList.contains('mobile-nav-open');
   app.classList.toggle('mobile-nav-open', open);
   const btn = document.getElementById('mobile-nav-btn');
-  if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (btn) {
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btn.setAttribute('aria-label', open ? 'Close navigation menu' : 'Open navigation menu');
+    btn.innerHTML = open
+      ? '<svg class="icon" aria-hidden="true"><use href="#i-close"/></svg><span>Close</span>'
+      : '<svg class="icon" aria-hidden="true"><use href="#i-panel"/></svg><span>Menu</span>';
+  }
 }
 
 function toggleSidebarRail() {
@@ -615,7 +652,7 @@ const CMDK_ITEMS = [
   { group: 'Outreach', label: 'Outbox Queue', meta: 'Approve & send', icon: 'outbox', run: () => goTab('outbox') },
   { group: 'Outreach', label: 'Conversations Unibox', meta: 'Replies', icon: 'conversations', run: () => goTab('conversations') },
   { group: 'Outreach', label: 'Campaigns', meta: 'Sequences', icon: 'campaigns', run: () => goTab('campaigns') },
-  { group: 'Prospecting & CRM', label: 'Discover Leads', meta: 'Lead Finder', icon: 'discover', run: () => goTab('discover') },
+  { group: 'Prospecting & CRM', label: 'Discover', meta: 'Lead Finder', icon: 'discover', run: () => goTab('discover') },
   { group: 'Prospecting & CRM', label: 'Companies', meta: 'Accounts', icon: 'companies', run: () => goTab('companies') },
   { group: 'Prospecting & CRM', label: 'Contacts', meta: 'Prospects', icon: 'contacts', run: () => goTab('prospects') },
   { group: 'Prospecting & CRM', label: 'Signals', meta: 'Intent rules', icon: 'signals', run: () => goTab('signals') },
@@ -2034,7 +2071,15 @@ async function exportCohort(button) {
   try {
     const response = await authFetch('/api/cohort.csv?' + qs);
     if (await lockIfRefused(response)) throw new Error('Dashboard authorization required');
-    if (!response.ok) throw new Error('Export failed (HTTP ' + response.status + ')');
+    if (!response.ok) {
+      if (!response.bodyUsed) {
+        try {
+          if (typeof response.text === 'function') await response.text();
+          else if (response.body && typeof response.body.cancel === 'function') await response.body.cancel();
+        } catch { /* ignore */ }
+      }
+      throw new Error('Export failed (HTTP ' + response.status + ')');
+    }
     url = URL.createObjectURL(await response.blob());
     link = document.createElement('a');
     link.href = url;
@@ -2184,9 +2229,16 @@ async function loadSettings() {
   setValSafe('openai-model', data.openai_model);
   setValSafe('searxng-url', data.searxng_url);
   setValSafe('fetch-backend-select', data.fetch_backend || 'auto');
+  const renderJsEl = document.getElementById('fetch-render-js');
+  if (renderJsEl) renderJsEl.checked = data.fetch_render_js !== false;
+  setValSafe('calendar-provider', data.calendar_provider || '');
+  setValSafe('calcom-api-url', data.calcom_api_url);
+  setValSafe('calcom-event-type-id', data.calcom_event_type_id);
+  setValSafe('google-calendar-id', data.google_calendar_id);
   setValSafe('twenty-url', data.twenty_base_url);
   setValSafe('telegram-chat', data.telegram_chat_id);
-  setValSafe('calcom-event-type-id', data.calcom_event_type_id);
+  const webhookBase = (typeof window !== 'undefined' && window.location && window.location.origin) ? window.location.origin : '';
+  setValSafe('calcom-webhook-url', webhookBase + '/api/webhooks/calcom');
 
   savedPh('openai-key', data.openai_api_key_set, 'API key (or sk-none)');
   savedPh('openrouter-key', data.openrouter_api_key_set, 'sk-or-v1-...');
@@ -2208,8 +2260,13 @@ async function loadSettings() {
   savedPh('tavily-key', data.tavily_api_key_set, 'tvly-...');
   savedPh('firecrawl-key', data.firecrawl_api_key_set, 'fc-...');
   savedPh('serper-key', data.serper_api_key_set, '2,500 free queries');
+  savedPh('scavio-key', data.scavio_api_key_set, 'Scavio Search + Maps API key');
+  savedPh('tinyfish-key', data.tinyfish_api_key_set, 'TinyFish browser agent key');
   savedPh('calcom-key', data.calcom_api_key_set, 'cal_live_...');
   savedPh('calcom-webhook-secret', data.calcom_webhook_secret_set, 'Enter webhook signing secret');
+  savedPh('google-calendar-access-token', data.google_calendar_access_token_set, 'OAuth access token (ya29....)');
+  savedPh('m365-calendar-access-token', data.m365_calendar_access_token_set, 'Microsoft Graph access token');
+  savedPh('webhook-url', data.webhook_url_set, 'https://hooks.example.com/veloreach');
   savedPh('twenty-key', data.twenty_api_key_set, 'Enter API key');
   savedPh('telegram-token', data.telegram_bot_token_set, 'bot123456:ABC-DEF...');
   savedPh('slack-webhook', data.slack_webhook_url_set, 'https://hooks.slack.com/services/...');
@@ -2244,9 +2301,14 @@ async function loadSettings() {
   tag('tavily-status', data.tavily_api_key_set, 'set');
   tag('firecrawl-status', data.firecrawl_api_key_set, 'set');
   tag('serper-status', data.serper_api_key_set, 'set');
+  tag('scavio-status', data.scavio_api_key_set, 'set');
+  tag('tinyfish-status', data.tinyfish_api_key_set, 'set');
   tag('searxng-status', Boolean((data.searxng_url || '').trim()), 'set');
   tag('calcom-status', data.calcom_api_key_set, 'set');
   tag('calcom-webhook-status', data.calcom_webhook_secret_set, 'set');
+  tag('google-calendar-status', data.google_calendar_access_token_set, 'set');
+  tag('m365-calendar-status', data.m365_calendar_access_token_set, 'set');
+  tag('webhook-url-status', data.webhook_url_set, 'set');
   tag('twenty-status', Boolean(data.twenty_api_key_set || (data.twenty_base_url || '').trim()), 'set');
   tag('telegram-status', Boolean(data.telegram_bot_token_set && (data.telegram_chat_id || '').trim()), 'set');
   tag('slack-status', data.slack_webhook_url_set, 'set');
@@ -2427,9 +2489,11 @@ function pickSettingsOpenAiModel(id) {
 }
 
 function saveSearchTools() {
+  const renderJsEl = document.getElementById('fetch-render-js');
   const payload = {
     SEARXNG_URL: ((document.getElementById('searxng-url') || {}).value || '').trim(),
     FETCH_BACKEND: ((document.getElementById('fetch-backend-select') || {}).value || 'auto').trim(),
+    FETCH_RENDER_JS: (renderJsEl && !renderJsEl.checked) ? 'false' : 'true',
   };
   const keyMap = [
     ['apollo-key', 'APOLLO_API_KEY'],
@@ -2440,6 +2504,8 @@ function saveSearchTools() {
     ['tavily-key', 'TAVILY_API_KEY'],
     ['firecrawl-key', 'FIRECRAWL_API_KEY'],
     ['serper-key', 'SERPER_API_KEY'],
+    ['scavio-key', 'SCAVIO_API_KEY'],
+    ['tinyfish-key', 'TINYFISH_API_KEY'],
   ];
   for (const [elId, envName] of keyMap) {
     const val = ((document.getElementById(elId) || {}).value || '').trim();
@@ -2492,19 +2558,42 @@ async function testSearxngUrl(btn) {
   }
 }
 
+function copyCalcomWebhookUrl() {
+  const el = document.getElementById('calcom-webhook-url');
+  const url = ((el && el.value) || ((typeof window !== 'undefined' && window.location && window.location.origin) ? window.location.origin : '') + '/api/webhooks/calcom');
+  if (navigator && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    navigator.clipboard.writeText(url).then(
+      () => showToast('Copied Cal.com webhook URL.', 'success'),
+      () => showToast('Could not copy URL — select and copy from the field.', 'error')
+    );
+  } else {
+    showToast('Webhook URL: ' + url, 'info');
+  }
+}
+
 function saveIntegrations() {
+  const val = id => ((document.getElementById(id) || {}).value || '').trim();
   const payload = {
-    TWENTY_BASE_URL: ((document.getElementById('twenty-url') || {}).value || '').trim(),
-    TELEGRAM_CHAT_ID: ((document.getElementById('telegram-chat') || {}).value || '').trim(),
-    CALCOM_EVENT_TYPE_ID: ((document.getElementById('calcom-event-type-id') || {}).value || '').trim(),
+    CALENDAR_PROVIDER: val('calendar-provider'),
+    CALCOM_API_URL: val('calcom-api-url'),
+    CALCOM_EVENT_TYPE_ID: val('calcom-event-type-id'),
+    GOOGLE_CALENDAR_ID: val('google-calendar-id'),
+    TWENTY_BASE_URL: val('twenty-url'),
+    TELEGRAM_CHAT_ID: val('telegram-chat'),
   };
   const cc = (document.getElementById('calcom-key') || {}).value;
   const cws = (document.getElementById('calcom-webhook-secret') || {}).value;
+  const gcalTok = (document.getElementById('google-calendar-access-token') || {}).value;
+  const m365Tok = (document.getElementById('m365-calendar-access-token') || {}).value;
+  const whUrl = val('webhook-url');
   const tw = (document.getElementById('twenty-key') || {}).value;
   const tg = (document.getElementById('telegram-token') || {}).value;
   const sl = (document.getElementById('slack-webhook') || {}).value;
   if (cc) payload.CALCOM_API_KEY = cc;
   if (cws) payload.CALCOM_WEBHOOK_SECRET = cws;
+  if (gcalTok) payload.GOOGLE_CALENDAR_ACCESS_TOKEN = gcalTok;
+  if (m365Tok) payload.M365_CALENDAR_ACCESS_TOKEN = m365Tok;
+  if (whUrl) payload.WEBHOOK_URL = whUrl;
   if (tw) payload.TWENTY_API_KEY = tw;
   if (tg) payload.TELEGRAM_BOT_TOKEN = tg;
   if (sl) payload.SLACK_WEBHOOK_URL = sl;
@@ -3150,7 +3239,7 @@ function fmtTokens(n) {
 function emailTag(p) {
   if (!p.email) return '';
   // Fall back to the legacy boolean for rows predating email_status.
-  const status = p.email_status || (p.email_verified ? 'verified' : 'guess');
+  const status = String(p.email_status || (p.email_verified ? 'verified' : 'unknown')).toLowerCase();
   if (!own(STATUS, status)) return '';
   const m = statusMeta(status);
   return ' <span class="mini t-' + m.tone + '" title="Email ' + escHtml(m.label.toLowerCase()) + '">' +
@@ -3617,7 +3706,7 @@ function renderDesk(items, i) {
         '<div class="di-text"><div class="to"><span class="to-name">' + escHtml(who) + '</span>' +
           (it.kind === 'sequence' ? '<span class="tag">S' + escHtml(String(it.step || 1)) + '</span>' : '') +
           (heldReason(it) ? '<span class="tag t-bad" title="VeloReach held this instead of sending it">Held</span>' : '') +
-          (hasTags ? '<span class="tag t-warn" title="Email still contains an unrendered merge placeholder">Tag</span>' : '') +
+          (hasTags ? '<span class="tag t-warn" title="Email still contains an unrendered {{placeholder}}">Merge</span>' : '') +
           '</div>' +
         '<div class="sub">' + escHtml(it.subject || '(no subject)') + '</div></div>' +
       '</button>' +
@@ -4386,10 +4475,60 @@ async function submitFeedback(entityType, entityId, promptText) {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({entity_type: entityType, entity_id: entityId, comment: comment})
   });
-  if (data && data.success) showToast(entityType === 'campaign'
-    ? 'Saved. VeloReach follows it in the emails it writes from now on.'
-    : 'Saved. VeloReach uses it if it writes this person\'s first email (Gmail, SMTP or Microsoft 365).', 'success');
-  else showToast((data && data.message) || 'Could not save feedback.', 'error');
+  if (data && data.success) {
+    showToast(entityType === 'campaign'
+      ? 'Saved. VeloReach follows it in the emails it writes from now on.'
+      : 'Saved. VeloReach uses it if it writes this person\'s first email (Gmail, SMTP or Microsoft 365).', 'success');
+    if (entityType === 'contact' && _editingContactId === entityId) loadEntityFeedback('contact', entityId, 'cd-feedback-box');
+    if (entityType === 'campaign' && _campaignBuilder && _campaignBuilder.id === entityId) loadEntityFeedback('campaign', entityId, 'cb-feedback-box');
+  } else showToast((data && data.message) || 'Could not save feedback.', 'error');
+}
+
+async function loadEntityFeedback(entityType, entityId, containerId) {
+  const el = document.getElementById(containerId);
+  if (!el) return;
+  if (!entityId) {
+    el.innerHTML = '';
+    if (containerId === 'cb-feedback-box') el.style.display = 'none';
+    return;
+  }
+  if (containerId === 'cb-feedback-box') el.style.display = '';
+  const rows = await api('/api/feedback/' + encodeURIComponent(entityType) + '/' + encodeURIComponent(entityId));
+  const list = Array.isArray(rows) ? rows : [];
+  const inputId = containerId + '-input';
+  el.innerHTML =
+    '<div class="cd-feedback-head"><span>Saved Writer Feedback (' + list.length + ')</span></div>' +
+    '<div class="lms-inline-composer" style="margin-bottom:0;padding:8px">' +
+      '<input type="text" class="form-input" id="' + escHtml(inputId) + '" aria-label="Writer feedback note" placeholder="Add guidance for VeloReach writer…" style="flex:1;min-width:180px;height:30px;font-size:12.5px">' +
+      '<button type="button" class="btn btn-secondary btn-sm" onclick="submitInlineFeedback(' + jsq(entityType) + ',' + jsq(entityId) + ',' + jsq(inputId) + ',' + jsq(containerId) + ', this)">Save Feedback</button>' +
+    '</div>' +
+    (list.length
+      ? list.map(f =>
+          '<div class="fb-entry"><div style="display:flex;justify-content:space-between;gap:8px"><span>' + escHtml(f.comment || '') + '</span>' +
+          '<span class="muted" style="flex:none">' + relTime(f.created_at) + '</span></div></div>'
+        ).join('')
+      : '<div class="hint muted">No saved feedback notes yet.</div>');
+}
+
+async function submitInlineFeedback(entityType, entityId, inputId, containerId, btn) {
+  const inp = document.getElementById(inputId);
+  const comment = ((inp && inp.value) || '').trim();
+  if (!comment) { showToast('Enter a feedback note first.', 'error'); return; }
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/feedback', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ entity_type: entityType, entity_id: entityId, comment }),
+    });
+    if (res && res.success) {
+      showToast('Feedback saved for VeloReach writer.', 'success');
+      await loadEntityFeedback(entityType, entityId, containerId);
+    } else {
+      showToast(failMsg(res, 'Could not save feedback.'), 'error');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 function fbProspect(i) {
@@ -4423,13 +4562,18 @@ const CONTACT_FILTERS = [
   ['all', 'All', null],
   ['todo', 'To write', ['new', 'queued']],
   ['contacted', 'Contacted', ['contacted']],
-  ['replied', 'Replied', ['replied', 'interested', 'meeting']],
+  ['replied', 'Replied', ['replied', 'accepted_offer', 'interested', 'meeting']],
   ['closed', 'Closed out', null],
 ];
 
 let _suppressions = [];
 let _suppressionsOpen = false;
 let _armedDeleteContactId = null;
+let _armedDeleteListId = null;
+let _editingLmsTaskId = null;
+let _editingCdTaskId = null;
+let _lmsNewTaskOpen = false;
+let _kanbanDragId = null;
 
 function parseTags(str) {
   return String(str || '').split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
@@ -4552,9 +4696,9 @@ function renderApolloFacetRail() {
   ];
   const estOpts = [
     ['verified', 'Verified'],
-    ['risky', 'Risky / Catch-all'],
+    ['risky', 'Catch-all'],
     ['guess', 'Pattern Guess'],
-    ['unknown', 'Unknown'],
+    ['unknown', 'Unverified'],
   ];
   const scoreOpts = [
     [0, 'All Scores', fdata.total || _prospects.length],
@@ -4678,6 +4822,7 @@ function syncApolloInputs() {
   if (qs('apollo-tech')) qs('apollo-tech').value = _apolloFacets.tech || '';
   if (qs('apollo-location')) qs('apollo-location').value = _apolloFacets.location || '';
   if (qs('apollo-industry')) qs('apollo-industry').value = _apolloFacets.industry || '';
+  if (qs('apollo-list-filter')) qs('apollo-list-filter').value = _apolloFacets.list_id || '';
   if (qs('apollo-sort')) qs('apollo-sort').value = _apolloFacets.sort || 'score';
 }
 
@@ -4703,6 +4848,8 @@ async function submitApolloSegment(ev) {
     tech: (_apolloFacets.tech || '').trim(),
     location: (_apolloFacets.location || '').trim(),
     industry: (_apolloFacets.industry || '').trim(),
+    list_id: (_apolloFacets.list_id || '').trim(),
+    lead_quality: (_apolloFacets.lead_quality || '').trim(),
     sort: _apolloFacets.sort || 'score',
   };
   const res = await api('/api/segments', {
@@ -4784,9 +4931,9 @@ async function loadProspects(ensureId) {
   _armedDeleteContactId = null;
   _armedBulkDelete = false;
   const el = document.getElementById('prospects-table');
-  const useApollo = !ensureId && hasApolloServerFilters();
+  const useApollo = !ensureId;
   const qs = ensureId ? '?prospect_id=' + encodeURIComponent(ensureId) : '';
-  const [data, segRes, facetRes, lmsSumRes, lmsListsRes] = await Promise.all([
+  const [apolloOrProspectsData, segRes, facetRes, lmsSumRes, lmsListsRes] = await Promise.all([
     useApollo ? api('/api/apollo/search?' + buildApolloQueryParams()) : api('/api/prospects' + qs),
     api('/api/segments?entity_type=prospect'),
     api('/api/apollo/facets'),
@@ -4794,6 +4941,11 @@ async function loadProspects(ensureId) {
     api('/api/lms/lists'),
     loadSuppressions(_suppressionsOpen),
   ]);
+  let data = apolloOrProspectsData;
+  if (useApollo && data && !Array.isArray(data) && !Array.isArray(data.items)) {
+    // Graceful fallback if an isolated test harness only mocks /api/prospects
+    data = await api('/api/prospects' + qs);
+  }
   if (lmsSumRes && typeof lmsSumRes.total_leads === 'number') _lmsSummary = lmsSumRes;
   if (lmsListsRes && Array.isArray(lmsListsRes.items)) _lmsLists = lmsListsRes.items;
   renderLmsKpiStrip();
@@ -5121,6 +5273,15 @@ function contactMatches(p, f) {
 
 function setContactFilter(f) { _contactFilter = f; renderContacts(); }
 
+function exportFilteredProspectsCsv(btn) {
+  const params = new URLSearchParams();
+  params.set('min_score', String(Number(_apolloFacets.min_score || 0)));
+  if ((_apolloFacets.email_status || '').trim()) {
+    params.set('email_status', _apolloFacets.email_status.trim());
+  }
+  return downloadCsv('/api/export/prospects.csv?' + params.toString(), 'prospects-filtered.csv', btn);
+}
+
 function exportSelectedContactsCsv() {
   const sel = (_prospects || []).filter(p => _contactSelected.has(p.id));
   if (!sel.length) return;
@@ -5164,6 +5325,9 @@ function renderContactsBulkBar() {
       ? '<span class="bulk-enroll-group">' +
           '<select class="form-input form-input-sm" id="bulk-list-select" aria-label="Target lead list">' + listOpts + '</select>' +
           '<button type="button" class="btn btn-secondary btn-sm" onclick="bulkAddToLeadList(this)">Add to List</button>' +
+          (_apolloFacets.list_id
+            ? '<button type="button" class="btn btn-secondary btn-sm" onclick="bulkRemoveFromLeadList(this)">Remove from List</button>'
+            : '') +
         '</span>'
       : '') +
     '<input type="text" class="form-input form-input-sm" id="bulk-tag-input" aria-label="Tag name to add or remove" placeholder="tag (e.g. saas, vip)" autocomplete="off">' +
@@ -5197,6 +5361,32 @@ async function bulkAddToLeadList(btn) {
       await loadProspects();
     } else {
       showToast(failMsg(res, 'Could not add contacts to list.'), 'error');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function bulkRemoveFromLeadList(btn) {
+  const ids = [..._contactSelected];
+  const lid = (_apolloFacets.list_id || '').trim();
+  if (!ids.length || !lid) {
+    showToast('Select contacts inside an active list filter first.', 'error');
+    return;
+  }
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/lms/lists/' + encodeURIComponent(lid) + '/members', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({prospect_ids: ids, action: 'remove'}),
+    });
+    if (res && res.success) {
+      _contactSelected.clear();
+      showToast('Removed ' + (res.count || ids.length) + ' contact(s) from list.', 'success');
+      await loadProspects();
+    } else {
+      showToast(failMsg(res, 'Could not remove contacts from list.'), 'error');
     }
   } finally {
     if (btn) btn.disabled = false;
@@ -5319,6 +5509,72 @@ function filterByContactTag(tag) {
   renderContacts();
 }
 
+function onKanbanDragStart(ev, prospectId) {
+  _kanbanDragId = prospectId;
+  if (ev && ev.dataTransfer) {
+    ev.dataTransfer.effectAllowed = 'move';
+    try { ev.dataTransfer.setData('text/plain', String(prospectId)); } catch {}
+  }
+  if (ev && ev.currentTarget && ev.currentTarget.classList) {
+    ev.currentTarget.classList.add('is-dragging');
+  }
+}
+
+function onKanbanDragEnd(ev) {
+  _kanbanDragId = null;
+  if (ev && ev.currentTarget && ev.currentTarget.classList) {
+    ev.currentTarget.classList.remove('is-dragging');
+  }
+  if (typeof document.querySelectorAll === 'function') {
+    document.querySelectorAll('.kanban-col.drag-over').forEach(el => el.classList.remove('drag-over'));
+  }
+}
+
+function onKanbanDragOver(ev) {
+  if (ev) ev.preventDefault();
+  if (ev && ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
+  if (ev && ev.currentTarget && ev.currentTarget.classList) {
+    ev.currentTarget.classList.add('drag-over');
+  }
+}
+
+function onKanbanDragLeave(ev) {
+  const col = ev && ev.currentTarget;
+  if (!col || !col.classList) return;
+  if (ev.relatedTarget && typeof col.contains === 'function' && col.contains(ev.relatedTarget)) return;
+  col.classList.remove('drag-over');
+}
+
+function onKanbanDrop(ev, nextStage) {
+  if (ev) ev.preventDefault();
+  if (ev && ev.currentTarget && ev.currentTarget.classList) {
+    ev.currentTarget.classList.remove('drag-over');
+  }
+  let pid = _kanbanDragId;
+  if (!pid && ev && ev.dataTransfer) {
+    try { pid = ev.dataTransfer.getData('text/plain'); } catch {}
+  }
+  _kanbanDragId = null;
+  if (!pid || !nextStage) return;
+  const p = (_prospects || []).find(x => x.id === pid);
+  if (!p) return;
+  if (p.status === 'opted_out') {
+    showToast('Opted-out contacts require Undo Opt-Out before moving stages.', 'error');
+    return;
+  }
+  const cur = String(p.status || 'new').toLowerCase();
+  const stageBuckets = {
+    new: ['new'],
+    queued: ['queued'],
+    contacted: ['contacted'],
+    replied: ['replied'],
+    interested: ['interested', 'meeting', 'accepted_offer', 'closed'],
+    lost: ['lost'],
+  };
+  if ((stageBuckets[nextStage] || [nextStage]).includes(cur)) return;
+  moveProspectStage(pid, nextStage);
+}
+
 function renderContacts() {
   const rowsEl = document.getElementById('contact-rows');
   const filtersEl = document.getElementById('contact-filters');
@@ -5348,12 +5604,18 @@ function renderContacts() {
       ['contacted', 'Contacted', ['contacted']],
       ['replied', 'Replied', ['replied']],
       ['interested', 'Interested / Meeting', ['interested', 'meeting', 'accepted_offer', 'closed']],
+      ['lost', 'Lost', ['lost']],
+    ];
+    const stageOptions = [
+      ['new', 'New'], ['queued', 'Queued'], ['contacted', 'Contacted'], ['replied', 'Replied'],
+      ['accepted_offer', 'Accepted offer'], ['interested', 'Interested'], ['meeting', 'Meeting'],
+      ['closed', 'Closed'], ['lost', 'Lost'],
     ];
     rowsEl.innerHTML = '<div class="kanban-board">' +
       stages.map(([stKey, stLbl, stList]) => {
         const cards = rows.filter(([p]) => stList.includes(String(p.status || 'new').toLowerCase()));
         const colUsd = cards.reduce((acc, [p]) => acc + Number(p.deal_value || 0), 0);
-        return '<div class="kanban-col">' +
+        return '<div class="kanban-col" data-stage="' + escHtml(stKey) + '" ondragover="onKanbanDragOver(event)" ondragleave="onKanbanDragLeave(event)" ondrop="onKanbanDrop(event,' + jsq(stKey) + ')">' +
           '<div class="kanban-col-head"><div><span>' + escHtml(stLbl) + '</span>' +
             (colUsd > 0 ? '<div class="kanban-col-val">' + fmtUsd(colUsd) + '</div>' : '') +
           '</div><span class="facet-count">' + cards.length + '</span></div>' +
@@ -5362,16 +5624,19 @@ function renderContacts() {
                 const nm = [p.first_name, p.last_name].filter(Boolean).join(' ') || p.email || 'Unnamed';
                 const gr = lmsGradeOf(p);
                 const dv = Number(p.deal_value || 0);
-                return '<div class="kanban-card">' +
+                const canDrag = p.status !== 'opted_out';
+                const optsHtml = stageOptions.map(([v, l]) =>
+                  '<option value="' + v + '"' + (p.status === v ? ' selected' : '') + '>' + l + '</option>'
+                ).join('') + (p.status === 'opted_out' ? '<option value="opted_out" selected>Opted out</option>' : '');
+                return '<div class="kanban-card" draggable="' + (canDrag ? 'true' : 'false') + '"' +
+                  (canDrag ? ' ondragstart="onKanbanDragStart(event,' + jsq(p.id) + ')" ondragend="onKanbanDragEnd(event)"' : '') + '>' +
                   '<button type="button" class="kanban-name" onclick="openContactDetailModal(' + jsq(p.id) + ')">' + escHtml(nm) + '</button>' +
                   '<div class="kanban-sub">' + escHtml(p.company || p.email || '') + (dv > 0 ? ' &middot; ' + fmtUsd(dv) : '') + '</div>' +
                   '<div class="kanban-foot">' +
                     '<span class="lms-grade g-' + gr + '">' + gr + '</span>' +
                     '<span class="facet-count">' + Number(p.score || 0) + '</span>' +
-                    '<select class="kanban-stage-sel" aria-label="Change pipeline stage" onchange="moveProspectStage(' + jsq(p.id) + ', this.value)">' +
-                      [['new', 'New'], ['queued', 'Queued'], ['contacted', 'Contacted'], ['replied', 'Replied'], ['interested', 'Interested'], ['meeting', 'Meeting'], ['closed', 'Closed'], ['lost', 'Lost']].map(([v, l]) =>
-                        '<option value="' + v + '"' + (p.status === v ? ' selected' : '') + '>' + l + '</option>'
-                      ).join('') +
+                    '<select class="kanban-stage-sel" aria-label="Change pipeline stage"' + (canDrag ? '' : ' disabled') + ' onchange="moveProspectStage(' + jsq(p.id) + ', this.value)">' +
+                      optsHtml +
                     '</select>' +
                   '</div>' +
                 '</div>';
@@ -5396,24 +5661,30 @@ function renderContacts() {
 
   for (const [p, i] of rows) {
     const tags = parseTags(p.tags);
-    const visibleTags = tags.slice(0, 2);
-    const extraTags = tags.length > 2 ? tags.length - 2 : 0;
-    const tagPills = tags.length
-      ? '<div class="tag-pills">' + visibleTags.map(t =>
-          '<button type="button" class="tag-pill' + (t === _contactTag ? ' active' : '') +
-          '" onclick="filterByContactTag(' + jsq(t) + ')" title="Filter by #' + escHtml(t) + '">' + escHtml(t) + '</button>'
-        ).join('') + (extraTags ? '<span class="tag-pill">+' + extraTags + '</span>' : '') + '</div>'
-      : '';
-    const techs = Array.isArray(p.company_tech_stack) ? p.company_tech_stack.slice(0, 2) : [];
-    const metaBadges = (p.seniority || techs.length)
-      ? '<div class="tag-pills">' +
-          (p.seniority ? '<span class="tech-pill">' + escHtml(String(p.seniority).replace(/_/g, ' ')) + '</span>' : '') +
-          techs.map(tk => '<span class="tech-pill">' + escHtml(tk) + '</span>').join('') +
-        '</div>'
+    const techs = Array.isArray(p.company_tech_stack) ? p.company_tech_stack : [];
+    const senLabel = p.seniority ? String(p.seniority).replace(/_/g, ' ') : '';
+    const chipItems = [];
+    tags.forEach(t => chipItems.push({ kind: 'tag', text: t }));
+    if (senLabel) chipItems.push({ kind: 'tech', text: senLabel });
+    techs.forEach(tk => chipItems.push({ kind: 'tech', text: tk }));
+    const visChips = chipItems.slice(0, 2);
+    const extraCount = chipItems.length > 2 ? chipItems.length - 2 : 0;
+    const allChipTip = chipItems.map(c => c.text).join(', ');
+    const combinedPills = visChips.length
+      ? '<div class="tag-pills">' + visChips.map(c => c.kind === 'tag'
+          ? '<button type="button" class="tag-pill' + (c.text === _contactTag ? ' active' : '') +
+            '" onclick="filterByContactTag(' + jsq(c.text) + ')" title="Filter by #' + escHtml(c.text) + '">' + escHtml(c.text) + '</button>'
+          : '<span class="tech-pill">' + escHtml(c.text) + '</span>'
+        ).join('') + (extraCount ? '<span class="tech-pill" title="' + escHtml(allChipTip) + '">+' + extraCount + '</span>' : '') + '</div>'
       : '';
     const gr = lmsGradeOf(p);
     const dv = Number(p.deal_value || 0);
-    const taskNote = p.next_follow_up ? '<span class="cell-sub">Due ' + escHtml(String(p.next_follow_up).slice(0, 10)) + '</span>' : '';
+    const openTasks = Number(p.open_tasks_count || 0);
+    const taskNoteParts = [
+      p.next_follow_up ? 'Due ' + escHtml(String(p.next_follow_up).slice(0, 10)) : '',
+      openTasks > 0 ? openTasks + ' open task' + (openTasks === 1 ? '' : 's') : '',
+    ].filter(Boolean);
+    const taskNote = taskNoteParts.length ? '<span class="cell-sub">' + taskNoteParts.join(' · ') + '</span>' : '';
     const nameInfo = contactDisplayName(p);
     const cleanTitle = formatRoleTitle(p.title);
     const srcMeta = [sourceLabel(p.source), relTime(p.created_at)].filter(Boolean).join(' · ');
@@ -5425,7 +5696,7 @@ function renderContacts() {
           (nameInfo.roleFallback ? ' class="muted"' : '') + '>' +
           escHtml(nameInfo.text) + '</a></span>' +
         (cleanTitle ? '<span class="cell-sub cell-title-truncate" title="' + escHtml(p.title) + '">' + escHtml(cleanTitle) + '</span>' : '') + '</div></div></td>' +
-      '<td class="col-company"><span>' + escHtml(p.company) + '</span>' + metaBadges + tagPills + '</td>' +
+      '<td class="col-company"><span>' + escHtml(p.company) + '</span>' + combinedPills + '</td>' +
       '<td class="col-email"><div class="cell-stack"><span>' + escHtml(p.email) + '</span>' +
         '<span class="cell-sub">' + [emailTag(p).trim(), p.phone ? escHtml(p.phone) +
           (p.phone_verified ? ' <span class="verified" title="Phone verified">&#10003;</span>' : '') : '']
@@ -5549,21 +5820,38 @@ function renderCdTasksPane(tasks) {
   if (!el) return;
   const formHtml =
     '<div class="lms-inline-composer">' +
-      '<input type="text" id="cd-task-title" class="form-input" aria-label="Follow-up task title" placeholder="Follow up on pricing / call…" style="flex:1;min-width:180px;height:30px;font-size:12.5px">' +
+      '<input type="text" id="cd-task-title" class="form-input" aria-label="Follow-up task title" placeholder="Follow up on pricing / call…" style="flex:1;min-width:160px;height:30px;font-size:12.5px">' +
       '<input type="date" id="cd-task-due" class="form-input" aria-label="Task due date" style="width:auto;height:30px;font-size:12px">' +
       '<select id="cd-task-prio" class="form-input" aria-label="Task priority" style="width:auto;height:30px;font-size:12px">' +
         '<option value="medium">Medium</option><option value="high">High</option><option value="low">Low</option>' +
       '</select>' +
+      '<input type="text" id="cd-task-assigned" class="form-input" aria-label="Assigned to" placeholder="Owner" style="width:110px;height:30px;font-size:12px">' +
       '<button type="button" class="btn btn-primary btn-sm" onclick="submitCdTask(this)">Add Task</button>' +
     '</div>';
-  const rows = (tasks || []).map(t =>
-    '<div class="lms-task-row' + (t.status === 'done' ? ' is-done' : '') + '">' +
+  const rows = (tasks || []).map(t => {
+    const editing = _editingCdTaskId === t.id;
+    return '<div class="lms-task-row' + (t.status === 'done' ? ' is-done' : '') + '">' +
       '<input type="checkbox" ' + (t.status === 'done' ? 'checked ' : '') + 'onchange="toggleCdTask(' + jsq(t.id) + ', this.checked)">' +
       '<div class="lms-task-main"><div class="lms-task-title">' + escHtml(t.title) + '</div>' +
-        '<div class="lms-task-sub">' + escHtml(t.priority || 'medium') + (t.due_at ? ' · Due ' + escHtml(t.due_at) : '') + (t.overdue ? ' · OVERDUE' : '') + '</div></div>' +
+        '<div class="lms-task-sub">' + escHtml(t.priority || 'medium') +
+          (t.due_at ? ' · Due ' + escHtml(t.due_at) : '') +
+          (t.assigned_to ? ' · Assigned: ' + escHtml(t.assigned_to) : '') +
+          (t.overdue ? ' · OVERDUE' : '') + '</div></div>' +
+      '<button type="button" class="btn btn-ghost btn-sm" onclick="_editingCdTaskId=' + (editing ? 'null' : jsq(t.id)) + ';openContactDetailModal(' + jsq(_editingContactId) + ').then(()=>setContactDetailTab(\'tasks\'))">' + (editing ? 'Cancel' : 'Edit') + '</button>' +
       '<button type="button" class="btn btn-ghost btn-sm" onclick="deleteCdTask(' + jsq(t.id) + ')">Delete</button>' +
-    '</div>'
-  ).join('');
+      (editing
+        ? '<div class="lms-task-edit">' +
+            '<input type="text" id="cd-edit-title-' + escHtml(t.id) + '" class="form-input" aria-label="Edit task title" value="' + escHtml(t.title || '') + '" style="flex:1;min-width:150px;height:30px;font-size:12px">' +
+            '<input type="date" id="cd-edit-due-' + escHtml(t.id) + '" class="form-input" aria-label="Edit due date" value="' + escHtml(String(t.due_at || '').slice(0, 10)) + '" style="width:auto;height:30px;font-size:12px">' +
+            '<select id="cd-edit-prio-' + escHtml(t.id) + '" class="form-input" aria-label="Edit priority" style="width:auto;height:30px;font-size:12px">' +
+              ['medium', 'high', 'low'].map(pr => '<option value="' + pr + '"' + ((t.priority || 'medium') === pr ? ' selected' : '') + '>' + pr + '</option>').join('') +
+            '</select>' +
+            '<input type="text" id="cd-edit-assigned-' + escHtml(t.id) + '" class="form-input" aria-label="Edit assigned to" placeholder="Owner" value="' + escHtml(t.assigned_to || '') + '" style="width:110px;height:30px;font-size:12px">' +
+            '<button type="button" class="btn btn-primary btn-sm" onclick="saveCdTaskEdit(' + jsq(t.id) + ', this)">Save</button>' +
+          '</div>'
+        : '') +
+    '</div>';
+  }).join('');
   el.innerHTML = formHtml + (rows || '<div class="hint muted">No follow-up tasks scheduled for this lead.</div>');
 }
 
@@ -5613,17 +5901,44 @@ async function submitCdTask(btn) {
   const title = (document.getElementById('cd-task-title')?.value || '').trim();
   const due_at = (document.getElementById('cd-task-due')?.value || '').trim();
   const priority = (document.getElementById('cd-task-prio')?.value || 'medium').trim();
+  const assigned_to = (document.getElementById('cd-task-assigned')?.value || '').trim();
   if (!_editingContactId || !title) { showToast('Enter a task title first.', 'error'); return; }
   if (btn) btn.disabled = true;
   try {
     const res = await api('/api/lms/leads/' + encodeURIComponent(_editingContactId) + '/tasks', {
-      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({title, due_at, priority}),
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({title, due_at, priority, assigned_to}),
     });
     if (res && res.success) {
       showToast('Task added.', 'success');
       await Promise.all([openContactDetailModal(_editingContactId), loadProspects()]);
       setContactDetailTab('tasks');
     } else showToast(failMsg(res, 'Could not add task.'), 'error');
+  } finally { if (btn) btn.disabled = false; }
+}
+
+async function saveCdTaskEdit(taskId, btn) {
+  const title = (document.getElementById('cd-edit-title-' + taskId)?.value || '').trim();
+  const due_at = (document.getElementById('cd-edit-due-' + taskId)?.value || '').trim();
+  const priority = (document.getElementById('cd-edit-prio-' + taskId)?.value || 'medium').trim();
+  const assigned_to = (document.getElementById('cd-edit-assigned-' + taskId)?.value || '').trim();
+  if (!title) { showToast('Task title cannot be empty.', 'error'); return; }
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/lms/tasks/' + encodeURIComponent(taskId), {
+      method: 'PATCH', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ title, due_at, priority, assigned_to }),
+    });
+    if (res && res.success) {
+      _editingCdTaskId = null;
+      showToast('Task updated.', 'success');
+      if (_editingContactId) {
+        await openContactDetailModal(_editingContactId);
+        setContactDetailTab('tasks');
+      }
+      loadProspects();
+    } else {
+      showToast(failMsg(res, 'Could not update task.'), 'error');
+    }
   } finally { if (btn) btn.disabled = false; }
 }
 
@@ -5689,6 +6004,8 @@ async function openContactDetailModal(prospectId) {
   setV('cd-lost-reason', p.lost_reason || '');
   const stEl = document.getElementById('cd-status');
   if (stEl) stEl.disabled = (p.status === 'opted_out');
+  const undoBtn = document.getElementById('cd-undo-optout-btn');
+  if (undoBtn) undoBtn.style.display = p.status === 'opted_out' ? 'inline-flex' : 'none';
   const metaEl = document.getElementById('cd-meta-note');
   if (metaEl) {
     const sb = data.score_breakdown || {};
@@ -5713,6 +6030,27 @@ async function openContactDetailModal(prospectId) {
   renderCdNotesPane(data.notes || []);
   renderCdTasksPane(data.tasks || []);
   renderCdListsPane(data.lists || []);
+  loadEntityFeedback('contact', prospectId, 'cd-feedback-box');
+}
+
+async function undoOptOutFromDetail(btn) {
+  if (!_editingContactId) return;
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/prospects/' + encodeURIComponent(_editingContactId) + '/opt-out/undo', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({confirm: true}),
+    });
+    if (res && res.success) {
+      showToast('Opt-out undone — status updated to Replied.', 'success');
+      await Promise.all([openContactDetailModal(_editingContactId), loadProspects()]);
+    } else {
+      showToast(failMsg(res, 'Could not undo opt-out.'), 'error');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 function closeContactDetailModal() {
   _editingContactId = null;
@@ -5799,16 +6137,38 @@ function renderLmsTasksView() {
   const el = document.getElementById('prospects-tasks-view');
   if (!el) return;
   const filters = [['open', 'Open'], ['overdue', 'Overdue'], ['done', 'Completed'], ['all', 'All Tasks']];
-  const bar = '<div class="toolbar"><div class="segmented" role="group" aria-label="Filter follow-up tasks">' +
-    filters.map(([k, lbl]) => '<button type="button" class="' + (_lmsTasksFilter === k ? 'on' : '') + '" onclick="_lmsTasksFilter=' + jsq(k) + ';loadLmsTasksView()">' + lbl + '</button>').join('') +
-    '</div></div>';
+  const prospectOpts = (_prospects || []).map(p => {
+    const nm = [p.first_name, p.last_name].filter(Boolean).join(' ') || p.email || p.id;
+    return '<option value="' + escHtml(p.id) + '">' + escHtml(nm + (p.company ? ' (' + p.company + ')' : '')) + '</option>';
+  }).join('');
+  const bar = '<div class="toolbar" style="justify-content:space-between">' +
+    '<div class="segmented" role="group" aria-label="Filter follow-up tasks">' +
+      filters.map(([k, lbl]) => '<button type="button" class="' + (_lmsTasksFilter === k ? 'on' : '') + '" onclick="_lmsTasksFilter=' + jsq(k) + ';loadLmsTasksView()">' + lbl + '</button>').join('') +
+    '</div>' +
+    '<button type="button" class="btn btn-primary btn-sm" onclick="_lmsNewTaskOpen=!_lmsNewTaskOpen;renderLmsTasksView()">' + (_lmsNewTaskOpen ? 'Cancel' : '+ Add Task') + '</button>' +
+  '</div>' +
+  (_lmsNewTaskOpen
+    ? '<form class="lms-inline-composer" onsubmit="submitLmsMainTask(event, this)">' +
+        '<select id="lms-new-task-prospect" class="form-input" aria-label="Contact for task" style="min-width:190px;height:30px;font-size:12px">' +
+          (prospectOpts || '<option value="">Load Contacts tab first…</option>') +
+        '</select>' +
+        '<input type="text" id="lms-new-task-title" class="form-input" aria-label="New task title" placeholder="Follow up on proposal / call…" required style="flex:1;min-width:180px;height:30px;font-size:12.5px">' +
+        '<input type="date" id="lms-new-task-due" class="form-input" aria-label="Task due date" style="width:auto;height:30px;font-size:12px">' +
+        '<select id="lms-new-task-prio" class="form-input" aria-label="Task priority" style="width:auto;height:30px;font-size:12px">' +
+          '<option value="medium">Medium</option><option value="high">High</option><option value="low">Low</option>' +
+        '</select>' +
+        '<input type="text" id="lms-new-task-assigned" class="form-input" aria-label="Assigned to" placeholder="Owner (optional)" style="width:130px;height:30px;font-size:12px">' +
+        '<button type="submit" class="btn btn-primary btn-sm">Save Task</button>' +
+      '</form>'
+    : '');
   if (!_lmsTasks.length) {
     el.innerHTML = bar + '<div class="card">' + emptyState(icon('check'), 'No tasks in this view',
-      'Open any contact profile to schedule follow-up calls, reminders, or proposals.') + '</div>';
+      'Click <b>+ Add Task</b> above or open any contact profile to schedule follow-up calls, reminders, or proposals.') + '</div>';
     return;
   }
   el.innerHTML = bar + '<div class="card flush">' + _lmsTasks.map(t => {
     const nm = [t.first_name, t.last_name].filter(Boolean).join(' ') || t.email || 'Lead';
+    const editing = _editingLmsTaskId === t.id;
     return '<div class="lms-task-row' + (t.status === 'done' ? ' is-done' : '') + '">' +
       '<input type="checkbox" aria-label="Complete task" ' + (t.status === 'done' ? 'checked ' : '') + 'onchange="toggleLmsMainTask(' + jsq(t.id) + ', this.checked)">' +
       '<div class="lms-task-main">' +
@@ -5816,13 +6176,83 @@ function renderLmsTasksView() {
         '<div class="lms-task-sub"><a href="#" onclick="openContactDetailModal(' + jsq(t.prospect_id) + ');return false">' + escHtml(nm) + '</a>' +
           (t.company ? ' (' + escHtml(t.company) + ')' : '') +
           (t.due_at ? ' &middot; Due ' + escHtml(t.due_at) : '') +
+          (t.assigned_to ? ' &middot; Assigned: ' + escHtml(t.assigned_to) : '') +
           (t.overdue ? ' &middot; <span style="color:var(--bad);font-weight:600">Overdue</span>' : '') +
         '</div>' +
       '</div>' +
       '<span class="tag">' + escHtml(t.priority || 'medium') + '</span>' +
+      '<button type="button" class="btn btn-ghost btn-sm" onclick="startEditLmsTask(' + jsq(t.id) + ')">' + (editing ? 'Cancel' : 'Edit') + '</button>' +
       '<button type="button" class="btn btn-ghost btn-sm" onclick="deleteLmsMainTask(' + jsq(t.id) + ')">Delete</button>' +
+      (editing
+        ? '<div class="lms-task-edit">' +
+            '<input type="text" id="lms-edit-title-' + escHtml(t.id) + '" class="form-input" aria-label="Edit task title" value="' + escHtml(t.title || '') + '" style="flex:1;min-width:170px;height:30px;font-size:12px">' +
+            '<input type="date" id="lms-edit-due-' + escHtml(t.id) + '" class="form-input" aria-label="Reschedule due date" value="' + escHtml(String(t.due_at || '').slice(0, 10)) + '" style="width:auto;height:30px;font-size:12px">' +
+            '<select id="lms-edit-prio-' + escHtml(t.id) + '" class="form-input" aria-label="Edit priority" style="width:auto;height:30px;font-size:12px">' +
+              ['medium', 'high', 'low'].map(pr => '<option value="' + pr + '"' + ((t.priority || 'medium') === pr ? ' selected' : '') + '>' + pr + '</option>').join('') +
+            '</select>' +
+            '<input type="text" id="lms-edit-assigned-' + escHtml(t.id) + '" class="form-input" aria-label="Edit assigned owner" placeholder="Assigned to" value="' + escHtml(t.assigned_to || '') + '" style="width:130px;height:30px;font-size:12px">' +
+            '<button type="button" class="btn btn-primary btn-sm" onclick="saveLmsMainTask(' + jsq(t.id) + ', this)">Save</button>' +
+          '</div>'
+        : '') +
     '</div>';
   }).join('') + '</div>';
+}
+
+function startEditLmsTask(taskId) {
+  _editingLmsTaskId = (_editingLmsTaskId === taskId) ? null : taskId;
+  renderLmsTasksView();
+}
+
+async function submitLmsMainTask(ev, form) {
+  if (ev) ev.preventDefault();
+  const pid = (document.getElementById('lms-new-task-prospect')?.value || '').trim();
+  const title = (document.getElementById('lms-new-task-title')?.value || '').trim();
+  const due_at = (document.getElementById('lms-new-task-due')?.value || '').trim();
+  const priority = (document.getElementById('lms-new-task-prio')?.value || 'medium').trim();
+  const assigned_to = (document.getElementById('lms-new-task-assigned')?.value || '').trim();
+  if (!pid) { showToast('Pick a contact for this task first.', 'error'); return; }
+  if (!title) { showToast('Enter a task title.', 'error'); return; }
+  const btn = form && typeof form.querySelector === 'function' ? form.querySelector('button[type="submit"]') : null;
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/lms/leads/' + encodeURIComponent(pid) + '/tasks', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ title, due_at, priority, assigned_to }),
+    });
+    if (res && res.success) {
+      _lmsNewTaskOpen = false;
+      showToast('Follow-up task added.', 'success');
+      await Promise.all([loadLmsTasksView(), loadProspects()]);
+    } else {
+      showToast(failMsg(res, 'Could not add task.'), 'error');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function saveLmsMainTask(taskId, btn) {
+  const title = (document.getElementById('lms-edit-title-' + taskId)?.value || '').trim();
+  const due_at = (document.getElementById('lms-edit-due-' + taskId)?.value || '').trim();
+  const priority = (document.getElementById('lms-edit-prio-' + taskId)?.value || 'medium').trim();
+  const assigned_to = (document.getElementById('lms-edit-assigned-' + taskId)?.value || '').trim();
+  if (!title) { showToast('Task title cannot be empty.', 'error'); return; }
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/lms/tasks/' + encodeURIComponent(taskId), {
+      method: 'PATCH', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ title, due_at, priority, assigned_to }),
+    });
+    if (res && res.success) {
+      _editingLmsTaskId = null;
+      showToast('Task updated.', 'success');
+      await Promise.all([loadLmsTasksView(), loadProspects()]);
+    } else {
+      showToast(failMsg(res, 'Could not update task.'), 'error');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 async function toggleLmsMainTask(taskId, done) {
@@ -5851,24 +6281,43 @@ async function loadLmsListsAndDedupView() {
 function renderLmsListsAndDedupView() {
   const el = document.getElementById('prospects-lists-view');
   if (!el) return;
+  const listColorOpts = [
+    ['#0d9488', 'Teal'],
+    ['#0284c7', 'Ocean'],
+    ['#d97706', 'Amber'],
+    ['#dc2626', 'Crimson'],
+    ['#4f46e5', 'Indigo'],
+    ['#475569', 'Slate'],
+  ];
   const listsCard = '<div class="card">' +
     '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px">' +
       '<h3 style="margin:0">Static Lead Lists</h3><span class="hint">' + _lmsLists.length + ' total</span>' +
     '</div>' +
     '<form class="lms-inline-composer" onsubmit="createLmsList(event)">' +
-      '<input type="text" id="new-lms-list-name" class="form-input" aria-label="New lead list name" placeholder="e.g. Q4 Enterprise Priority" required style="flex:1;min-width:160px;height:30px">' +
+      '<input type="text" id="new-lms-list-name" class="form-input" aria-label="New lead list name" placeholder="e.g. Q4 Enterprise Priority" required style="flex:1;min-width:150px;height:30px">' +
+      '<input type="text" id="new-lms-list-desc" class="form-input" aria-label="List description" placeholder="Description (optional)" style="flex:1;min-width:140px;height:30px">' +
+      '<select id="new-lms-list-color" class="form-input" aria-label="List color" style="width:auto;height:30px;font-size:12px">' +
+        listColorOpts.map(([hex, lbl]) => '<option value="' + hex + '">' + lbl + '</option>').join('') +
+      '</select>' +
       '<button type="submit" class="btn btn-primary btn-sm">+ Create List</button>' +
     '</form>' +
     (_lmsLists.length
-      ? _lmsLists.map(l =>
-          '<div class="lms-dup-row">' +
-            '<div><b>' + escHtml(l.name) + '</b> <span class="facet-count">' + Number(l.member_count || 0) + ' contacts</span></div>' +
-            '<div style="display:flex;gap:6px">' +
-              '<button type="button" class="btn btn-secondary btn-sm" onclick="filterByLmsList(' + jsq(l.id) + ')">View Leads</button>' +
-              '<button type="button" class="btn btn-ghost btn-sm" onclick="deleteLmsList(' + jsq(l.id) + ')">Delete</button>' +
+      ? _lmsLists.map(l => {
+          const safeCol = /^#[0-9a-fA-F]{6}$/.test(String(l.color || '')) ? l.color : '#0d9488';
+          const armed = _armedDeleteListId === l.id;
+          return '<div class="lms-dup-row">' +
+            '<div style="display:flex;align-items:flex-start;gap:8px;min-width:0">' +
+              '<span class="lms-list-bar" style="background:' + escHtml(safeCol) + ';margin-top:4px" aria-hidden="true"></span>' +
+              '<div><b>' + escHtml(l.name) + '</b> <span class="facet-count">' + Number(l.member_count || 0) + ' contacts</span>' +
+                (l.description ? '<div class="lms-list-desc">' + escHtml(l.description) + '</div>' : '') +
+              '</div>' +
             '</div>' +
-          '</div>'
-        ).join('')
+            '<div style="display:flex;gap:6px;flex-shrink:0">' +
+              '<button type="button" class="btn btn-secondary btn-sm" onclick="filterByLmsList(' + jsq(l.id) + ')">View Leads</button>' +
+              '<button type="button" class="btn btn-ghost btn-sm" onclick="deleteLmsList(' + jsq(l.id) + ')">' + (armed ? 'Confirm delete?' : 'Delete') + '</button>' +
+            '</div>' +
+          '</div>';
+        }).join('')
       : '<div class="hint muted">No static lists yet. Create a list to organize target accounts &amp; contacts.</div>') +
   '</div>';
 
@@ -5901,9 +6350,17 @@ function renderLmsListsAndDedupView() {
 async function createLmsList(ev) {
   if (ev) ev.preventDefault();
   const inp = document.getElementById('new-lms-list-name');
+  const descEl = document.getElementById('new-lms-list-desc');
+  const colorEl = document.getElementById('new-lms-list-color');
   const name = ((inp && inp.value) || '').trim();
+  const description = ((descEl && descEl.value) || '').trim();
+  const color = ((colorEl && colorEl.value) || '#0d9488').trim();
   if (!name) return;
-  const res = await api('/api/lms/lists', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name}) });
+  const res = await api('/api/lms/lists', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ name, description, color }),
+  });
   if (res && res.success) {
     showToast('Created list "' + name + '".', 'success');
     await Promise.all([loadLmsListsAndDedupView(), loadProspects()]);
@@ -5911,10 +6368,19 @@ async function createLmsList(ev) {
 }
 
 async function deleteLmsList(listId) {
+  if (_armedDeleteListId !== listId) {
+    _armedDeleteListId = listId;
+    renderLmsListsAndDedupView();
+    return;
+  }
+  _armedDeleteListId = null;
   const res = await api('/api/lms/lists/' + encodeURIComponent(listId), { method: 'DELETE' });
   if (res && res.success) {
     if (_apolloFacets.list_id === listId) _apolloFacets.list_id = '';
+    showToast('Deleted lead list.', 'success');
     await Promise.all([loadLmsListsAndDedupView(), loadProspects()]);
+  } else {
+    showToast(failMsg(res, 'Could not delete list.'), 'error');
   }
 }
 
@@ -6117,8 +6583,8 @@ function campaignProgress(c) {
   const parts = [
     ['Contacted', count(['contacted']), 'c-accent'],
     ['Replied', count(['replied']), 'c-active'],
-    ['Interested', count(['interested', 'meeting']), 'c-good'],
-    ['Waiting', count(['new', 'queued']), 'c-accent-soft'],
+    ['Interested', count(['interested', 'meeting', 'accepted_offer']), 'c-good'],
+    ['Waiting', count(['new', 'queued']), 'camp-wait'],
   ];
   const closed = rs.length - parts.reduce((x, p) => x + p[1], 0);
   if (closed > 0) parts.push(['Closed out', closed, 'c-idle']);
@@ -6132,10 +6598,15 @@ function campaignProgress(c) {
 // ── Framework experiment: which email shape earns replies ──
 
 const FRAMEWORK_LABELS = {
-  pas: 'PAS — problem, agitate, solve',
-  bab: 'BAB — before, after, bridge',
-  direct_offer: 'Direct offer',
-  question_lead: 'Question lead',
+  pas: 'PAS — Problem, Agitate, Solve',
+  bab: 'BAB — Before, After, Bridge',
+  direct_offer: 'Direct Offer',
+  question_lead: 'Question Lead',
+  problem_agitate_solve: 'Problem, Agitate, Solve',
+  signal_observation: 'Signal Observation',
+  before_after_bridge: 'Before, After, Bridge',
+  question_hook: 'Question Hook',
+  case_study_proof: 'Case Study Proof',
 };
 
 function renderFrameworks(data) {
@@ -6143,14 +6614,21 @@ function renderFrameworks(data) {
   if (!el) return;
   const configured = (data && data.configured) || [];
   const rows = (data && data.rows) || [];
-  if (!configured.length && !rows.length) { el.innerHTML = ''; return; }
+  if (!configured.length && !rows.length) {
+    el.innerHTML = '<section class="card frameworks-card" aria-labelledby="frameworks-h">' +
+      '<h3 id="frameworks-h">Framework experiment</h3>' +
+      '<p class="lede">No framework arms are active yet. Configure <code>writer.frameworks</code> in <code>sellbird.local.yaml</code> (<code>pas</code>, <code>bab</code>, <code>direct_offer</code>, <code>question_lead</code>) or assign a framework in <b>+ New Campaign</b> to compare reply rates via Thompson sampling.</p>' +
+      '<div class="empty-inline muted">Once campaigns run with named frameworks, finished sequences, replies, and posterior win rates appear here automatically.</div>' +
+    '</section>';
+    return;
+  }
   const stats = {};
   rows.forEach(r => { stats[r.framework] = r; });
   const arms = [...new Set([...configured, ...rows.map(r => r.framework)])];
   const body = arms.map(fw => {
     const s = own(stats, fw) || {replies: 0, finished: 0};
     const rate = s.finished ? (100 * s.replies / s.finished).toFixed(1) + '%' : '—';
-    return '<tr><td>' + escHtml(own(FRAMEWORK_LABELS, fw) || fw) + '</td>' +
+    return '<tr><td>' + escHtml(own(FRAMEWORK_LABELS, String(fw).toLowerCase()) || fw) + '</td>' +
       '<td class="num">' + s.finished + '</td><td class="num">' + s.replies + '</td>' +
       '<td class="num">' + rate + '</td></tr>';
   }).join('');
@@ -6277,20 +6755,32 @@ function renderCampaignsFunnel(stats) {
   const f = (stats && stats.funnel) || null;
   if (!f) { el.innerHTML = ''; return; }
   const steps = [
-    ['Companies', f.companies || 0],
-    ['Contacts', f.contacts || 0],
-    ['Researched', f.researched || 0],
-    ['Drafted', f.drafted || 0],
-    ['Sent', f.sent || 0],
-    ['Replied', f.replied || 0],
-    ['Meetings', f.booked || 0],
+    ['Companies', Number(f.companies || 0)],
+    ['Contacts', Number(f.contacts || 0)],
+    ['Researched', Number(f.researched || 0)],
+    ['Drafted', Number(f.drafted || 0)],
+    ['Sent', Number(f.sent || 0)],
+    ['Replied', Number(f.replied || 0)],
+    ['Meetings', Number(f.booked || 0)],
   ];
+  const maxVal = Math.max(...steps.map(s => s[1]), 1);
   el.innerHTML = '<div class="card funnel-card" aria-label="Outreach conversion pipeline"><div class="pipeline-funnel-bar">' +
-    steps.map((s, idx) =>
-      (idx > 0 ? '<span class="funnel-arrow" aria-hidden="true">&rarr;</span>' : '') +
-      '<div class="funnel-step"><div class="funnel-val">' + escHtml(String(s[1])) + '</div>' +
-      '<div class="funnel-lbl">' + escHtml(s[0]) + '</div></div>'
-    ).join('') + '</div></div>';
+    steps.map((s, idx) => {
+      const val = s[1];
+      const barPct = val > 0 ? Math.max(4, Math.round((val / maxVal) * 100)) : 0;
+      let convHtml = '';
+      if (idx > 0) {
+        const prev = steps[idx - 1][1];
+        const convPct = prev > 0 ? Math.min(100, Math.round((val / prev) * 100)) + '%' : '—';
+        convHtml = '<div class="funnel-conv" title="Step conversion from ' + escHtml(steps[idx - 1][0]) + '"><span>' + convPct + '</span><span class="funnel-arrow" aria-hidden="true">&rarr;</span></div>';
+      }
+      return convHtml +
+        '<div class="funnel-step">' +
+          '<div class="funnel-val">' + escHtml(String(val)) + '</div>' +
+          '<div class="funnel-lbl">' + escHtml(s[0]) + '</div>' +
+          '<div class="funnel-step-bar" aria-hidden="true"><span style="width:' + barPct + '%"></span></div>' +
+        '</div>';
+    }).join('') + '</div></div>';
 }
 
 async function triggerWriterRun(btn) {
@@ -6542,6 +7032,51 @@ function toggleStepAbFields(idx) {
   renderBuilderSteps();
 }
 
+const PRESET_FRAMEWORKS = new Set([
+  'pas', 'bab', 'direct_offer', 'question_lead',
+  'problem_agitate_solve', 'signal_observation', 'before_after_bridge', 'question_hook', 'case_study_proof',
+]);
+
+function toggleCustomFrameworkInput(val) {
+  const customEl = document.getElementById('cb-framework-custom');
+  if (customEl) customEl.style.display = val === '__custom__' ? 'block' : 'none';
+}
+
+function renderCampaignBuilderInboxes(selectedIds) {
+  const box = document.getElementById('cb-inboxes');
+  if (!box) return;
+  const selSet = new Set(Array.isArray(selectedIds) ? selectedIds : []);
+  const list = (_inboxes && Array.isArray(_inboxes.inboxes)) ? _inboxes.inboxes : [];
+  if (!list.length) {
+    box.innerHTML = '<span class="hint muted">Using default configured sender mailbox (connect additional inboxes on the Inboxes tab to split pools).</span>';
+    return;
+  }
+  box.innerHTML = list.map(ib => {
+    const id = String(ib.id || '');
+    const lbl = (ib.address || (ib.main ? 'Main mailbox' : id)) + (ib.state === 'paused' ? ' (paused)' : '');
+    return '<label class="cb-inbox-chip">' +
+      '<input type="checkbox" value="' + escHtml(id) + '"' + (selSet.has(id) ? ' checked' : '') + '>' +
+      '<span>' + escHtml(lbl) + '</span>' +
+    '</label>';
+  }).join('');
+}
+
+function formatCampaignLaunchToast(res) {
+  const queued = Number((res && res.queued_emails) || 0);
+  const prospects = Number((res && res.queued_prospects) || 0);
+  const skipped = Number((res && res.skipped) || 0);
+  const unverified = Number((res && res.skipped_unverified) || 0);
+  let msg = 'Queued ' + queued + ' email' + (queued === 1 ? '' : 's') +
+    (prospects ? ' for ' + prospects + ' contact' + (prospects === 1 ? '' : 's') : '');
+  if (skipped > 0 || unverified > 0) {
+    const parts = [];
+    if (skipped > 0) parts.push(skipped + ' skipped');
+    if (unverified > 0) parts.push(unverified + ' unverified; enable Include Unverified to send');
+    msg += ' (' + parts.join(' — ') + ')';
+  }
+  return msg;
+}
+
 function openCampaignBuilderModal(campaignId) {
   const existing = campaignId ? (_campaigns || []).find(c => c.id === campaignId) : null;
   _campaignBuilder = {
@@ -6566,10 +7101,26 @@ function openCampaignBuilderModal(campaignId) {
   const nameEl = document.getElementById('cb-name');
   const tagsEl = document.getElementById('cb-tags');
   const fwEl = document.getElementById('cb-framework');
+  const fwCustomEl = document.getElementById('cb-framework-custom');
   const goalEl = document.getElementById('cb-goal');
+  const incUnvEl = document.getElementById('cb-include-unverified');
   if (nameEl) nameEl.value = existing ? (existing.name || '') : '';
   if (tagsEl) tagsEl.value = existing ? (existing.target_tags || '') : '';
-  if (fwEl) fwEl.value = existing ? (existing.framework || '') : '';
+  if (incUnvEl) incUnvEl.checked = false;
+  const rawFw = existing ? String(existing.framework || '').trim() : '';
+  const lowerFw = rawFw.toLowerCase();
+  if (fwEl) {
+    if (!rawFw) {
+      fwEl.value = '';
+      if (fwCustomEl) { fwCustomEl.value = ''; fwCustomEl.style.display = 'none'; }
+    } else if (PRESET_FRAMEWORKS.has(lowerFw)) {
+      fwEl.value = lowerFw;
+      if (fwCustomEl) { fwCustomEl.value = ''; fwCustomEl.style.display = 'none'; }
+    } else {
+      fwEl.value = '__custom__';
+      if (fwCustomEl) { fwCustomEl.value = rawFw; fwCustomEl.style.display = 'block'; }
+    }
+  }
   if (goalEl) goalEl.value = '';
   const sched = (existing && existing.schedule) || { days: ['mon', 'tue', 'wed', 'thu', 'fri'], start_hour: '08:00', end_hour: '18:00', timezone: 'America/New_York', daily_limit: 40, stop_on_reply: true, text_only: false };
   const activeDays = new Set(Array.isArray(sched.days) ? sched.days.map(x => String(x).toLowerCase()) : ['mon', 'tue', 'wed', 'thu', 'fri']);
@@ -6588,6 +7139,20 @@ function openCampaignBuilderModal(campaignId) {
   _cbPreviewSeed = 1;
   const pbox = document.getElementById('cb-preview-box');
   if (pbox) pbox.innerHTML = '';
+  const existingPool = existing
+    ? (Array.isArray(existing.inbox_ids) ? existing.inbox_ids : ((_inboxes && _inboxes.pools && _inboxes.pools[existing.id]) || []))
+    : [];
+  renderCampaignBuilderInboxes(existingPool);
+  api('/api/inboxes').then(ibData => {
+    if (ibData && Array.isArray(ibData.inboxes)) {
+      _inboxes = ibData;
+      const pool = existing
+        ? (Array.isArray(existing.inbox_ids) ? existing.inbox_ids : ((ibData.pools && ibData.pools[existing.id]) || []))
+        : [];
+      renderCampaignBuilderInboxes(pool);
+    }
+  }).catch(() => {});
+  loadEntityFeedback('campaign', existing ? existing.id : '', 'cb-feedback-box');
   renderBuilderSteps();
   const d = document.getElementById('campaign-builder-dialog');
   if (d && d.showModal) d.showModal();
@@ -6845,7 +7410,13 @@ async function submitCampaignBuilder(alsoLaunch, btn) {
   const name = (document.getElementById('cb-name')?.value || '').trim();
   if (!name) { showToast('Campaign name is required.', 'error'); return; }
   const target_tags = (document.getElementById('cb-tags')?.value || '').trim();
-  const framework = (document.getElementById('cb-framework')?.value || '').trim();
+  const fwSel = (document.getElementById('cb-framework')?.value || '').trim();
+  const framework = fwSel === '__custom__'
+    ? ((document.getElementById('cb-framework-custom')?.value || '').trim())
+    : fwSel;
+  const include_unverified = !!document.getElementById('cb-include-unverified')?.checked;
+  const inboxBoxes = [...document.querySelectorAll('#cb-inboxes input[type="checkbox"]')];
+  const selectedInboxes = inboxBoxes.filter(cb => cb.checked).map(cb => cb.value);
   const days = [...document.querySelectorAll('#cb-sched-days input[type="checkbox"]:checked')].map(cb => cb.value);
   const schedule = {
     days: days.length ? days : ['mon', 'tue', 'wed', 'thu', 'fri'],
@@ -6884,15 +7455,21 @@ async function submitCampaignBuilder(alsoLaunch, btn) {
       return;
     }
     const cid = res.id || _campaignBuilder.id;
+    if (cid && inboxBoxes.length) {
+      await api('/api/campaigns/' + encodeURIComponent(cid) + '/inboxes', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ inboxes: selectedInboxes }),
+      });
+    }
     if (alsoLaunch && cid) {
       const lres = await api('/api/campaigns/' + encodeURIComponent(cid) + '/launch', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({target_tags}),
+        body: JSON.stringify({target_tags, include_unverified}),
       });
       if (lres && lres.success) {
-        showToast('Saved and staged ' + (lres.queued_emails || 0) + ' draft(s) for ' +
-          (lres.queued_prospects || 0) + ' contact(s) in Outbox.', 'success');
+        showToast(formatCampaignLaunchToast(lres), (lres.queued_emails || 0) > 0 ? 'success' : 'info');
       } else {
         showToast(failMsg(lres, 'Saved, but launch did not queue drafts.'), 'error');
       }
@@ -6908,16 +7485,16 @@ async function submitCampaignBuilder(alsoLaunch, btn) {
 
 async function launchCampaignById(id, btn) {
   if (btn) btn.disabled = true;
+  const incEl = document.getElementById('camp-inc-unv-' + id);
+  const include_unverified = !!(incEl && incEl.checked);
   try {
     const res = await api('/api/campaigns/' + encodeURIComponent(id) + '/launch', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({}),
+      body: JSON.stringify({ include_unverified }),
     });
     if (res && res.success) {
-      showToast('Launched to Outbox: ' + (res.queued_emails || 0) + ' draft(s) staged for ' +
-        (res.queued_prospects || 0) + ' contact(s)' +
-        (res.skipped ? ' (' + res.skipped + ' skipped).' : '.'), 'success');
+      showToast(formatCampaignLaunchToast(res), (res.queued_emails || 0) > 0 ? 'success' : 'info');
       await Promise.all([loadCampaigns(), loadOutbox()]);
     } else {
       showToast(failMsg(res, 'Could not launch campaign.'), 'error');
@@ -7053,12 +7630,14 @@ function setCampaignFilter(f) {
 
 async function loadCampaigns() {
   const el = document.getElementById('campaigns-list');
-  const [data, fwData, statsData] = await Promise.all([
+  const [data, fwData, statsData, ibData] = await Promise.all([
     api('/api/campaigns'),
     api('/api/frameworks'),
     api('/api/stats'),
+    api('/api/inboxes'),
     ensureTemplatesLoaded(false),
   ]);
+  if (ibData && Array.isArray(ibData.inboxes)) _inboxes = ibData;
   renderCampaignsFunnel(statsData);
   renderFrameworks(fwData);
   if (!data) { if (el) el.innerHTML = offlineState(); return; }
@@ -7148,15 +7727,26 @@ function renderCampaignsList() {
     const sched = c.schedule || {};
     const schedLabel = sched.start_hour ? (String(sched.start_hour) + '–' + String(sched.end_hour || '18:00') + ' · Cap ' + Number(sched.daily_limit || 40) + '/d') : '';
     const tagPills = parseTags(c.target_tags).map(t => '<span class="tag-pill">' + escHtml(t) + '</span>').join('');
+    const poolIds = Array.isArray(c.inbox_ids) ? c.inbox_ids : ((_inboxes && _inboxes.pools && _inboxes.pools[c.id]) || []);
+    const inboxById = {};
+    ((_inboxes && _inboxes.inboxes) || []).forEach(ib => { inboxById[ib.id] = ib.address || ib.name || ib.id; });
+    const poolPills = poolIds.length
+      ? poolIds.map(id => '<span class="tech-pill">' + escHtml(inboxById[id] || (id === 'main' ? 'Main mailbox' : id)) + '</span>').join('')
+      : '<span class="tech-pill">All active inboxes</span>';
+    const fwLabel = c.framework ? (own(FRAMEWORK_LABELS, String(c.framework).toLowerCase()) || c.framework) : '';
     const nextStatus = c.status === 'active' ? 'paused' : 'active';
     const statusLabel = c.status === 'active' ? 'Pause' : 'Activate';
     const delLabel = _armedDeleteCampaignId === c.id ? 'Confirm delete?' : 'Delete';
     const stepCount = (c.sequence || []).length;
     html += '<div class="campaign-card"><div class="campaign-top">' +
       '<div class="campaign-title"><h3>' + escHtml(c.name || 'Untitled Campaign') + '</h3>' +
-        (c.framework ? '<span class="mini" title="Copywriting framework this campaign tests">' + escHtml(c.framework) + '</span>' : '') +
+        (fwLabel ? '<span class="mini" title="Copywriting framework this campaign tests">' + escHtml(fwLabel) + '</span>' : '') +
         '<div class="campaign-actions">' +
-          '<button class="btn btn-secondary btn-sm" onclick="launchCampaignById(' + jsq(c.id) + ', this)">Launch to Outbox</button>' +
+          '<span class="camp-launch-bar">' +
+            '<label class="check-line camp-unverified-toggle" title="Include pattern-guess / unverified emails when launching">' +
+              '<input type="checkbox" id="camp-inc-unv-' + escHtml(c.id) + '"> Include unverified</label>' +
+            '<button class="btn btn-secondary btn-sm" onclick="launchCampaignById(' + jsq(c.id) + ', this)">Launch to Outbox</button>' +
+          '</span>' +
           '<button class="btn btn-secondary btn-sm" onclick="openCampaignBuilderModal(' + jsq(c.id) + ')">Edit</button>' +
           '<button class="btn btn-secondary btn-sm" onclick="toggleCampaignAnalytics(' + jsq(c.id) + ')">Analytics</button>' +
           '<details class="more-wrap" ontoggle="this.classList.toggle(\'open\', this.open)">' +
@@ -7176,6 +7766,7 @@ function renderCampaignsList() {
         (an.replied ? '<span>Reply rate: ' + (an.reply_rate_pct || 0) + '%</span>' : '') +
         (schedLabel ? '<span class="tech-pill">' + escHtml(schedLabel) + '</span>' : '') +
         '<span>Created ' + relTime(c.created_at) + '</span>' +
+        '<span class="tag-pills">Pool: ' + poolPills + '</span>' +
         (tagPills ? '<span class="tag-pills">Targets: ' + tagPills + '</span>' : '') + '</div>' +
       renderCampaignAnalyticsPanel(c) +
       campaignProgress(c) + '</div>' +
@@ -7192,6 +7783,9 @@ function renderCampaignsList() {
 // The whole exchange in order: VeloReach's cold emails (from the Outbox), the
 // replies, VeloReach's answers, and any answer still waiting for approval.
 let _convos = [], _convoFilter = 'needs';
+let _acceptedOffers = [];
+let _acceptedOffersOpen = false;
+let _convoProspectCache = {};
 const STAGE_LABELS = {
   initial_outreach: 'Outreach', engaged: 'Engaged', qualifying: 'Qualifying', presenting: 'Presenting',
   negotiating: 'Negotiating', closing: 'Closing', closed_won: 'Won', closed_lost: 'Lost',
@@ -7206,17 +7800,16 @@ const CONVO_FILTERS = [
 
 async function loadConversations() {
   const el = document.getElementById('conversations-list');
-  const [data] = await Promise.all([
+  const [data, offersRes] = await Promise.all([
     api('/api/conversations?awaiting=1'),
+    api('/api/offers/accepted'),
     ensureTemplatesLoaded(false),
   ]);
+  _acceptedOffers = (offersRes && Array.isArray(offersRes.accepted)) ? offersRes.accepted : [];
   if (!data) { el.innerHTML = offlineState(); return; }
   _convos = data;
   if (!data.length) {
-    el.innerHTML = emptyState(icon('conversations'), 'No conversations yet',
-      'No prospects have replied so far. When they do, VeloReach classifies each reply and drafts a response here.') +
-      '<div class="empty-actions"><button type="button" class="btn btn-primary btn-sm" onclick="goTab(\'outbox\')">Open Outbox</button>' +
-      '<button type="button" class="btn btn-secondary btn-sm" onclick="goTab(\'settings\')">Configure Mailbox</button></div>';
+    renderConversations();
     return;
   }
   // Open on "Needs you" only when something needs you.
@@ -7230,9 +7823,65 @@ let _convoQuery = '';
 
 function setConvoFilter(f) { _convoFilter = f; _convoSelectedId = null; renderConversations(); }
 function selectConvo(id) { _convoSelectedId = id; renderConversations(); }
+function toggleAcceptedOffersDrawer() { _acceptedOffersOpen = !_acceptedOffersOpen; renderConversations(); }
+
+async function hydrateConvoProspect(prospectId) {
+  if (!prospectId) return;
+  const cached = _convoProspectCache[prospectId];
+  if (cached && (cached._loading || cached.prospect)) return;
+  _convoProspectCache[prospectId] = { _loading: true };
+  const res = await api('/api/prospects/' + encodeURIComponent(prospectId));
+  if (res && res.prospect) {
+    _convoProspectCache[prospectId] = res;
+    const ctxEl = document.getElementById('unibox-ctx-panel');
+    const active = (_convos || []).find(x => x.id === _convoSelectedId);
+    if (ctxEl && active && active.prospect_id === prospectId && currentTab === 'conversations') {
+      ctxEl.outerHTML = renderConvoContext(active);
+    }
+  } else {
+    delete _convoProspectCache[prospectId];
+  }
+}
+
+function renderAcceptedOffersDrawer() {
+  if (!_acceptedOffersOpen) return '';
+  const rows = _acceptedOffers.length
+    ? _acceptedOffers.map(o => {
+        const nm = [o.first_name, o.last_name].filter(Boolean).join(' ') || o.email || 'Contact';
+        const handoffDone = !!(o.handoff && (o.handoff.delivered || o.handoff.status === 'done' || o.handoff.summary));
+        const handoffText = o.handoff && (o.handoff.summary || o.handoff.note || o.handoff.status);
+        return '<div class="accepted-offer-row">' +
+          '<div style="min-width:0;flex:1">' +
+            '<div><b>' + escHtml(nm) + '</b>' + (o.company ? ' <span class="muted">· ' + escHtml(o.company) + '</span>' : '') +
+              ' <span class="badge ' + (handoffDone ? 't-good' : 't-waiting') + '">' + (handoffDone ? 'Handoff Logged' : 'Ready to Deliver') + '</span></div>' +
+            '<div class="muted" style="font-size:12px">' + escHtml(o.email || '') + (handoffText ? ' · ' + escHtml(String(handoffText).slice(0, 120)) : '') + ' · ' + relTime(o.updated_at) + '</div>' +
+          '</div>' +
+          '<div style="display:flex;gap:8px;flex-shrink:0">' +
+            (o.conversation_id ? '<button type="button" class="btn btn-secondary btn-sm" onclick="selectConvo(' + jsq(o.conversation_id) + ')">Open Thread</button>' : '') +
+            (o.prospect_id ? '<button type="button" class="btn btn-ghost btn-sm" onclick="openContactDetailModal(' + jsq(o.prospect_id) + ')">Profile</button>' : '') +
+          '</div>' +
+        '</div>';
+      }).join('')
+    : '<div class="accepted-offer-row"><span class="muted" style="font-size:12.5px">No accepted offers logged yet. When a prospect says yes to your offer, they appear here for handoff &amp; delivery.</span></div>';
+  return '<div class="card flush accepted-offers-drawer" id="accepted-offers-drawer">' +
+    '<div class="card-head"><div><h3>Accepted Offers Queue</h3><span class="meta">' + _acceptedOffers.length + ' ready for delivery / handoff</span></div>' +
+      '<button type="button" class="btn btn-ghost btn-sm" onclick="toggleAcceptedOffersDrawer()">Close</button></div>' +
+    rows +
+  '</div>';
+}
 
 function renderConversations() {
   const el = document.getElementById('conversations-list');
+  const offersPill = '<button type="button" class="btn btn-secondary btn-sm" id="accepted-offers-pill" onclick="toggleAcceptedOffersDrawer()">Accepted Offers <span class="badge ' + (_acceptedOffers.length ? 't-good' : 't-idle') + '">' + _acceptedOffers.length + '</span></button>';
+  if (!_convos.length) {
+    el.innerHTML = '<div class="toolbar" style="justify-content:flex-end">' + offersPill + '</div>' +
+      renderAcceptedOffersDrawer() +
+      emptyState(icon('conversations'), 'No conversations yet',
+        'No prospects have replied so far. When they do, VeloReach classifies each reply and drafts a response here.') +
+      '<div class="empty-actions"><button type="button" class="btn btn-primary btn-sm" onclick="goTab(\'outbox\')">Open Outbox</button>' +
+      '<button type="button" class="btn btn-secondary btn-sm" onclick="goTab(\'settings\')">Configure Mailbox</button></div>';
+    return;
+  }
   const filter = CONVO_FILTERS.find(f => f[0] === _convoFilter) || CONVO_FILTERS[CONVO_FILTERS.length - 1];
   const bar = '<div class="toolbar">' +
     '<div class="search"><svg class="icon" aria-hidden="true"><use href="#i-discover"/></svg>' +
@@ -7240,7 +7889,9 @@ function renderConversations() {
     '<div class="segmented" role="group" aria-label="Filter conversations">' +
       CONVO_FILTERS.map(f => '<button class="' + (f[0] === filter[0] ? 'on' : '') + '" aria-pressed="' + (f[0] === filter[0]) +
         '" onclick="setConvoFilter(\'' + f[0] + '\')">' + f[1] + ' <span class="n">' +
-        _convos.filter(f[2]).length + '</span></button>').join('') + '</div></div>';
+        _convos.filter(f[2]).length + '</span></button>').join('') + '</div>' +
+    offersPill +
+  '</div>' + renderAcceptedOffersDrawer();
   const rank = c => c.status === 'needs_human' ? 0 : c.draft ? 1 : 2;
   const q = _convoQuery.trim().toLowerCase();
   const matchQ = c => !q || [c.first_name, c.last_name, c.company, c.prospect_email, c.status, c.intent].join(' ').toLowerCase().includes(q);
@@ -7253,6 +7904,7 @@ function renderConversations() {
   }
   const active = shown.find(c => c.id === _convoSelectedId) || shown[0];
   _convoSelectedId = active.id;
+  if (active.prospect_id) hydrateConvoProspect(active.prospect_id);
   const railHtml = shown.map(c => {
     const name = [c.first_name, c.last_name].filter(Boolean).join(' ') || c.company || c.prospect_email || 'Unknown';
     const lastMsg = (c.thread && c.thread.length) ? c.thread[c.thread.length - 1].content : (c.draft ? c.draft.body : c.company || '');
@@ -7276,24 +7928,71 @@ function renderConversations() {
 function renderConvoContext(c) {
   if (!c) return '';
   const name = [c.first_name, c.last_name].filter(Boolean).join(' ') || c.company || 'Lead Context';
-  const curStatus = c.prospect_status || 'replied';
-  return '<aside class="unibox-ctx" aria-label="Lead and deal details">' +
+  const curStatus = c.prospect_status || (c.status === 'awaiting_reply' ? 'contacted' : 'replied');
+  const cached = (c.prospect_id && _convoProspectCache[c.prospect_id]) || null;
+  const p = (cached && cached.prospect) ? cached.prospect : {};
+  const notesCount = (cached && Array.isArray(cached.notes)) ? cached.notes.length : 0;
+  const openTasksCount = (cached && Array.isArray(cached.tasks)) ? cached.tasks.filter(t => t.status !== 'done').length : 0;
+  const isRealConvo = c.id && !String(c.id).startsWith('awaiting-');
+  const stageLabel = own(STAGE_LABELS, c.stage) || (c.stage ? String(c.stage).replace(/_/g, ' ') : (c.status === 'awaiting_reply' ? 'Outreach' : 'Engaged'));
+  const stageOpts = [
+    ['new', 'New'], ['queued', 'Queued'], ['contacted', 'Contacted'], ['replied', 'Replied'],
+    ['accepted_offer', 'Accepted offer'], ['interested', 'Interested'], ['meeting', 'Meeting Booked'],
+    ['lost', 'Lost'], ['closed', 'Closed'], ['opted_out', 'Opted out'],
+  ];
+  return '<aside class="unibox-ctx" id="unibox-ctx-panel" aria-label="Lead and deal details">' +
     '<div class="unibox-ctx-title">Lead &amp; Deal CRM</div>' +
     '<div class="unibox-ctx-row"><span class="unibox-ctx-lbl">Prospect</span><b>' + escHtml(name) + '</b></div>' +
     (c.company ? '<div class="unibox-ctx-row"><span class="unibox-ctx-lbl">Company</span><span>' + escHtml(c.company) + '</span></div>' : '') +
-    (c.prospect_email ? '<div class="unibox-ctx-row"><span class="unibox-ctx-lbl">Email</span><span class="mono" style="font-size:11.5px;word-break:break-all">' + escHtml(c.prospect_email) + '</span></div>' : '') +
+    (c.prospect_email ? '<div class="unibox-ctx-row"><span class="unibox-ctx-lbl">Email</span><span class="mono" style="font-size:12px;word-break:break-all">' + escHtml(c.prospect_email) + '</span></div>' : '') +
     (c.intent ? '<div class="unibox-ctx-row"><span class="unibox-ctx-lbl">Detected Intent</span><div>' + badge(c.intent) + '</div></div>' : '') +
+    '<div class="unibox-ctx-row"><span class="unibox-ctx-lbl">Conversation Stage</span>' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">' +
+        '<span class="tag">' + escHtml(stageLabel) + '</span>' +
+        (isRealConvo && curStatus !== 'opted_out'
+          ? '<select class="form-input" id="ctx-convo-status" aria-label="Conversation status" style="width:auto;height:28px;font-size:12px" onchange="setConvoStatus(' + jsq(c.id) + ', this.value)">' +
+              '<option value="open"' + (c.status !== 'closed' ? ' selected' : '') + '>Open (AI Active)</option>' +
+              '<option value="closed"' + (c.status === 'closed' ? ' selected' : '') + '>Closed</option>' +
+            '</select>'
+          : '') +
+      '</div></div>' +
     (c.prospect_id
       ? '<div class="unibox-ctx-row"><label class="unibox-ctx-lbl" for="ctx-lead-stage">Pipeline Stage</label>' +
           '<select class="form-input" id="ctx-lead-stage" style="height:30px;font-size:12px" ' +
             (curStatus === 'opted_out' ? 'disabled ' : '') +
             'onchange="updateConvoLeadStage(' + jsq(c.prospect_id) + ', this.value)">' +
-            [['new', 'New'], ['queued', 'Queued'], ['contacted', 'Contacted'], ['replied', 'Replied'], ['interested', 'Interested'], ['meeting', 'Meeting Booked'], ['lost', 'Lost'], ['closed', 'Closed'], ['opted_out', 'Opted out']].map(([v, l]) =>
+            stageOpts.map(([v, l]) =>
               '<option value="' + v + '"' + (curStatus === v ? ' selected' : '') + '>' + l + '</option>'
             ).join('') +
-          '</select></div>'
+          '</select></div>' +
+        '<div class="unibox-ctx-grid unibox-ctx-divider">' +
+          '<div class="unibox-ctx-row"><label class="unibox-ctx-lbl" for="ctx-deal-value">Deal Value ($USD)</label>' +
+            '<input type="number" min="0" step="100" class="form-input" id="ctx-deal-value" style="height:30px;font-size:12px" value="' + (p.deal_value ? Number(p.deal_value) : '') + '" placeholder="0"></div>' +
+          '<div class="unibox-ctx-row"><label class="unibox-ctx-lbl" for="ctx-owner">Deal Owner</label>' +
+            '<input type="text" class="form-input" id="ctx-owner" style="height:30px;font-size:12px" value="' + escHtml(p.owner || '') + '" placeholder="e.g. Ali"></div>' +
+          '<div class="unibox-ctx-row"><label class="unibox-ctx-lbl" for="ctx-lead-quality">Lead Grade</label>' +
+            '<select class="form-input" id="ctx-lead-quality" style="height:30px;font-size:12px">' +
+              [['', 'Auto'], ['A', 'Grade A'], ['B', 'Grade B'], ['C', 'Grade C'], ['D', 'Grade D']].map(([gv, gl]) =>
+                '<option value="' + gv + '"' + (String(p.lead_quality || '').toUpperCase() === gv ? ' selected' : '') + '>' + gl + '</option>'
+              ).join('') +
+            '</select></div>' +
+          '<button type="button" class="btn btn-secondary btn-sm" onclick="saveConvoCrmFields(' + jsq(c.prospect_id) + ', this)">Save Deal Fields</button>' +
+        '</div>' +
+        '<div class="unibox-ctx-grid unibox-ctx-divider">' +
+          '<div class="unibox-ctx-row"><label class="unibox-ctx-lbl" for="ctx-note-input">Quick CRM Note (' + notesCount + ')</label>' +
+            '<div class="with-btn">' +
+              '<input type="text" class="form-input" id="ctx-note-input" style="height:30px;font-size:12px" placeholder="Log call or context…">' +
+              '<button type="button" class="btn btn-secondary btn-sm" onclick="addConvoQuickNote(' + jsq(c.prospect_id) + ', this)">Log</button>' +
+            '</div></div>' +
+          '<div class="unibox-ctx-row"><label class="unibox-ctx-lbl" for="ctx-task-input">Quick Follow-Up Task (' + openTasksCount + ' open)</label>' +
+            '<input type="text" class="form-input" id="ctx-task-input" style="height:30px;font-size:12px" placeholder="Next action…">' +
+            '<div class="with-btn" style="margin-top:4px">' +
+              '<input type="date" class="form-input" id="ctx-task-due" aria-label="Quick task due date" style="height:30px;font-size:12px">' +
+              '<button type="button" class="btn btn-secondary btn-sm" onclick="addConvoQuickTask(' + jsq(c.prospect_id) + ', this)">Add Task</button>' +
+            '</div></div>' +
+        '</div>'
       : '') +
-    '<div class="unibox-ctx-row" style="gap:6px;margin-top:4px">' +
+    '<div class="unibox-ctx-actions unibox-ctx-divider">' +
       (c.prospect_id && curStatus !== 'interested' && curStatus !== 'opted_out'
         ? '<button type="button" class="btn btn-primary btn-sm" onclick="updateConvoLeadStage(' + jsq(c.prospect_id) + ',\'interested\')">Mark Interested</button>'
         : '') +
@@ -7304,6 +8003,86 @@ function renderConvoContext(c) {
   '</aside>';
 }
 
+async function saveConvoCrmFields(prospectId, btn) {
+  if (!prospectId) return;
+  const cached = (_convoProspectCache[prospectId] && _convoProspectCache[prospectId].prospect) || {};
+  const dvRaw = (document.getElementById('ctx-deal-value')?.value || '').trim();
+  const owner = (document.getElementById('ctx-owner')?.value || '').trim();
+  const lead_quality = (document.getElementById('ctx-lead-quality')?.value || '').trim();
+  const email = cached.email || ((_convos || []).find(x => x.prospect_id === prospectId)?.prospect_email) || '';
+  if (!email) { showToast('Prospect email missing — edit full profile instead.', 'error'); return; }
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/prospects/' + encodeURIComponent(prospectId), {
+      method: 'PATCH',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        email,
+        deal_value: dvRaw ? Number(dvRaw) : 0,
+        owner,
+        lead_quality,
+      }),
+    });
+    if (res && res.success) {
+      delete _convoProspectCache[prospectId];
+      showToast('Saved CRM deal fields.', 'success');
+      hydrateConvoProspect(prospectId);
+    } else {
+      showToast(failMsg(res, 'Could not update CRM fields.'), 'error');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function addConvoQuickNote(prospectId, btn) {
+  const inp = document.getElementById('ctx-note-input');
+  const content = ((inp && inp.value) || '').trim();
+  if (!prospectId || !content) { showToast('Enter a note first.', 'error'); return; }
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/lms/leads/' + encodeURIComponent(prospectId) + '/notes', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ content, kind: 'note' }),
+    });
+    if (res && res.success) {
+      if (inp) inp.value = '';
+      delete _convoProspectCache[prospectId];
+      showToast('CRM note logged.', 'success');
+      hydrateConvoProspect(prospectId);
+    } else {
+      showToast(failMsg(res, 'Could not log note.'), 'error');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function addConvoQuickTask(prospectId, btn) {
+  const inp = document.getElementById('ctx-task-input');
+  const dueEl = document.getElementById('ctx-task-due');
+  const title = ((inp && inp.value) || '').trim();
+  const due_at = ((dueEl && dueEl.value) || '').trim();
+  if (!prospectId || !title) { showToast('Enter a task title first.', 'error'); return; }
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/lms/leads/' + encodeURIComponent(prospectId) + '/tasks', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ title, due_at, priority: 'medium' }),
+    });
+    if (res && res.success) {
+      if (inp) inp.value = '';
+      delete _convoProspectCache[prospectId];
+      showToast('Follow-up task added.', 'success');
+      hydrateConvoProspect(prospectId);
+    } else {
+      showToast(failMsg(res, 'Could not add task.'), 'error');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 async function updateConvoLeadStage(prospectId, status) {
   const res = await api('/api/prospects/' + encodeURIComponent(prospectId), {
     method: 'PATCH',
@@ -7311,6 +8090,7 @@ async function updateConvoLeadStage(prospectId, status) {
     body: JSON.stringify({ status }),
   });
   if (res && res.success) {
+    delete _convoProspectCache[prospectId];
     showToast('Deal stage updated to ' + status.replace('_', ' ') + '.', 'success');
     await Promise.all([loadConversations(), loadToday()]);
   } else {
@@ -8159,18 +8939,34 @@ function renderActivity() {
 // ── Init & live refresh ──
 
 showTabLoading('today');
-loadRenameNotice();
-loadToday();
-loadTrend();
-loadFunnel();
-loadTodayInsights();
-loadSetupStatus();
-loadTodayResendCard();
-loadRuns();
-loadTodayActivity();
-loadSellbirdStatus();
-
-loadLiveStatus();
+if (typeof authToken === 'function') {
+  (async function bootDashboard() {
+    await loadSellbirdStatus();
+    if (_locked) return;
+    loadRenameNotice();
+    loadToday();
+    loadTrend();
+    loadFunnel();
+    loadTodayInsights();
+    loadSetupStatus();
+    loadTodayResendCard();
+    loadRuns();
+    loadTodayActivity();
+    loadLiveStatus();
+  })();
+} else {
+  loadRenameNotice();
+  loadToday();
+  loadTrend();
+  loadFunnel();
+  loadTodayInsights();
+  loadSetupStatus();
+  loadTodayResendCard();
+  loadRuns();
+  loadTodayActivity();
+  loadSellbirdStatus();
+  loadLiveStatus();
+}
 
 // Agent status: quick poll (not while locked: it would only be refused)
 setInterval(() => { if (!_locked) loadSellbirdStatus(); }, 8000);
@@ -9049,6 +9845,7 @@ async function loadBrainStudio() {
     return;
   }
   _brainConfig = data;
+  window._brainEnvKeys = data.env_keys_set || {};
   if (Array.isArray(data.providers) && data.providers.length) {
     _brainProviders = data.providers;
     data.providers.forEach(p => {
@@ -9102,7 +9899,7 @@ async function loadBrainStudio() {
       statusEl.className = 'badge t-waiting';
     } else {
       statusEl.textContent = 'Active';
-      statusEl.className = 'tag accent';
+      statusEl.className = 'badge t-good';
     }
   }
 
@@ -9148,8 +9945,11 @@ function renderBrainChain(chain) {
     const provLower = rawProv.toLowerCase();
     const provList = _brainProviders.length ? _brainProviders.map(p => p.id) : KNOWN_PROVIDERS;
     const opts = (!rawProv || provList.includes(provLower)) ? provList : [rawProv, ...provList];
+    const keyMap = window._brainEnvKeys || {};
+    const envVar = String(item.api_key_env || '').trim();
+    const hasKey = !envVar || keyMap[envVar] === true;
     return `
-      <div class="chain-row" data-idx="${idx}">
+      <div class="chain-row${hasKey ? '' : ' is-unconfigured'}" data-idx="${idx}">
         <span class="chain-idx">${idx + 1}</span>
         <select class="form-input chain-prov" aria-label="Chain step ${idx + 1} provider" onchange="onChainProviderChange(this)">
           ${opts.map(p => `<option value="${escHtml(p)}" ${p.toLowerCase() === provLower ? 'selected' : ''}>${escHtml(p)}</option>`).join('')}
@@ -9493,6 +10293,15 @@ async function addPresetEnrichmentCol(presetKey, btn) {
   }
 }
 
+let _enrichmentData = null;
+let _enrichmentQuery = '';
+let _armedDeleteEnrichColId = null;
+
+function setEnrichmentQuery(q) {
+  _enrichmentQuery = String(q || '');
+  renderEnrichmentMatrix();
+}
+
 async function loadEnrichment() {
   const list = document.getElementById('clay-column-list');
   const matrixEl = document.getElementById('clay-matrix-table');
@@ -9503,6 +10312,7 @@ async function loadEnrichment() {
     if (matrixEl) matrixEl.innerHTML = offlineState();
     return;
   }
+  _enrichmentData = data;
   const cols = data.columns || [];
   const runEnrBtn = document.getElementById('enrichment-run-btn');
   if (runEnrBtn) {
@@ -9510,8 +10320,6 @@ async function loadEnrichment() {
     runEnrBtn.className = cols.length ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
     runEnrBtn.title = cols.length ? 'Run enrichment across un-enriched companies' : 'Add at least one AI column first';
   }
-  const vals = data.values || {};
-  const companiesMap = data.companies || {};
   const presetsHtml = renderEnrichmentPresetsHtml(cols);
   if (!cols.length) {
     list.innerHTML = presetsHtml + emptyState(icon('enrichment'), 'No AI columns yet',
@@ -9521,6 +10329,7 @@ async function loadEnrichment() {
       const colId = col.id || col.key || '';
       const colKey = col.key || col.id || '';
       const colType = col.output_type || col.output_format || col.value_type || 'text';
+      const delArmed = _armedDeleteEnrichColId === colId;
       return `
         <div class="clay-col-item">
           <div>
@@ -9529,72 +10338,98 @@ async function loadEnrichment() {
           </div>
           <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
             <button class="btn btn-secondary btn-sm" onclick="runEnrichmentColumn(${jsq(colId)}, this)">Run Column</button>
-            <button class="btn btn-ghost" title="Delete Column" onclick="deleteEnrichmentCol(${jsq(colId)})">
-              <svg class="icon"><use href="#i-close"/></svg>
-            </button>
+            <button class="btn btn-ghost btn-sm" title="Delete Column" onclick="deleteEnrichmentCol(${jsq(colId)})">${delArmed ? 'Confirm?' : '<svg class="icon"><use href="#i-close"/></svg>'}</button>
           </div>
         </div>
       `;
     }).join('');
   }
+  renderEnrichmentMatrix();
+}
 
-  if (matrixEl) {
-    const prevCard = typeof matrixEl.querySelector === 'function' ? matrixEl.querySelector('.table-card') : null;
-    const prevScroll = prevCard ? (prevCard.scrollLeft || 0) : 0;
-    const companyIds = Object.keys(companiesMap);
-    for (const cid of Object.keys(vals)) {
-      if (!Object.prototype.hasOwnProperty.call(companiesMap, cid)) companyIds.push(cid);
-    }
-    if (!companyIds.length || !cols.length) {
-      matrixEl.innerHTML = (!cols.length ? presetsHtml : '') +
-        emptyState(icon('enrichment'), 'No matrix rows yet',
-          'Add an AI column above and discover companies to view and export enriched matrix data.');
-      return;
-    }
-    let mHtml = '<div class="table-card" style="overflow-x:auto"><table class="clay-table nowrap"><thead><tr>' +
-      '<th>Company</th><th>Domain</th>';
+function renderEnrichmentMatrix() {
+  const matrixEl = document.getElementById('clay-matrix-table');
+  const data = _enrichmentData;
+  if (!matrixEl || !data) return;
+  const cols = data.columns || [];
+  const vals = data.values || {};
+  const companiesMap = data.companies || {};
+  const presetsHtml = renderEnrichmentPresetsHtml(cols);
+  const prevCard = typeof matrixEl.querySelector === 'function' ? matrixEl.querySelector('.table-card') : null;
+  const prevScroll = prevCard ? (prevCard.scrollLeft || 0) : 0;
+  const allCompanyIds = Object.keys(companiesMap);
+  for (const cid of Object.keys(vals)) {
+    if (!Object.prototype.hasOwnProperty.call(companiesMap, cid)) allCompanyIds.push(cid);
+  }
+  if (!allCompanyIds.length || !cols.length) {
+    const emptyDesc = (!cols.length && allCompanyIds.length)
+      ? 'Pick a 1-click starter column above or click + Add AI Column to enrich your ' + allCompanyIds.length + ' discovered companies.'
+      : 'Add an AI column above and discover companies to view and export enriched matrix data.';
+    matrixEl.innerHTML = (!cols.length ? presetsHtml : '') +
+      emptyState(icon('enrichment'), 'No matrix rows yet', emptyDesc);
+    return;
+  }
+  const q = _enrichmentQuery.trim().toLowerCase();
+  const companyIds = !q ? allCompanyIds : allCompanyIds.filter(cid => {
+    const comp = companiesMap[cid] || { id: cid, name: cid, domain: '', industry: '' };
+    const hay = [comp.name, comp.domain, comp.industry].join(' ').toLowerCase();
+    if (hay.includes(q)) return true;
+    const compVals = vals[cid] || {};
+    return cols.some(col => {
+      const cell = compVals[col.id] || (col.key ? compVals[col.key] : null);
+      return cell && cell.value && String(cell.value).toLowerCase().includes(q);
+    });
+  });
+  if (!companyIds.length) {
+    matrixEl.innerHTML = emptyState(icon('discover'), 'No matching companies',
+      'No enriched rows match "' + escHtml(_enrichmentQuery.trim()) + '".');
+    return;
+  }
+  let mHtml = '<div class="hint" style="margin-bottom:8px">Showing ' + companyIds.length + ' of ' + allCompanyIds.length + ' companies</div>' +
+    '<div class="table-card" style="overflow-x:auto"><table class="clay-table nowrap"><thead><tr>' +
+    '<th>Company</th><th>Domain</th>';
+  for (const col of cols) {
+    mHtml += '<th>' + escHtml(col.name || col.key || col.id) + '</th>';
+  }
+  mHtml += '<th>Actions</th></tr></thead><tbody>';
+  for (const cid of companyIds) {
+    const comp = companiesMap[cid] || { id: cid, name: cid, domain: '' };
+    const compVals = vals[cid] || {};
+    const domainUrl = comp.domain ? (isHttpUrl(comp.domain) ? comp.domain : 'https://' + comp.domain) : '';
+    const domainCell = safeHref(domainUrl)
+      ? '<a href="' + safeHref(domainUrl) + '" target="_blank" rel="noopener noreferrer">' + escHtml(comp.domain) + '</a>'
+      : escHtml(comp.domain || '');
+    mHtml += '<tr><td class="cell-main">' + escHtml(comp.name || cid) + '</td><td>' + domainCell + '</td>';
     for (const col of cols) {
-      mHtml += '<th>' + escHtml(col.name || col.key || col.id) + '</th>';
-    }
-    mHtml += '<th>Actions</th></tr></thead><tbody>';
-    for (const cid of companyIds) {
-      const comp = companiesMap[cid] || { id: cid, name: cid, domain: '' };
-      const compVals = vals[cid] || {};
-      const domainUrl = comp.domain ? (isHttpUrl(comp.domain) ? comp.domain : 'https://' + comp.domain) : '';
-      const domainCell = safeHref(domainUrl)
-        ? '<a href="' + safeHref(domainUrl) + '" target="_blank" rel="noopener noreferrer">' + escHtml(comp.domain) + '</a>'
-        : escHtml(comp.domain || '');
-      mHtml += '<tr><td class="cell-main">' + escHtml(comp.name || cid) + '</td><td>' + domainCell + '</td>';
-      for (const col of cols) {
-        const cell = compVals[col.id] || (col.key ? compVals[col.key] : null);
-        const valText = cell && cell.value ? escHtml(cell.value) : '<span class="muted">—</span>';
-        let srcHost = 'source';
-        if (cell && cell.source_url) {
-          try { srcHost = new URL(cell.source_url).hostname.replace(/^www\./, ''); } catch { srcHost = 'source'; }
-        }
-        const srcLink = (cell && cell.source_url && safeHref(cell.source_url))
-          ? '<a href="' + safeHref(cell.source_url) + '" target="_blank" rel="noopener noreferrer" class="source-pill" title="' + escHtml(cell.source_url) + '">' + escHtml(srcHost) + ' &#8599;</a>'
-          : '';
-        mHtml += '<td class="clay-cell" title="' + escHtml((cell && cell.value) || '') + '"><div class="clay-cell-wrap"><span class="clay-cell-text">' + valText + '</span>' + srcLink + '</div></td>';
+      const cell = compVals[col.id] || (col.key ? compVals[col.key] : null);
+      const valText = cell && cell.value ? escHtml(cell.value) : '<span class="muted">—</span>';
+      let srcHost = 'source';
+      if (cell && cell.source_url) {
+        try { srcHost = new URL(cell.source_url).hostname.replace(/^www\./, ''); } catch { srcHost = 'source'; }
       }
-      mHtml += '<td><button class="btn btn-secondary btn-sm" onclick="runCompanyEnrichment(' + jsq(cid) + ', this)">Run</button></td></tr>';
+      const srcLink = (cell && cell.source_url && safeHref(cell.source_url))
+        ? '<a href="' + safeHref(cell.source_url) + '" target="_blank" rel="noopener noreferrer" class="source-pill" title="' + escHtml(cell.source_url) + '">' + escHtml(srcHost) + ' &#8599;</a>'
+        : '';
+      mHtml += '<td class="clay-cell" title="' + escHtml((cell && cell.value) || '') + '"><div class="clay-cell-wrap"><span class="clay-cell-text">' + valText + '</span>' + srcLink + '</div></td>';
     }
-    matrixEl.innerHTML = mHtml + '</tbody></table></div>';
-    if (prevScroll > 0 && typeof matrixEl.querySelector === 'function') {
-      const nextCard = matrixEl.querySelector('.table-card');
-      if (nextCard) nextCard.scrollLeft = prevScroll;
-    }
+    mHtml += '<td><button class="btn btn-secondary btn-sm" onclick="runCompanyEnrichment(' + jsq(cid) + ', this)">Run</button></td></tr>';
+  }
+  matrixEl.innerHTML = mHtml + '</tbody></table></div>';
+  if (prevScroll > 0 && typeof matrixEl.querySelector === 'function') {
+    const nextCard = matrixEl.querySelector('.table-card');
+    if (nextCard) nextCard.scrollLeft = prevScroll;
   }
 }
 
 async function runEnrichmentColumn(colId, btn) {
   if (!colId) return;
+  const limit = Number((document.getElementById('enrichment-batch-limit') || {}).value || 10);
   if (btn) btn.disabled = true;
   try {
     const res = await api('/api/enrichment/run', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ column_id: colId }),
+      body: JSON.stringify({ column_id: colId, limit }),
     });
     if (res && res.success) {
       showToast('Column enrichment completed.', 'success');
@@ -9671,7 +10506,12 @@ async function submitAddColumn() {
 }
 
 async function deleteEnrichmentCol(colId) {
-  if (!confirm('Delete this AI column?')) return;
+  if (_armedDeleteEnrichColId !== colId) {
+    _armedDeleteEnrichColId = colId;
+    loadEnrichment();
+    return;
+  }
+  _armedDeleteEnrichColId = null;
   const res = await api('/api/enrichment/columns/' + encodeURIComponent(colId), { method: 'DELETE' });
   if (res && res.success) { showToast('Column deleted.', 'success'); loadEnrichment(); }
   else showToast((res && res.message) || 'Failed to delete column.', 'error');
@@ -9680,10 +10520,15 @@ async function deleteEnrichmentCol(colId) {
 async function triggerEnrichmentRun() {
   const btn = document.getElementById('enrichment-run-btn');
   const statusEl = document.getElementById('enrichment-run-status');
+  const limit = Number((document.getElementById('enrichment-batch-limit') || {}).value || 10);
   if (btn) btn.disabled = true;
-  if (statusEl) statusEl.textContent = 'Enrichment started in background...';
+  if (statusEl) statusEl.textContent = 'Enrichment running (batch limit: ' + limit + ')...';
   try {
-    const res = await api('/api/enrichment/run', { method: 'POST' });
+    const res = await api('/api/enrichment/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ limit }),
+    });
     if (res && res.success) {
       const count = res.enriched_cells ?? res.result ?? res.enriched_count ?? 0;
       showToast('Batch enrichment completed.', 'success');

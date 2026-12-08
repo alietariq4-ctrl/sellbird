@@ -706,7 +706,7 @@ def compliance_notice(config) -> str:
     return (
         "Cold emails are going out without " + " or ".join(missing) + ". US law "
         "(CAN-SPAM) requires a postal address and an opt-out line in every cold "
-        "email. Configure them in Settings -> Compliance & Warmup (or sellbird.yaml / sellbird.local.yaml)."
+        "email. Configure them in Settings -> Compliance & Warmup (workspace YAML config)."
     )
 
 
