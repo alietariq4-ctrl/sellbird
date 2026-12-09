@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="referrer" content="same-origin">
+<title>Sign in · VeloReach LeadGen</title>
+<meta name="description" content="Sign in to VeloReach LeadGen to discover prospects, verify domains, and launch critic-reviewed campaigns.">
+<link rel="icon" href="/static/sellbird-mark.svg" type="image/svg+xml">
+<script src="/static/auth.js"></script>
+<style>
+/* Hallmark · v2.0.0 · genre: modern-minimal · posture: restrained · hero: settled · nav: edge-aligned · footer: colophon · modes: light+dark */
+/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 · dedicated split auth page keeping Mineral Platinum & Cobalt-free burnt-copper world with zero dashboard backdrop bleed */
+
+@font-face {
+  font-family: 'Archivo';
+  src: url('/static/fonts/archivo-500_700-normal.woff2') format('woff2');
+  font-weight: 500 700;
+  font-stretch: 100% 125%;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Archivo Fallback';
+  src: local('Arial'), local('Liberation Sans'), local('DejaVu Sans');
+  size-adjust: 101%;
+  ascent-override: 93%;
+  descent-override: 23%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'IBM Plex Sans';
+  src: url('/static/fonts/ibm-plex-sans-latin.woff2') format('woff2');
+  font-weight: 400 600;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'IBM Plex Sans Fallback';
+  src: local('Arial'), local('Segoe UI'), local('Liberation Sans');
+  size-adjust: 100%;
+  ascent-override: 102.5%;
+  descent-override: 27.5%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('/static/fonts/ibm-plex-mono-400-normal.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('/static/fonts/ibm-plex-mono-500-normal.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --color-paper: #0b0b0d;
+  --color-surface: #121216;
+  --color-paper-2: #17171c;
+  --color-ink: #f4f3ef;
+  --color-ink-2: #c6c7c4;
+  --color-muted: #9a9fa9;
+  --color-line: rgba(244, 243, 239, 0.10);
+  --color-line-strong: rgba(244, 243, 239, 0.18);
+  --color-accent: #d9734f;
+  --color-accent-hover: #e28463;
+  --color-accent-ink: #120906;
+  --color-accent-fg: #ed9c7f;
+  --color-accent-soft: rgba(217, 115, 79, 0.15);
+  --color-good: #3fb978;
+  --color-good-bg: rgba(63, 185, 120, 0.12);
+  --color-bad: #ea6c69;
+  --color-bad-bg: rgba(234, 108, 105, 0.13);
+  --color-bad-line: rgba(234, 108, 105, 0.32);
+
+  --font-display: 'Archivo', 'Archivo Fallback', system-ui, sans-serif;
+  --font-body: 'IBM Plex Sans', 'IBM Plex Sans Fallback', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-7: 32px;
+  --sp-8: 48px;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-pill: 999px;
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+
+  color-scheme: dark;
+  accent-color: var(--color-accent);
+  caret-color: var(--color-accent);
+}
+
+:root[data-theme="light"] {
+  --color-paper: #eceff4;
+  --color-surface: #fcfdfe;
+  --color-paper-2: #e1e5ed;
+  --color-ink: #15171c;
+  --color-ink-2: #3a3f48;
+  --color-muted: #585f6b;
+  --color-line: rgba(21, 23, 28, 0.10);
+  --color-line-strong: rgba(21, 23, 28, 0.18);
+  --color-accent: #b84a27;
+  --color-accent-hover: #a03e1e;
+  --color-accent-ink: #fdf9f6;
+  --color-accent-fg: #9c3919;
+  --color-accent-soft: rgba(184, 74, 39, 0.11);
+  --color-good: #1f7a49;
+  --color-good-bg: rgba(31, 122, 73, 0.10);
+  --color-bad: #b83333;
+  --color-bad-bg: rgba(184, 51, 51, 0.10);
+  --color-bad-line: rgba(184, 51, 51, 0.28);
+  color-scheme: light;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+::selection { background: var(--color-accent-soft); color: var(--color-ink); }
+html {
+  overflow-x: clip;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.5;
+  scrollbar-color: var(--color-line-strong) transparent;
+  -webkit-font-smoothing: antialiased;
+}
+body {
+  margin: 0;
+  min-height: 100svh;
+  overflow-x: clip;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+button, input { font-family: inherit; font-size: inherit; color: inherit; }
+a { color: inherit; text-decoration: none; }
+:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+
+.wrap {
+  width: 100%;
+  max-width: 1120px;
+  margin-inline: auto;
+  padding-inline: var(--sp-6);
+}
+
+.topbar {
+  border-bottom: 1px solid var(--color-line);
+  background: var(--color-paper);
+}
+.topbar-inner {
+  min-height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.125rem;
+  letter-spacing: -0.02em;
+}
+.brand svg { width: 28px; height: 18px; color: var(--color-accent); }
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.theme-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--sp-1);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-line);
+  background: var(--color-surface);
+  gap: var(--sp-1);
+}
+.theme-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  height: 28px;
+  padding: 0 var(--sp-3);
+  border-radius: var(--radius-pill);
+  border: 0;
+  background: transparent;
+  color: var(--color-muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease), color 140ms var(--ease);
+}
+.theme-opt svg { width: 14px; height: 14px; }
+.theme-opt[aria-pressed="true"] {
+  background: var(--color-paper-2);
+  color: var(--color-ink);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  height: 40px;
+  padding: 0 var(--sp-4);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-line-strong);
+  background: transparent;
+  color: var(--color-ink);
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 140ms var(--ease), background-color 140ms var(--ease), transform 140ms var(--ease);
+}
+.btn:hover { border-color: var(--color-ink-2); }
+.btn:active, .mode-tab:active, .theme-opt:active, .toggle-pw:active { transform: translateY(1px); }
+.btn-quiet { height: 36px; border-color: var(--color-line); }
+.btn-primary {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-accent-ink);
+  font-weight: 600;
+}
+.btn-primary:hover { background: var(--color-accent-hover); border-color: var(--color-accent-hover); }
+.btn:disabled { opacity: 0.6; cursor: not-allowed; }
+
+.main-stage {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  padding-block: var(--sp-8);
+}
+.auth-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: var(--sp-8);
+  align-items: start;
+}
+
+.rail-copy { min-width: 0; }
+.rail-copy h1, .auth-panel h2 { text-wrap: balance; }
+.rail-copy h1 {
+  margin: 0 0 var(--sp-4);
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 3.4vw, 2.75rem);
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+.rail-lede {
+  margin: 0 0 var(--sp-6);
+  max-width: 46ch;
+  color: var(--color-ink-2);
+  font-size: 1rem;
+  line-height: 1.6;
+}
+
+.rail-diagram {
+  margin-bottom: var(--sp-6);
+  padding: var(--sp-4);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-line);
+  background: var(--color-surface);
+}
+.rail-diagram svg { width: 100%; height: auto; display: block; }
+.diag-line { stroke: var(--color-line-strong); stroke-width: 1.5; fill: none; }
+.diag-flow {
+  stroke: var(--color-accent);
+  stroke-width: 2;
+  fill: none;
+  stroke-dasharray: 8 10;
+  animation: routePulse 2.4s linear infinite;
+}
+.diag-box { fill: var(--color-paper-2); stroke: var(--color-line-strong); stroke-width: 1; }
+.diag-box.is-accent { stroke: var(--color-accent); }
+.diag-txt { font-family: var(--font-mono); font-size: 10.5px; fill: var(--color-ink-2); }
+@keyframes routePulse {
+  from { stroke-dashoffset: 36; }
+  to { stroke-dashoffset: 0; }
+}
+
+.spec-list { border-top: 1px solid var(--color-line); }
+.spec-row {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: var(--sp-4);
+  padding-block: var(--sp-4);
+  border-bottom: 1px solid var(--color-line);
+  font-size: 0.875rem;
+}
+.spec-key {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--color-accent-fg);
+}
+.spec-val { color: var(--color-ink-2); }
+.spec-val b { color: var(--color-ink); font-weight: 600; }
+
+.auth-panel {
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-line-strong);
+  background: var(--color-surface);
+  padding: var(--sp-7);
+  min-width: 0;
+}
+.auth-panel h2 {
+  margin: 0 0 var(--sp-2);
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.auth-sub {
+  margin: 0 0 var(--sp-5);
+  color: var(--color-muted);
+  font-size: 0.9375rem;
+}
+
+.mode-tabs {
+  display: inline-flex;
+  gap: var(--sp-1);
+  padding: var(--sp-1);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-line);
+  background: var(--color-paper);
+  margin-bottom: var(--sp-5);
+}
+.mode-tab {
+  height: 32px;
+  padding: 0 var(--sp-4);
+  border-radius: var(--radius-sm);
+  border: 0;
+  background: transparent;
+  color: var(--color-muted);
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease), color 140ms var(--ease);
+}
+.mode-tab[aria-selected="true"] {
+  background: var(--color-paper-2);
+  color: var(--color-ink);
+}
+
+.auth-alert {
+  margin: 0 0 var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-bad-line);
+  background: var(--color-bad-bg);
+  color: var(--color-bad);
+  font-size: 0.875rem;
+}
+.auth-ok {
+  margin: 0 0 var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-line-strong);
+  background: var(--color-good-bg);
+  color: var(--color-good);
+  font-size: 0.875rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-4);
+}
+.field label {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--color-ink-2);
+}
+.input-wrap {
+  display: flex;
+  gap: var(--sp-2);
+}
+.input {
+  width: 100%;
+  height: 44px;
+  padding: 0 var(--sp-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-line-strong);
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-size: 0.9375rem;
+  transition: border-color 140ms var(--ease);
+}
+.input:focus { border-color: var(--color-accent); outline: none; }
+.toggle-pw {
+  height: 44px;
+  padding: 0 var(--sp-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-line-strong);
+  background: var(--color-paper-2);
+  color: var(--color-ink-2);
+  font-size: 0.8125rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.submit-btn {
+  width: 100%;
+  height: 44px;
+  margin-top: var(--sp-2);
+}
+.invite-note {
+  margin: var(--sp-4) 0 0;
+  color: var(--color-muted);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.signed-in-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+.signed-in-actions {
+  display: flex;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+
+.foot {
+  border-top: 1px solid var(--color-line);
+  padding-block: var(--sp-4);
+}
+.foot-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  flex-wrap: wrap;
+  color: var(--color-muted);
+  font-size: 0.8125rem;
+}
+
+@media (max-width: 900px) {
+  .auth-grid { grid-template-columns: minmax(0, 1fr); gap: var(--sp-6); }
+  .auth-panel { order: -1; padding: var(--sp-5); }
+}
+@media (max-width: 520px) {
+  .theme-opt span { display: none; }
+  .theme-opt { padding: 0 var(--sp-2); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .diag-flow { animation: none; }
+  * { transition-duration: 0.01ms !important; }
+}
+</style>
+<script>
+(function initThemeEarly() {
+  try {
+    const saved = localStorage.getItem('veloreach-showcase-theme');
+    if (saved === 'light' || saved === 'dark') {
+      document.documentElement.setAttribute('data-theme', saved);
+    }
+  } catch { /* ignore */ }
+})();
+</script>
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a href="/welcome" class="brand" aria-label="VeloReach home">
+      <svg viewBox="0 0 1040 640" aria-hidden="true"><path fill="currentColor" d="M83 0C246 47 417 91 562 157C676 209 759 258 744 314C813 257 896 239 954 301L1034 324L944 359C837 473 731 548 563 524C506 516 464 513 427 519L0 631L407 406L224 213L555 300L420 428L663 315L630 281C407 229 264 237 83 0Z"/></svg>
+      <span>veloreach</span>
+    </a>
+    <div class="topbar-actions">
+      <div class="theme-pill" role="group" aria-label="Color theme">
+        <button type="button" class="theme-opt" id="theme-btn-dark" aria-pressed="true" aria-label="Dark theme" onclick="setAuthTheme('dark')">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M13.5 9.8A5.8 5.8 0 0 1 6.2 2.5a6 6 0 1 0 7.3 7.3Z"/></svg>
+          <span>Dark</span>
+        </button>
+        <button type="button" class="theme-opt" id="theme-btn-light" aria-pressed="false" aria-label="Light theme" onclick="setAuthTheme('light')">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="3.2"/><path d="M8 1.5v1.3M8 13.2v1.3M1.5 8h1.3M13.2 8h1.3M3.4 3.4l.9.9M11.7 11.7l.9.9M12.6 3.4l-.9.9M4.3 11.7l-.9.9"/></svg>
+          <span>Light</span>
+        </button>
+      </div>
+      <a href="/welcome" class="btn btn-quiet">Overview</a>
+    </div>
+  </div>
+</header>
+
+<main class="main-stage">
+  <div class="wrap auth-grid">
+    <section class="rail-copy" aria-label="Workspace security overview">
+      <h1>Signal-grounded workspace access</h1>
+      <p class="rail-lede">Sign in to discover leads, verify domains, and review outbound drafts.</p>
+
+      <div class="rail-diagram" aria-hidden="true">
+        <svg viewBox="0 0 480 76" role="img">
+          <line class="diag-line" x1="88" y1="38" x2="178" y2="38"/>
+          <line class="diag-line" x1="274" y1="38" x2="366" y2="38"/>
+          <path class="diag-flow" d="M 88 38 L 178 38"/>
+          <path class="diag-flow" d="M 274 38 L 366 38"/>
+          <rect class="diag-box" x="4" y="18" width="84" height="40" rx="6"/>
+          <text class="diag-txt" x="20" y="42">Overview</text>
+          <rect class="diag-box is-accent" x="178" y="18" width="96" height="40" rx="6"/>
+          <text class="diag-txt" x="196" y="42">Cloud Auth</text>
+          <rect class="diag-box" x="366" y="18" width="110" height="40" rx="6"/>
+          <text class="diag-txt" x="386" y="42">LeadGen App</text>
+        </svg>
+      </div>
+
+      <div class="spec-list">
+        <div class="spec-row">
+          <span class="spec-key">01 Auth</span>
+          <span class="spec-val"><b>Scrypt &amp; SHA-256 sessions:</b> salted password hashes, HttpOnly cookies, and Bearer sync</span>
+        </div>
+        <div class="spec-row">
+          <span class="spec-key">02 Access</span>
+          <span class="spec-val"><b>Admin-controlled roster:</b> first account sets admin; team operators managed in Settings</span>
+        </div>
+        <div class="spec-row">
+          <span class="spec-key">03 Outbox</span>
+          <span class="spec-val"><b>Proof before send:</b> compliance caps, warmup limits, and manual review gates active</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="auth-panel" aria-label="Sign in form">
+      <div id="already-signed-in" class="signed-in-box" style="display:none">
+        <h2>Session active</h2>
+        <p class="auth-ok" id="active-user-banner">Signed in.</p>
+        <div class="signed-in-actions">
+          <a href="/app" class="btn btn-primary">Open LeadGen Workspace</a>
+          <button type="button" class="btn" onclick="signOutCurrent()">Sign out</button>
+        </div>
+      </div>
+
+      <div id="auth-form-shell">
+        <h2 id="auth-heading">Sign in to VeloReach LeadGen</h2>
+        <p class="auth-sub" id="auth-subtitle">Enter your workspace credentials to launch the application.</p>
+
+        <div class="mode-tabs" id="mode-tabs" role="tablist" aria-label="Authentication mode">
+          <button type="button" class="mode-tab" id="tab-login" role="tab" aria-selected="true" onclick="setMode('login')">Sign in</button>
+          <button type="button" class="mode-tab" id="tab-register" role="tab" aria-selected="false" onclick="setMode('register')">Create account</button>
+        </div>
+
+        <p class="auth-alert" id="auth-error" role="alert" style="display:none"></p>
+
+        <form id="cloud-auth-form" onsubmit="submitAuth(event)">
+          <div class="field" id="field-name" style="display:none">
+            <label for="auth-name">Full name</label>
+            <input type="text" class="input" id="auth-name" placeholder="Ali Tariq" autocomplete="name">
+          </div>
+          <div class="field">
+            <label for="auth-email">Work email</label>
+            <input type="email" class="input" id="auth-email" placeholder="you@company.com" autocomplete="email" required>
+          </div>
+          <div class="field">
+            <label for="auth-password">Password</label>
+            <div class="input-wrap">
+              <input type="password" class="input" id="auth-password" placeholder="Minimum 8 characters" autocomplete="current-password" required>
+              <button type="button" class="toggle-pw" id="pw-toggle" onclick="togglePassword()">Show</button>
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary submit-btn" id="submit-btn">Sign in</button>
+        </form>
+
+        <p class="invite-note" id="invite-note" style="display:none">
+          Invite-only workspace. Ask an administrator to add your account under Settings → Account &amp; Team.
+        </p>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-inner">
+    <span>VeloReach LeadGen platform</span>
+    <span><a href="/welcome">Landing overview</a></span>
+  </div>
+</footer>
+
+<script>
+let _mode = 'login';
+let _status = { mode: 'cloud', has_users: true, allow_signup: false };
+
+function setAuthTheme(theme) {
+  const chosen = theme === 'light' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', chosen);
+  try { localStorage.setItem('veloreach-showcase-theme', chosen); } catch { /* ignore */ }
+  const darkBtn = document.getElementById('theme-btn-dark');
+  const lightBtn = document.getElementById('theme-btn-light');
+  if (darkBtn) darkBtn.setAttribute('aria-pressed', chosen === 'dark' ? 'true' : 'false');
+  if (lightBtn) lightBtn.setAttribute('aria-pressed', chosen === 'light' ? 'true' : 'false');
+}
+
+(function syncInitialTheme() {
+  const cur = document.documentElement.getAttribute('data-theme') || 'dark';
+  setAuthTheme(cur);
+})();
+
+function togglePassword() {
+  const input = document.getElementById('auth-password');
+  const btn = document.getElementById('pw-toggle');
+  if (!input || !btn) return;
+  const show = input.type === 'password';
+  input.type = show ? 'text' : 'password';
+  btn.textContent = show ? 'Hide' : 'Show';
+}
+
+function setMode(mode) {
+  _mode = (mode === 'register' && _status.allow_signup) ? 'register' : 'login';
+  const isReg = _mode === 'register';
+  const tLogin = document.getElementById('tab-login');
+  const tReg = document.getElementById('tab-register');
+  if (tLogin) tLogin.setAttribute('aria-selected', isReg ? 'false' : 'true');
+  if (tReg) tReg.setAttribute('aria-selected', isReg ? 'true' : 'false');
+  document.getElementById('field-name').style.display = isReg ? 'flex' : 'none';
+  document.getElementById('auth-password').setAttribute('autocomplete', isReg ? 'new-password' : 'current-password');
+  document.getElementById('auth-heading').textContent = isReg
+    ? (!_status.has_users ? 'Create admin workspace account' : 'Create your VeloReach LeadGen account')
+    : 'Sign in to VeloReach LeadGen';
+  document.getElementById('auth-subtitle').textContent = isReg
+    ? (!_status.has_users
+      ? 'Set up the first administrator account for this workspace.'
+      : 'Create your operator credentials to access the workspace.')
+    : 'Enter your workspace credentials to launch the application.';
+  document.getElementById('submit-btn').textContent = isReg ? 'Create account & open app' : 'Sign in';
+  const errEl = document.getElementById('auth-error');
+  errEl.style.display = 'none';
+  errEl.textContent = '';
+}
+
+async function signOutCurrent() {
+  try {
+    await authFetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+  } catch { /* ignore */ }
+  if (typeof clearAuthToken === 'function') clearAuthToken();
+  window.location.href = '/login';
+}
+
+async function submitAuth(event) {
+  event.preventDefault();
+  const errEl = document.getElementById('auth-error');
+  const btn = document.getElementById('submit-btn');
+  const email = (document.getElementById('auth-email').value || '').trim();
+  const password = document.getElementById('auth-password').value || '';
+  const name = (document.getElementById('auth-name').value || '').trim();
+  errEl.style.display = 'none';
+  errEl.textContent = '';
+  btn.disabled = true;
+  try {
+    const endpoint = _mode === 'register' ? '/api/auth/register' : '/api/auth/login';
+    const payload = _mode === 'register' ? { email, password, name } : { email, password };
+    const r = await authFetch(endpoint, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await r.json().catch(() => null);
+    if (!r.ok || !data || !data.success) {
+      errEl.textContent = (data && data.message) || 'Authentication failed. Check your credentials.';
+      errEl.style.display = 'block';
+      return;
+    }
+    if (data.token && typeof setAuthToken === 'function') setAuthToken(data.token);
+    window.location.href = '/app';
+  } catch {
+    errEl.textContent = 'Could not reach the server. Please try again.';
+    errEl.style.display = 'block';
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+(async function initLoginPage() {
+  try {
+    const r = await authFetch('/api/auth/status', { credentials: 'same-origin' });
+    if (!r.ok) return;
+    const st = await r.json();
+    _status = st || _status;
+    if (st.authenticated && st.user) {
+      document.getElementById('auth-form-shell').style.display = 'none';
+      const signedBox = document.getElementById('already-signed-in');
+      signedBox.style.display = 'flex';
+      document.getElementById('active-user-banner').textContent =
+        'Signed in as ' + (st.user.name || st.user.email) + ' (' + (st.user.role || 'member') + ').';
+      return;
+    }
+    const regTab = document.getElementById('tab-register');
+    const inviteNote = document.getElementById('invite-note');
+    if (regTab) regTab.style.display = st.allow_signup ? '' : 'none';
+    if (inviteNote) inviteNote.style.display = (!st.allow_signup && st.has_users) ? 'block' : 'none';
+    const wantsReg = (window.location.pathname === '/register' || !st.has_users) && st.allow_signup;
+    setMode(wantsReg ? 'register' : 'login');
+  } catch { /* ignore */ }
+})();
+</script>
+</body>
+</html>

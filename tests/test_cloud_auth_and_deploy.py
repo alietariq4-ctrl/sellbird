@@ -54,11 +54,12 @@ def test_cloud_landing_and_health_routes(cloud_client):
     assert wel.status_code == 200
     assert "veloreach" in wel.text.lower()
 
-    # /login, /app, and /?app=1 serve workspace shell with cloud login panel
-    for path in ("/login", "/app", "/?app=1"):
+    # /login, /register, /app, and /?app=1 route unauthenticated visitors to dedicated auth page
+    for path in ("/login", "/register", "/app", "/?app=1"):
         r = client.get(path)
         assert r.status_code == 200
-        assert "lock-cloud-panel" in r.text
+        assert "cloud-auth-form" in r.text
+        assert "Signal-grounded workspace access" in r.text
 
     # Protected API rejects unauthenticated access cleanly
     assert client.get("/api/companies").status_code == 401

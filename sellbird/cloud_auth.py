@@ -648,25 +648,34 @@ def build_cloud_router(
 
     @router.get("/", response_class=HTMLResponse)
     async def cloud_root(request: Request):
+        wants_login = request.query_params.get("login") == "1"
         wants_app = (
             request.query_params.get("app") == "1"
             or request.query_params.get("workspace") == "1"
-            or request.query_params.get("login") == "1"
         )
-        if wants_app or _is_authed(request):
+        if wants_login:
+            return RedirectResponse(url="/login", status_code=302)
+        if _is_authed(request):
             return _render_html_asset(web_dir, "index.html")
+        if wants_app:
+            return RedirectResponse(url="/login", status_code=302)
         return _render_html_asset(web_dir, "welcome.html")
 
     @router.get("/welcome", response_class=HTMLResponse)
     async def cloud_welcome():
         return _render_html_asset(web_dir, "welcome.html")
 
-    @router.get("/app", response_class=HTMLResponse)
-    @router.get("/workspace", response_class=HTMLResponse)
     @router.get("/login", response_class=HTMLResponse)
     @router.get("/register", response_class=HTMLResponse)
-    async def cloud_workspace_entry():
-        return _render_html_asset(web_dir, "index.html")
+    async def cloud_login_entry():
+        return _render_html_asset(web_dir, "login.html")
+
+    @router.get("/app", response_class=HTMLResponse)
+    @router.get("/workspace", response_class=HTMLResponse)
+    async def cloud_workspace_entry(request: Request):
+        if _is_authed(request):
+            return _render_html_asset(web_dir, "index.html")
+        return RedirectResponse(url="/login", status_code=302)
 
     @router.get("/api/auth/status")
     async def auth_status(request: Request):
