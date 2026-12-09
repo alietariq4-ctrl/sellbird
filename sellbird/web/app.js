@@ -478,13 +478,13 @@ function setCloudAuthMode(mode) {
   if (nameGroup) nameGroup.style.display = isReg ? '' : 'none';
   if (pw) pw.setAttribute('autocomplete', isReg ? 'new-password' : 'current-password');
   if (heading) heading.textContent = isReg
-    ? (_cloudAuthState && !_cloudAuthState.has_users ? 'Create admin workspace account' : 'Create your VeloReach account')
-    : 'Sign in to VeloReach';
+    ? (_cloudAuthState && !_cloudAuthState.has_users ? 'Create admin workspace account' : 'Create your VeloReach LeadGen account')
+    : 'Sign in to VeloReach LeadGen';
   if (sub) sub.textContent = isReg
     ? (_cloudAuthState && !_cloudAuthState.has_users
       ? 'Set up the first administrator account for this cloud workspace.'
-      : 'Create an account to access this cloud workspace.')
-    : 'Access your cloud outbound workspace, AI enrichment pipeline, and team inbox.';
+      : 'Create an account to access this LeadGen workspace.')
+    : 'Access your LeadGen & outbound workspace, AI enrichment pipeline, and team inbox.';
   if (submit) submit.textContent = isReg ? 'Create account' : 'Sign in';
 }
 
@@ -1327,11 +1327,10 @@ async function loadRenameNotice() {
   if (!data || !data.show) { el.innerHTML = ''; return; }
   el.innerHTML =
     '<div class="card rename-card">' +
-      '<div><h3>Harvey is now VeloReach</h3>' +
-        '<p class="muted">Same project, new name. Your settings, data and sign-in came with you. ' +
-        'The <code>harvey</code> command still works for now; use <code>sellbird</code> from here on.</p></div>' +
+      '<div><h3>Workspace Upgraded to VeloReach LeadGen</h3>' +
+        '<p class="muted">Your settings, database, and credentials migrated cleanly. ' +
+        'Use the <code>sellbird</code> CLI or this workspace from here on.</p></div>' +
       '<div class="rename-actions">' +
-        '<a class="btn btn-ghost" href="https://github.com/ethanplusai/sellbird#upgrading-from-harvey" target="_blank" rel="noopener">What changed</a>' +
         '<button class="btn btn-secondary" onclick="dismissRenameNotice()">Got it</button>' +
       '</div></div>';
 }
