@@ -53,10 +53,10 @@
   </defs>
 </svg>
 
-<!-- Shown whenever the API refuses this tab (no token, a wrong one, or none on the server). -->
+<!-- Shown whenever the API refuses this tab (no token, a wrong one, or cloud login required). -->
 <div id="lock-screen"
      style="display:none;position:fixed;inset:0;z-index:1000;align-items:center;justify-content:center;padding:24px">
-  <div class="card" style="max-width:500px;width:100%">
+  <div class="card lock-card" id="lock-local-panel">
     <h2>Dashboard locked</h2>
     <p class="lede" id="lock-reason" role="alert"></p>
     <p class="lede">Open the link that <code>sellbird dashboard</code> printed in your terminal,
@@ -68,6 +68,38 @@
         <input type="password" class="form-input" id="lock-token" autocomplete="off" spellcheck="false">
       </div>
       <button class="btn btn-primary" type="submit">Sign in</button>
+    </form>
+  </div>
+
+  <div class="card lock-card cloud-auth-card" id="lock-cloud-panel" style="display:none">
+    <div class="cloud-auth-head">
+      <div class="brand-lockup">
+        <svg viewBox="0 0 1040 640" aria-hidden="true"><path fill="currentColor" d="M83 0C246 47 417 91 562 157C676 209 759 258 744 314C813 257 896 239 954 301L1034 324L944 359C837 473 731 548 563 524C506 516 464 513 427 519L0 631L407 406L224 213L555 300L420 428L663 315L630 281C407 229 264 237 83 0Z"/></svg>
+        <span class="brand-name">veloreach</span>
+      </div>
+      <a href="/welcome" class="btn btn-ghost btn-sm">Overview</a>
+    </div>
+    <h2 id="cloud-auth-heading">Sign in to VeloReach</h2>
+    <p class="lede" id="cloud-auth-subtitle">Access your cloud outbound workspace, AI enrichment pipeline, and team inbox.</p>
+    <div class="cloud-auth-tabs" id="cloud-auth-tabs" role="tablist" aria-label="Authentication mode">
+      <button type="button" class="subtab-btn active" id="cloud-tab-login" role="tab" aria-selected="true" onclick="setCloudAuthMode('login')">Sign in</button>
+      <button type="button" class="subtab-btn" id="cloud-tab-register" role="tab" aria-selected="false" onclick="setCloudAuthMode('register')">Create account</button>
+    </div>
+    <p class="cloud-auth-error" id="cloud-auth-error" role="alert" style="display:none"></p>
+    <form onsubmit="submitCloudAuth(event)" class="cloud-auth-form">
+      <div class="form-group" id="cloud-name-group" style="display:none">
+        <label class="form-label" for="cloud-auth-name">Full name</label>
+        <input type="text" class="form-input" id="cloud-auth-name" placeholder="Ali Tariq" autocomplete="name">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="cloud-auth-email">Work email</label>
+        <input type="email" class="form-input" id="cloud-auth-email" placeholder="you@company.com" autocomplete="email" required>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="cloud-auth-password">Password</label>
+        <input type="password" class="form-input" id="cloud-auth-password" placeholder="Minimum 8 characters" autocomplete="current-password" required>
+      </div>
+      <button class="btn btn-primary cloud-auth-submit" id="cloud-auth-submit" type="submit">Sign in</button>
     </form>
   </div>
 </div>
@@ -117,12 +149,19 @@
         <button type="button" data-tab="company" title="Your Company &amp; Offer" onclick="showTab('company', this)"><svg class="icon" aria-hidden="true"><use href="#i-company"/></svg><span class="label">Your Company &amp; Offer</span><span class="nav-count" id="nav-company"></span></button>
         <button type="button" data-tab="settings" title="Settings" onclick="showTab('settings', this)"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span class="label">Settings</span></button>
         <button type="button" data-tab="help" title="Help" onclick="showTab('help', this)"><svg class="icon" aria-hidden="true"><use href="#i-help"/></svg><span class="label">Help</span></button>
-        <button type="button" title="Product Tour" onclick="window.open('/static/welcome.html', '_blank', 'noopener')"><svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg><span class="label">Product Tour</span></button>
+        <button type="button" title="Product Tour" onclick="openWelcomePage()"><svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg><span class="label">Product Tour</span></button>
       </div>
     </div>
   </nav>
 
   <div class="sidebar-foot">
+    <div class="cloud-user-bar" id="cloud-user-bar" style="display:none">
+      <div class="cloud-user-meta">
+        <span class="cloud-user-name" id="cloud-user-name">User</span>
+        <span class="tag" id="cloud-user-role">member</span>
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="logoutCloudSession()">Sign out</button>
+    </div>
     <div class="foot-meta">
       <div class="sellbird-status" id="header-status">
         <span class="status-dot stopped" id="header-dot"></span>
@@ -1139,6 +1178,7 @@
     <button type="button" class="subtab-btn" role="tab" aria-selected="false" data-settings-tab="ai" onclick="setSettingsSubtab('ai', this)">AI Keys &amp; Endpoints</button>
     <button type="button" class="subtab-btn" role="tab" aria-selected="false" data-settings-tab="integrations" onclick="setSettingsSubtab('integrations', this)">Search, CRM &amp; Alerts</button>
     <button type="button" class="subtab-btn" role="tab" aria-selected="false" data-settings-tab="watch" onclick="setSettingsSubtab('watch', this)">Watch &amp; Verifiers</button>
+    <button type="button" class="subtab-btn" role="tab" aria-selected="false" data-settings-tab="account" id="settings-account-tab" style="display:none" onclick="setSettingsSubtab('account', this)">Account &amp; Team</button>
   </div>
 
   <div class="settings-pane" data-settings-tab="email">
@@ -1815,6 +1855,53 @@
           <span id="cw-status" class="hint"></span>
         </div>
         <div id="cw-changes"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="settings-pane subview-hidden" data-settings-tab="account" id="settings-account-pane">
+    <div class="settings-grid-2">
+      <div class="card settings-card">
+        <div class="settings-card-head">
+          <div>
+            <h2>Your Cloud Account</h2>
+            <p class="desc" id="account-profile-summary">Signed in to VeloReach Cloud.</p>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="logoutCloudSession()">Sign out</button>
+        </div>
+        <form onsubmit="changeAccountPassword(event)">
+          <div class="form-group">
+            <label class="form-label" for="acc-cur-pw">Current password</label>
+            <input type="password" class="form-input" id="acc-cur-pw" autocomplete="current-password" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="acc-new-pw">New password (min 8 chars)</label>
+            <input type="password" class="form-input" id="acc-new-pw" autocomplete="new-password" required>
+          </div>
+          <div class="settings-card-foot">
+            <button type="submit" class="btn btn-primary btn-sm">Update Password</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="card settings-card" id="settings-team-card" style="display:none">
+        <div class="settings-card-head">
+          <div>
+            <h2>Team Access</h2>
+            <p class="desc">Manage operators who can sign in to this cloud workspace.</p>
+          </div>
+        </div>
+        <form onsubmit="createTeamMember(event)" class="cw-add" style="margin-bottom:14px">
+          <input type="text" class="form-input" id="team-add-name" placeholder="Name" aria-label="Member name" autocomplete="off">
+          <input type="email" class="form-input" id="team-add-email" placeholder="member@company.com" aria-label="Member email" autocomplete="off" required>
+          <input type="password" class="form-input" id="team-add-password" placeholder="Password (8+ chars)" aria-label="Initial password" autocomplete="new-password" required>
+          <select class="form-input" id="team-add-role" aria-label="Role">
+            <option value="member">Member</option>
+            <option value="admin">Admin</option>
+          </select>
+          <button type="submit" class="btn btn-primary btn-sm">Add User</button>
+        </form>
+        <div id="team-members-list"></div>
       </div>
     </div>
   </div>

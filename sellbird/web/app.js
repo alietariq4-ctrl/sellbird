@@ -408,16 +408,154 @@ async function lockIfRefused(r) {
   return true;
 }
 
+let _cloudAuthState = null;
+let _cloudAuthMode = 'login';
+
 function showLock(reason) {
   _locked = true;
   const el = document.getElementById('lock-screen');
   if (!el) return;
+  if (_cloudAuthState && _cloudAuthState.mode === 'cloud') {
+    showCloudAuthScreen(_cloudAuthState);
+    return;
+  }
+  const localPanel = document.getElementById('lock-local-panel');
+  const cloudPanel = document.getElementById('lock-cloud-panel');
+  if (localPanel) localPanel.style.display = 'block';
+  if (cloudPanel) cloudPanel.style.display = 'none';
   document.getElementById('lock-reason').textContent = reason;
   el.style.display = 'flex';
   const dot = document.getElementById('header-dot');
   const text = document.getElementById('header-status-text');
   if (dot) dot.className = 'status-dot offline';
   if (text) text.textContent = 'Locked';
+}
+
+function showCloudAuthScreen(st) {
+  _locked = true;
+  _cloudAuthState = st || _cloudAuthState || { mode: 'cloud', has_users: true, allow_signup: true };
+  const el = document.getElementById('lock-screen');
+  const localPanel = document.getElementById('lock-local-panel');
+  const cloudPanel = document.getElementById('lock-cloud-panel');
+  if (localPanel) localPanel.style.display = 'none';
+  if (cloudPanel) cloudPanel.style.display = 'block';
+  if (el) el.style.display = 'flex';
+
+  const tabs = document.getElementById('cloud-auth-tabs');
+  const regBtn = document.getElementById('cloud-tab-register');
+  if (tabs && regBtn) {
+    regBtn.style.display = _cloudAuthState.allow_signup ? '' : 'none';
+  }
+  const wantsRegister = (window.location.pathname === '/register') || (!_cloudAuthState.has_users && _cloudAuthState.allow_signup);
+  setCloudAuthMode(wantsRegister ? 'register' : 'login');
+
+  const dot = document.getElementById('header-dot');
+  const text = document.getElementById('header-status-text');
+  if (dot) dot.className = 'status-dot offline';
+  if (text) text.textContent = 'Sign in required';
+}
+
+function setCloudAuthMode(mode) {
+  _cloudAuthMode = (mode === 'register' && (!_cloudAuthState || _cloudAuthState.allow_signup)) ? 'register' : 'login';
+  const isReg = _cloudAuthMode === 'register';
+  const loginBtn = document.getElementById('cloud-tab-login');
+  const regBtn = document.getElementById('cloud-tab-register');
+  if (loginBtn) {
+    loginBtn.classList.toggle('active', !isReg);
+    loginBtn.setAttribute('aria-selected', !isReg ? 'true' : 'false');
+  }
+  if (regBtn) {
+    regBtn.classList.toggle('active', isReg);
+    regBtn.setAttribute('aria-selected', isReg ? 'true' : 'false');
+  }
+  const nameGroup = document.getElementById('cloud-name-group');
+  const heading = document.getElementById('cloud-auth-heading');
+  const sub = document.getElementById('cloud-auth-subtitle');
+  const submit = document.getElementById('cloud-auth-submit');
+  const pw = document.getElementById('cloud-auth-password');
+  const errEl = document.getElementById('cloud-auth-error');
+  if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+  if (nameGroup) nameGroup.style.display = isReg ? '' : 'none';
+  if (pw) pw.setAttribute('autocomplete', isReg ? 'new-password' : 'current-password');
+  if (heading) heading.textContent = isReg
+    ? (_cloudAuthState && !_cloudAuthState.has_users ? 'Create admin workspace account' : 'Create your VeloReach account')
+    : 'Sign in to VeloReach';
+  if (sub) sub.textContent = isReg
+    ? (_cloudAuthState && !_cloudAuthState.has_users
+      ? 'Set up the first administrator account for this cloud workspace.'
+      : 'Create an account to access this cloud workspace.')
+    : 'Access your cloud outbound workspace, AI enrichment pipeline, and team inbox.';
+  if (submit) submit.textContent = isReg ? 'Create account' : 'Sign in';
+}
+
+async function submitCloudAuth(event) {
+  event.preventDefault();
+  const errEl = document.getElementById('cloud-auth-error');
+  const submit = document.getElementById('cloud-auth-submit');
+  const email = (document.getElementById('cloud-auth-email')?.value || '').trim();
+  const password = document.getElementById('cloud-auth-password')?.value || '';
+  const name = (document.getElementById('cloud-auth-name')?.value || '').trim();
+  if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+  if (submit) submit.disabled = true;
+  try {
+    const endpoint = _cloudAuthMode === 'register' ? '/api/auth/register' : '/api/auth/login';
+    const payload = _cloudAuthMode === 'register' ? { email, password, name } : { email, password };
+    const r = await authFetch(endpoint, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await r.json().catch(() => null);
+    if (!r.ok || !data || !data.success) {
+      if (errEl) {
+        errEl.textContent = (data && data.message) || 'Authentication failed. Check your credentials.';
+        errEl.style.display = 'block';
+      }
+      return;
+    }
+    if (data.token && typeof setAuthToken === 'function') setAuthToken(data.token);
+    _cloudAuthState = { mode: 'cloud', authenticated: true, user: data.user, has_users: true, allow_signup: _cloudAuthState?.allow_signup ?? true };
+    applyCloudUserUi(data.user);
+    hideLock();
+    if (window.location.pathname === '/login' || window.location.pathname === '/register') {
+      try { history.replaceState(null, '', '/app'); } catch { /* ignore */ }
+    }
+    await bootWorkspaceData();
+  } catch {
+    if (errEl) {
+      errEl.textContent = 'Could not reach the server. Please try again.';
+      errEl.style.display = 'block';
+    }
+  } finally {
+    if (submit) submit.disabled = false;
+  }
+}
+
+function applyCloudUserUi(user) {
+  const bar = document.getElementById('cloud-user-bar');
+  const accTab = document.getElementById('settings-account-tab');
+  if (bar && user) {
+    bar.style.display = 'flex';
+    const nameEl = document.getElementById('cloud-user-name');
+    const roleEl = document.getElementById('cloud-user-role');
+    if (nameEl) nameEl.textContent = user.name || user.email || 'Account';
+    if (roleEl) roleEl.textContent = user.role || 'member';
+  }
+  if (accTab && user) accTab.style.display = '';
+}
+
+async function logoutCloudSession() {
+  try {
+    await authFetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+  } catch { /* ignore */ }
+  if (typeof clearAuthToken === 'function') clearAuthToken();
+  window.location.href = '/welcome';
+}
+
+function openWelcomePage() {
+  const url = (_cloudAuthState && _cloudAuthState.mode === 'cloud') ? '/welcome' : '/static/welcome.html';
+  window.open(url, '_blank', 'noopener');
 }
 
 function hideLock() {
@@ -2328,6 +2466,7 @@ function setSettingsSubtab(tab, btn) {
     const pt = typeof p.getAttribute === 'function' ? p.getAttribute('data-settings-tab') : '';
     p.classList.toggle('subview-hidden', pt !== chosen);
   });
+  if (chosen === 'account') loadAccountSettings();
 }
 
 async function loadComplianceSettings() {
@@ -8936,23 +9075,142 @@ function renderActivity() {
   el.innerHTML = html + '</div></div>';
 }
 
+// ── Cloud account & team management ──
+
+async function initCloudSession() {
+  try {
+    const r = await authFetch('/api/auth/status', { credentials: 'same-origin' });
+    if (!r || !r.ok) {
+      if (r && !r.bodyUsed && typeof r.text === 'function') await r.text().catch(() => {});
+      return true;
+    }
+    const st = await r.json().catch(() => null);
+    if (!st || st.mode !== 'cloud') return true;
+    _cloudAuthState = st;
+    if (!st.authenticated) {
+      showCloudAuthScreen(st);
+      return false;
+    }
+    if (typeof authToken === 'function' && !authToken()) {
+      const ex = await authFetch('/api/auth/exchange', { method: 'POST', credentials: 'same-origin' }).then(x => x.ok ? x.json() : null).catch(() => null);
+      if (ex && ex.token && typeof setAuthToken === 'function') setAuthToken(ex.token);
+    }
+    applyCloudUserUi(st.user);
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+async function loadAccountSettings() {
+  const sum = document.getElementById('account-profile-summary');
+  const teamCard = document.getElementById('settings-team-card');
+  const me = await api('/api/auth/me');
+  if (!me || !me.user) return;
+  if (sum) sum.textContent = (me.user.name || '') + ' (' + (me.user.email || '') + ') · Role: ' + (me.user.role || 'member');
+  if (teamCard) {
+    teamCard.style.display = me.user.role === 'admin' ? '' : 'none';
+    if (me.user.role === 'admin') loadTeamMembers();
+  }
+}
+
+async function loadTeamMembers() {
+  const list = document.getElementById('team-members-list');
+  if (!list) return;
+  const data = await api('/api/auth/users');
+  const users = (data && data.users) || [];
+  if (!users.length) {
+    list.innerHTML = '<p class="hint">No workspace members found.</p>';
+    return;
+  }
+  const meId = _cloudAuthState?.user?.id || '';
+  list.innerHTML = users.map(u => {
+    const canDel = u.id !== meId;
+    return '<div class="team-user-row">' +
+      '<div class="team-user-info"><b>' + escHtml(u.name || u.email) + '</b><span>' + escHtml(u.email) + ' · ' + escHtml(u.role || 'member') + '</span></div>' +
+      (canDel ? '<button type="button" class="btn btn-ghost btn-sm" onclick="deleteTeamMember(\'' + escHtml(u.id) + '\')">Remove</button>' : '<span class="tag">You</span>') +
+      '</div>';
+  }).join('');
+}
+
+async function changeAccountPassword(event) {
+  event.preventDefault();
+  const curEl = document.getElementById('acc-cur-pw');
+  const newEl = document.getElementById('acc-new-pw');
+  const current_password = curEl?.value || '';
+  const new_password = newEl?.value || '';
+  const r = await authFetch('/api/auth/change-password', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ current_password, new_password }),
+  });
+  const data = await r.json().catch(() => null);
+  if (!r.ok || !data || !data.success) {
+    showToast((data && data.message) || 'Password update failed.', 'error');
+    return;
+  }
+  if (data.token && typeof setAuthToken === 'function') setAuthToken(data.token);
+  if (curEl) curEl.value = '';
+  if (newEl) newEl.value = '';
+  showToast('Password updated.', 'success');
+}
+
+async function createTeamMember(event) {
+  event.preventDefault();
+  const name = (document.getElementById('team-add-name')?.value || '').trim();
+  const email = (document.getElementById('team-add-email')?.value || '').trim();
+  const password = document.getElementById('team-add-password')?.value || '';
+  const role = document.getElementById('team-add-role')?.value || 'member';
+  const res = await api('/api/auth/users', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, email, password, role }),
+  });
+  if (!res || !res.success) {
+    showToast((res && res.message) || 'Could not add user.', 'error');
+    return;
+  }
+  document.getElementById('team-add-name').value = '';
+  document.getElementById('team-add-email').value = '';
+  document.getElementById('team-add-password').value = '';
+  showToast('Member added: ' + email, 'success');
+  loadTeamMembers();
+}
+
+async function deleteTeamMember(userId) {
+  const res = await api('/api/auth/users/' + encodeURIComponent(userId), { method: 'DELETE' });
+  if (!res || !res.success) {
+    showToast((res && res.message) || 'Could not remove member.', 'error');
+    return;
+  }
+  showToast('Member removed.', 'success');
+  loadTeamMembers();
+}
+
+async function bootWorkspaceData() {
+  await loadSellbirdStatus();
+  if (_locked) return;
+  loadRenameNotice();
+  loadToday();
+  loadTrend();
+  loadFunnel();
+  loadTodayInsights();
+  loadSetupStatus();
+  loadTodayResendCard();
+  loadRuns();
+  loadTodayActivity();
+  loadLiveStatus();
+}
+
 // ── Init & live refresh ──
 
 showTabLoading('today');
 if (typeof authToken === 'function') {
   (async function bootDashboard() {
-    await loadSellbirdStatus();
-    if (_locked) return;
-    loadRenameNotice();
-    loadToday();
-    loadTrend();
-    loadFunnel();
-    loadTodayInsights();
-    loadSetupStatus();
-    loadTodayResendCard();
-    loadRuns();
-    loadTodayActivity();
-    loadLiveStatus();
+    const canProceed = await initCloudSession();
+    if (!canProceed) return;
+    await bootWorkspaceData();
   })();
 } else {
   loadRenameNotice();

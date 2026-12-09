@@ -1,0 +1,231 @@
+"""Tests for Cloud SaaS authentication, landing/workspace routing, proxy HTTPS, and deploy packaging."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+import sellbird.cloud_auth as cloud_auth
+import sellbird.dashboard as dash
+
+
+CLOUD_HOST = "leadgen.inspiretechnology.org"
+HTTPS_ORIGIN = f"https://{CLOUD_HOST}"
+
+
+@pytest.fixture
+def cloud_client(tmp_path, monkeypatch):
+    (tmp_path / "data").mkdir(parents=True, exist_ok=True)
+    db = tmp_path / "data" / "sellbird.db"
+    env_file = tmp_path / ".env"
+    env_file.write_text("GEMINI_API_KEY=AIza-cloud-test\n", encoding="utf-8")
+
+    monkeypatch.setattr(dash, "ENV_FILE", env_file)
+    monkeypatch.setattr(dash, "DB_PATH", db)
+    monkeypatch.setattr(dash, "PID_FILE", tmp_path / "data" / "sellbird.pid")
+    monkeypatch.setattr(dash, "LOG_FILE", tmp_path / "data" / "sellbird.log")
+    dash.token_store.configure(tmp_path / "data" / "dashboard-token")
+    dash.agent_token_store.configure(tmp_path / "data" / "agent-token")
+    cloud_auth._auth_attempts.clear()
+
+    cloud_app = dash.build_cloud_app(allowed_hosts=(CLOUD_HOST,), allow_any_host=False)
+    with TestClient(cloud_app, base_url=HTTPS_ORIGIN, headers={"X-Forwarded-Proto": "https"}) as client:
+        yield client, db, tmp_path
+
+
+def test_cloud_landing_and_health_routes(cloud_client):
+    client, _, _ = cloud_client
+
+    h = client.get("/health")
+    assert h.status_code == 200
+    assert h.json() == {"ok": True, "mode": "cloud"}
+
+    # Unauthenticated `/` serves landing showcase (`welcome.html`), not locked workspace
+    root = client.get("/")
+    assert root.status_code == 200
+    assert "Signal-grounded outbound" in root.text
+    assert "/?app=1" in root.text
+
+    # Explicit /welcome serves showcase cleanly
+    wel = client.get("/welcome")
+    assert wel.status_code == 200
+    assert "veloreach" in wel.text.lower()
+
+    # /login, /app, and /?app=1 serve workspace shell with cloud login panel
+    for path in ("/login", "/app", "/?app=1"):
+        r = client.get(path)
+        assert r.status_code == 200
+        assert "lock-cloud-panel" in r.text
+
+    # Protected API rejects unauthenticated access cleanly
+    assert client.get("/api/companies").status_code == 401
+    st = client.get("/api/auth/status").json()
+    assert st["mode"] == "cloud"
+    assert st["authenticated"] is False
+    assert st["has_users"] is False
+
+
+def test_cloud_register_login_proxy_https_and_cookie_session(cloud_client):
+    client, db, _ = cloud_client
+
+    # First user becomes admin, receives token + HttpOnly; Secure cookie behind X-Forwarded-Proto
+    reg = client.post(
+        "/api/auth/register",
+        json={"name": "Ali Tariq", "email": "Ali@InspireTechnology.org", "password": "StrongPassword123!"},
+        headers={"Origin": HTTPS_ORIGIN, "Sec-Fetch-Site": "same-origin"},
+    )
+    assert reg.status_code == 201
+    body = reg.json()
+    assert body["success"] is True
+    assert body["user"]["email"] == "ali@inspiretechnology.org"
+    assert body["user"]["role"] == "admin"
+    assert body["token"]
+    set_cookie = reg.headers.get("set-cookie", "")
+    assert "veloreach_session=" in set_cookie
+    assert "HttpOnly" in set_cookie
+    assert "Secure" in set_cookie
+
+    # Authenticated `/` now serves workspace (`index.html`), not landing page
+    authed_root = client.get("/")
+    assert authed_root.status_code == 200
+    assert "topbar-search" in authed_root.text
+
+    # Protected API calls work via cookie OR Bearer token, even with https:// Origin
+    assert client.get("/api/companies").status_code == 200
+    assert client.post(
+        "/api/auth/exchange",
+        headers={"Origin": HTTPS_ORIGIN, "Sec-Fetch-Site": "same-origin"},
+    ).json()["token"] == body["token"]
+
+    # Cross-site requests are still refused (403) even while signed in
+    evil = client.get("/api/companies", headers={"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"})
+    assert evil.status_code == 403
+
+    # Sign out revokes session
+    out = client.post("/api/auth/logout", headers={"Origin": HTTPS_ORIGIN, "Sec-Fetch-Site": "same-origin"})
+    assert out.status_code == 200
+    assert client.get("/api/companies").status_code == 401
+    # Bearer with revoked token also rejected
+    assert client.get("/api/companies", headers={"Authorization": f"Bearer {body['token']}"}).status_code == 401
+
+    # Can sign back in with valid credentials
+    login = client.post(
+        "/api/auth/login",
+        json={"email": "ali@inspiretechnology.org", "password": "StrongPassword123!"},
+        headers={"Origin": HTTPS_ORIGIN, "Sec-Fetch-Site": "same-origin"},
+    )
+    assert login.status_code == 200
+    assert login.json()["success"] is True
+
+
+def test_cloud_closed_signup_team_crud_and_password_change(cloud_client, monkeypatch):
+    client, db, _ = cloud_client
+    monkeypatch.setenv("SELLBIRD_ALLOW_SIGNUP", "false")
+
+    # Even with signup disabled, user #0 bootstraps as admin cleanly
+    r1 = client.post(
+        "/api/auth/register",
+        json={"name": "Owner", "email": "owner@inspiretechnology.org", "password": "OwnerPassword123"},
+    )
+    assert r1.status_code == 201
+    admin_tok = r1.json()["token"]
+
+    # Second public signup is refused once an admin exists
+    r2 = client.post(
+        "/api/auth/register",
+        json={"name": "Intruder", "email": "intruder@example.com", "password": "SomePassword123"},
+    )
+    assert r2.status_code == 403
+
+    # Admin can add a team member via /api/auth/users
+    added = client.post(
+        "/api/auth/users",
+        json={"name": "Team Member", "email": "member@inspiretechnology.org", "password": "MemberPassword123", "role": "member"},
+        headers={"Authorization": f"Bearer {admin_tok}", "Origin": HTTPS_ORIGIN},
+    )
+    assert added.status_code == 201
+    member_id = added.json()["user"]["id"]
+    assert added.json()["user"]["role"] == "member"
+
+    # Admin can list users
+    listed = client.get("/api/auth/users", headers={"Authorization": f"Bearer {admin_tok}"}).json()
+    assert len(listed["users"]) == 2
+
+    # Member cannot list or delete users
+    mem_login = client.post(
+        "/api/auth/login",
+        json={"email": "member@inspiretechnology.org", "password": "MemberPassword123"},
+    )
+    assert mem_login.status_code == 200
+    mem_tok = mem_login.json()["token"]
+    assert client.get("/api/auth/users", headers={"Authorization": f"Bearer {mem_tok}"}).status_code == 403
+
+    # Password change revokes old session token
+    chg = client.post(
+        "/api/auth/change-password",
+        json={"current_password": "MemberPassword123", "new_password": "NewMemberPassword456"},
+        headers={"Authorization": f"Bearer {mem_tok}", "Origin": HTTPS_ORIGIN},
+    )
+    assert chg.status_code == 200
+    new_mem_tok = chg.json()["token"]
+    assert new_mem_tok != mem_tok
+    assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {mem_tok}"}).status_code == 401
+    assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {new_mem_tok}"}).status_code == 200
+
+    # Admin removes member
+    rem = client.delete(
+        f"/api/auth/users/{member_id}",
+        headers={"Authorization": f"Bearer {admin_tok}", "Origin": HTTPS_ORIGIN},
+    )
+    assert rem.status_code == 200
+    assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {new_mem_tok}"}).status_code == 401
+
+
+def test_cloud_host_restriction_rate_limit_and_admin_bootstrap(tmp_path, monkeypatch):
+    (tmp_path / "data").mkdir(parents=True, exist_ok=True)
+    db = tmp_path / "data" / "sellbird.db"
+    monkeypatch.setattr(dash, "DB_PATH", db)
+    cloud_auth._auth_attempts.clear()
+
+    monkeypatch.setenv("SELLBIRD_ADMIN_EMAIL", "sir@inspiretechnology.org")
+    monkeypatch.setenv("SELLBIRD_ADMIN_PASSWORD", "SirAdminPass99")
+    seeded = asyncio.run(cloud_auth.bootstrap_admin_from_env(db))
+    assert seeded is not None and seeded["role"] == "admin"
+
+    cloud_app = dash.build_cloud_app(allowed_hosts=(CLOUD_HOST,), allow_any_host=False)
+    with TestClient(cloud_app, base_url=HTTPS_ORIGIN) as client:
+        # Unrecognized Host header refused when allow_any_host=False
+        assert client.get("/health", headers={"Host": "evil.example"}).status_code == 400
+
+        # Brute-force protection kicks in after 10 failures
+        for _ in range(10):
+            r = client.post("/api/auth/login", json={"email": "sir@inspiretechnology.org", "password": "wrong"})
+            assert r.status_code == 401
+        locked = client.post("/api/auth/login", json={"email": "sir@inspiretechnology.org", "password": "SirAdminPass99"})
+        assert locked.status_code == 429
+
+
+def test_dockerfile_dockerignore_and_cloud_env_detection(monkeypatch):
+    root = Path(dash.__file__).resolve().parent.parent
+    df = (root / "Dockerfile").read_text(encoding="utf-8")
+    di = (root / ".dockerignore").read_text(encoding="utf-8")
+
+    assert "SELLBIRD_CLOUD=1" in df
+    assert 'CMD ["dashboard", "--cloud"]' in df
+    assert "COPY --chown=sellbird:sellbird harvey_brain/ harvey_brain/" in df
+    assert "/health" in df
+    assert "!harvey_brain/" in di
+    assert "!brain.yaml.example" in di
+
+    for k in (
+        "SELLBIRD_CLOUD", "RAILWAY_ENVIRONMENT", "RAILWAY_PUBLIC_DOMAIN",
+        "RENDER", "RENDER_EXTERNAL_HOSTNAME", "FLY_APP_NAME",
+        "COOLIFY_FQDN", "COOLIFY_RESOURCE_UUID", "PUBLIC_URL",
+    ):
+        monkeypatch.delenv(k, raising=False)
+    assert dash.is_cloud_env() is False
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT", "production")
+    assert dash.is_cloud_env() is True

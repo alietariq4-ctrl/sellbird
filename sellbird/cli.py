@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import os
 import subprocess
 import sys
 import textwrap
@@ -210,24 +211,29 @@ def cmd_mcp(args):
 
 
 def cmd_dashboard(args):
-    """Launch the local web dashboard."""
-    from sellbird.dashboard import DashboardSetupError, dashboard_url, start_dashboard
+    """Launch the local, LAN, or cloud web dashboard."""
+    from sellbird.dashboard import DashboardSetupError, dashboard_url, is_cloud_env, start_dashboard
     from sellbird.dashboard_auth import TokenError
 
-    if not 1 <= args.port <= 65535:
-        print(f"  Invalid port: {args.port}. Must be 1-65535.")
+    allow_cloud = bool(getattr(args, "cloud", False)) or is_cloud_env()
+    port = int(args.port)
+    if allow_cloud and port == 5555 and os.getenv("PORT", "").strip().isdigit():
+        port = int(os.getenv("PORT", "").strip())
+
+    if not 1 <= port <= 65535:
+        print(f"  Invalid port: {port}. Must be 1-65535.")
         sys.exit(2)
 
     try:
         allow_lan = bool(getattr(args, "lan", False))
         bind_host = args.host
-        if allow_lan and bind_host == "127.0.0.1":
+        if (allow_lan or allow_cloud) and bind_host == "127.0.0.1":
             bind_host = "0.0.0.0"
-        if getattr(args, "url", False):
+        if getattr(args, "url", False) and not allow_cloud:
             # The unlock link for an already-running dashboard.
-            print(dashboard_url(host=bind_host, port=args.port, allow_lan=allow_lan))
+            print(dashboard_url(host=bind_host, port=port, allow_lan=allow_lan))
             return
-        start_dashboard(host=bind_host, port=args.port, allow_lan=allow_lan)
+        start_dashboard(host=bind_host, port=port, allow_lan=allow_lan, allow_cloud=allow_cloud)
     except (DashboardSetupError, TokenError) as e:
         print(f"\n  Dashboard not started: {e}\n")
         sys.exit(2)
@@ -1636,6 +1642,8 @@ def main():
     sub.add_argument("--port", type=int, default=5555, help="Port (default: 5555)")
     sub.add_argument("--lan", action="store_true",
                      help="Expose dashboard on your local LAN (0.0.0.0) while keeping token auth")
+    sub.add_argument("--cloud", action="store_true",
+                     help="Run in Cloud SaaS mode (0.0.0.0, landing page on /, user login auth, proxy HTTPS)")
     sub.add_argument("--url", action="store_true",
                      help="Print the unlock link (with its token) and exit")
     sub.set_defaults(func=cmd_dashboard)

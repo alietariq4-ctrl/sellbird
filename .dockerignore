@@ -4,8 +4,12 @@
 !Dockerfile
 !requirements.txt
 !sellbird.yaml
+!brain.yaml.example
+!.env.example
 !sellbird/
 !sellbird/**
+!harvey_brain/
+!harvey_brain/**
 !prompts/
 !prompts/**
 !skills/

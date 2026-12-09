@@ -4,7 +4,9 @@ ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
-    SELLBIRD_HOME=/app
+    SELLBIRD_HOME=/app \
+    PORT=5555 \
+    SELLBIRD_CLOUD=1
 
 # System deps (curl needed for the Claude CLI installer)
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -31,9 +33,10 @@ RUN test "$SELLBIRD_UID" -gt 0 && test "$SELLBIRD_GID" -gt 0 \
 
 # Copy project (config/prompts are typically bind-mounted over these at runtime)
 COPY --chown=sellbird:sellbird sellbird/ sellbird/
+COPY --chown=sellbird:sellbird harvey_brain/ harvey_brain/
 COPY --chown=sellbird:sellbird prompts/ prompts/
 COPY --chown=sellbird:sellbird skills/ skills/
-COPY --chown=sellbird:sellbird sellbird.yaml .
+COPY --chown=sellbird:sellbird sellbird.yaml brain.yaml.example .env.example ./
 
 USER sellbird
 ENV PATH="/home/sellbird/.local/bin:${PATH}"
@@ -47,14 +50,13 @@ RUN installer="$(mktemp)" \
     && rm "$installer" \
     && python -c "from sellbird.claude_runtime import check_cli; print(check_cli())"
 
-# Healthy = the dashboard is accepting connections on its loopback port. The
-# heartbeat loop is started from the dashboard on demand, so database activity
-# is not a reliable liveness signal for the container's main process.
-HEALTHCHECK --interval=1m --timeout=10s --start-period=1m --retries=3 \
-  CMD python -c "import socket; socket.create_connection(('127.0.0.1', 5555), timeout=5).close()"
+EXPOSE 5555
 
-# WebUI first: `docker run` serves the dashboard; it starts/stops the
-# heartbeat loop itself. Any arguments replace the default command, so
-# `docker compose run --rm sellbird setup` runs the setup wizard.
+# Healthy = the cloud dashboard HTTP health endpoint responds 200 on PORT.
+HEALTHCHECK --interval=1m --timeout=10s --start-period=1m --retries=3 \
+  CMD python -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\", \"5555\")}/health', timeout=5).read()"
+
+# Cloud SaaS default: serves VeloReach landing page on `/`, email/password auth,
+# and honors $PORT + reverse-proxy HTTPS headers. Local docker-compose overrides CMD to ["dashboard"].
 ENTRYPOINT ["python", "-m", "sellbird"]
-CMD ["dashboard"]
+CMD ["dashboard", "--cloud"]

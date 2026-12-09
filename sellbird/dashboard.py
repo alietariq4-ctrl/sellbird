@@ -53,6 +53,7 @@ def _attach_secret_redaction() -> None:
 _attach_secret_redaction()
 
 from sellbird import agent_policy  # noqa: E402
+from sellbird import cloud_auth  # noqa: E402
 from sellbird import dashboard_auth as auth  # noqa: E402
 from sellbird.paths import PACKAGE_ROOT, PROJECT_ROOT, is_checkout  # noqa: E402
 from sellbird import storage  # noqa: E402
@@ -9659,12 +9660,100 @@ def build_app(*, guard: Middleware | None = None, routers: Sequence[APIRouter] =
     return new
 
 
-def start_dashboard(host: str = "127.0.0.1", port: int = 5555, *, allow_lan: bool = False):
-    """Start the dashboard server (loopback only by default, or LAN when allow_lan=True)."""
+def build_cloud_app(
+    *,
+    allowed_hosts: tuple[str, ...] | list[str] | set[str] | frozenset[str] = (),
+    allow_any_host: bool | None = None,
+) -> FastAPI:
+    """Build the Cloud SaaS app with landing page on `/`, email/password auth, and proxy support."""
+    from starlette.middleware import Middleware
+
+    env_hosts, env_any = cloud_auth.collect_cloud_allowed_hosts(allowed_hosts)
+    any_host = env_any if allow_any_host is None else bool(allow_any_host)
+    cloud_router = cloud_auth.build_cloud_router(web_dir=WEB_DIR, db_path_getter=_db_path)
+    guard = Middleware(
+        cloud_auth.CloudGuard,
+        store=token_store,
+        agent_store=agent_token_store,
+        db_path_getter=_db_path,
+        allowed_hosts=env_hosts,
+        allow_any_host=any_host,
+    )
+    return build_app(guard=guard, routers=[cloud_router])
+
+
+def is_cloud_env() -> bool:
+    """True when cloud deployment env vars explicitly or implicitly enable SaaS cloud mode."""
+    explicit = os.getenv("SELLBIRD_CLOUD", "").strip().lower()
+    if explicit in ("1", "true", "yes", "on"):
+        return True
+    if explicit in ("0", "false", "no", "off"):
+        return False
+    return any(
+        bool(os.getenv(k, "").strip())
+        for k in (
+            "RAILWAY_ENVIRONMENT",
+            "RAILWAY_PUBLIC_DOMAIN",
+            "RENDER",
+            "RENDER_EXTERNAL_HOSTNAME",
+            "FLY_APP_NAME",
+            "COOLIFY_FQDN",
+            "COOLIFY_RESOURCE_UUID",
+            "PUBLIC_URL",
+        )
+    )
+
+
+def start_dashboard(
+    host: str = "127.0.0.1",
+    port: int = 5555,
+    *,
+    allow_lan: bool = False,
+    allow_cloud: bool = False,
+):
+    """Start the dashboard server (loopback, LAN, or cloud SaaS auth mode)."""
     import uvicorn
     from starlette.middleware import Middleware
 
     _attach_secret_redaction()
+    if allow_cloud:
+        bind = (host or "0.0.0.0").strip().lower()
+        if bind.startswith("[") and bind.endswith("]"):
+            bind = bind[1:-1]
+        if bind == "127.0.0.1" and is_cloud_env():
+            bind = "0.0.0.0"
+        try:
+            asyncio.run(cloud_auth.bootstrap_admin_from_env(_db_path()))
+        except Exception as e:
+            logger.warning("Admin bootstrap skipped: %s", e)
+        public_url = os.getenv("PUBLIC_URL", "").strip().rstrip("/") or f"http://{bind}:{port}"
+        print(f"\n  VeloReach Cloud Server running on {bind}:{port}\n")
+        print(f"    Landing page:   {public_url}/")
+        print(f"    Workspace auth: {public_url}/login")
+        print(f"    Healthcheck:    {public_url}/health\n")
+        if os.getenv("SELLBIRD_ADMIN_EMAIL") and os.getenv("SELLBIRD_ADMIN_PASSWORD"):
+            print(f"  Admin seeded from SELLBIRD_ADMIN_EMAIL ({os.getenv('SELLBIRD_ADMIN_EMAIL')}).\n")
+        else:
+            print("  Open /login in your browser to create the first admin account.\n")
+        from sellbird import dashboard_instance
+        data_dir = _data_dir()
+        dashboard_instance.write(data_dir, host=bind, port=port, instance=INSTANCE_ID)
+        target_app = build_cloud_app()
+        try:
+            uvicorn.run(
+                target_app,
+                host=bind,
+                port=port,
+                log_level="warning",
+                proxy_headers=True,
+                forwarded_allow_ips="*",
+                server_header=False,
+                date_header=False,
+            )
+        finally:
+            dashboard_instance.remove(data_dir, instance=INSTANCE_ID)
+        return
+
     try:
         bind = _check_lan_bind(host) if allow_lan else _check_loopback_bind(host)
         url = dashboard_url(host, port, allow_lan=allow_lan)

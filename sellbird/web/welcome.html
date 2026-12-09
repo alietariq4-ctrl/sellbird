@@ -1316,7 +1316,7 @@ mark.tok-slop {
           <span>Light</span>
         </button>
       </div>
-      <a href="/" class="btn btn-quiet"><span>Open App</span></a>
+      <a href="/?app=1" class="btn btn-quiet" data-app-link="nav"><span>Open App</span></a>
     </div>
   </div>
   <nav class="mobile-subnav" aria-label="Mobile sections">
@@ -1336,7 +1336,7 @@ mark.tok-slop {
           <h1>Signal-grounded outbound,<br>engineered for the inbox</h1>
           <p class="hero-copy">Local discovery, DNS audits, and critic-gated outbound</p>
           <div class="hero-actions">
-            <a href="/" class="btn btn-primary"><span>Launch Live Workspace</span></a>
+            <a href="/?app=1" class="btn btn-primary" data-app-link="hero"><span>Launch Live Workspace</span></a>
             <a href="#quality-lab" class="btn"><span>Inspect Proof Gate</span></a>
           </div>
           <div class="hero-metrics">
@@ -1609,11 +1609,11 @@ mark.tok-slop {
           <h2>Ready inside your local workspace</h2>
           <p>Filter contacts, audit domains, and launch sequences locally</p>
         </div>
-        <a href="/" class="btn btn-primary"><span>Open VeloReach Dashboard</span></a>
+        <a href="/?app=1" class="btn btn-primary" data-app-link="closing"><span>Open VeloReach Dashboard</span></a>
       </div>
       <footer class="footer-bar">
-        <span>VeloReach local workspace</span>
-        <span>Served locally with zero external telemetry</span>
+        <span>VeloReach workspace</span>
+        <span>Built for self-hosted and cloud outbound teams</span>
       </footer>
     </div>
   </section>
@@ -1990,6 +1990,34 @@ selectTrace(0);
 renderLab();
 selectSim(1);
 selectStage(0, document.querySelector('.pipe-step'));
+
+(async function syncLandingAuthCta() {
+  try {
+    const res = await fetch('/api/auth/status', { credentials: 'same-origin', cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (!data || data.mode !== 'cloud') return;
+    const target = data.authenticated ? '/app' : '/login';
+    const navCta = document.querySelector('[data-app-link="nav"]');
+    const heroCta = document.querySelector('[data-app-link="hero"]');
+    const closingCta = document.querySelector('[data-app-link="closing"]');
+    if (navCta) {
+      navCta.href = target;
+      const span = navCta.querySelector('span');
+      if (span) span.textContent = data.authenticated ? 'Workspace' : 'Sign In';
+    }
+    if (heroCta) {
+      heroCta.href = target;
+      const span = heroCta.querySelector('span');
+      if (span) span.textContent = data.authenticated ? 'Go to Workspace' : (data.has_users ? 'Sign In to Workspace' : 'Create Admin Account');
+    }
+    if (closingCta) {
+      closingCta.href = target;
+      const span = closingCta.querySelector('span');
+      if (span) span.textContent = data.authenticated ? 'Open VeloReach Dashboard' : 'Sign In & Launch';
+    }
+  } catch { /* local loopback mode has no /api/auth/status */ }
+})();
 </script>
 </body>
 </html>
