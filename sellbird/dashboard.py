@@ -62,6 +62,8 @@ from sellbird.textio import read_user_text  # noqa: E402
 from sellbird.workspace_home import NotOnHosted, current_home, default_home, require_self_hosted, use_home  # noqa: E402
 DB_PATH = PROJECT_ROOT / "data" / "sellbird.db"
 ENV_FILE = PROJECT_ROOT / ".env"
+_DEFAULT_PROJECT_ROOT = PROJECT_ROOT
+_DEFAULT_ENV_FILE = ENV_FILE
 CONFIG_FILE = PROJECT_ROOT / "sellbird.yaml"
 BRAIN_CONFIG_FILE = PROJECT_ROOT / "brain.yaml"
 PID_FILE = PROJECT_ROOT / "data" / "sellbird.pid"
@@ -1622,6 +1624,7 @@ async def get_feedback(entity_type: str, entity_id: str):
 def _sellbird_needs_setup() -> bool:
     """Check whether Sellbird needs setup using resolved workspace paths."""
     if (_in_custom_home()
+            or Path(PROJECT_ROOT) != _DEFAULT_PROJECT_ROOT
             or Path(ENV_FILE) != PROJECT_ROOT / ".env"
             or Path(CONFIG_FILE) != PROJECT_ROOT / "sellbird.yaml"):
         if not _env_file().exists():

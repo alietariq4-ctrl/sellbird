@@ -101,9 +101,15 @@ def test_scout_task_routes_to_the_cheap_model():
     assert seen[0]["model"] == "anthropic/claude-haiku-5.5"
     assert seen[0]["max_tokens"] == 1024
     assert seen[0]["temperature"] == 0.0
-    assert seen[0]["response_format"] == "json_schema"
+    # score_contacts is an array task so response_format stays None; non-array tasks use json_schema
+    assert seen[0]["response_format"] is None
     assert router.last_profile == "scout"
     assert router.last_provider == "openrouter"
+
+    assert run(router("classify this", agent="scout", task="classify_signal",
+                      expect_json=True)) == "{}"
+    assert seen[1]["model"] == "anthropic/claude-haiku-5.5"
+    assert seen[1]["response_format"] == "json_schema"
 
 
 def test_writer_task_routes_to_the_strong_model():

@@ -76,8 +76,10 @@ def default_home() -> Home:
     dash = sys.modules.get("sellbird.dashboard")
     db_path = Path(dash.DB_PATH if dash is not None else state.DB_PATH)
     data_dir = db_path.parent
-    root = Path(dash.PROJECT_ROOT) if dash is not None else paths.PROJECT_ROOT
-    env_file = Path(dash.ENV_FILE) if dash is not None else root / ".env"
+    dash_root_custom = dash is not None and Path(dash.PROJECT_ROOT) != Path(getattr(dash, "_DEFAULT_PROJECT_ROOT", dash.PROJECT_ROOT))
+    dash_env_custom = dash is not None and Path(dash.ENV_FILE) != Path(getattr(dash, "_DEFAULT_ENV_FILE", dash.ENV_FILE))
+    root = Path(dash.PROJECT_ROOT) if dash_root_custom else Path(paths.PROJECT_ROOT)
+    env_file = Path(dash.ENV_FILE) if dash_env_custom else (root / ".env")
     ms = sys.modules.get("sellbird.integrations.microsoft")
     gm = sys.modules.get("sellbird.integrations.gmail")
     brain = sys.modules.get("sellbird.brain")
