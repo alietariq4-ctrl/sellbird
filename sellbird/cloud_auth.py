@@ -109,8 +109,8 @@ def _normalize_email(email: str) -> str:
 
 
 def _allow_signup_flag() -> bool:
-    raw = os.getenv("SELLBIRD_ALLOW_SIGNUP", "true").strip().lower()
-    return raw not in ("0", "false", "no", "off")
+    raw = os.getenv("SELLBIRD_ALLOW_SIGNUP", "false").strip().lower()
+    return raw in ("1", "true", "yes", "on")
 
 
 def _check_rate_limit(client_ip: str, email: str) -> bool:

@@ -123,9 +123,9 @@ def test_cloud_register_login_proxy_https_and_cookie_session(cloud_client):
 
 def test_cloud_closed_signup_team_crud_and_password_change(cloud_client, monkeypatch):
     client, db, _ = cloud_client
-    monkeypatch.setenv("SELLBIRD_ALLOW_SIGNUP", "false")
+    monkeypatch.delenv("SELLBIRD_ALLOW_SIGNUP", raising=False)
 
-    # Even with signup disabled, user #0 bootstraps as admin cleanly
+    # Even with default invite-only signup, user #0 bootstraps as admin cleanly
     r1 = client.post(
         "/api/auth/register",
         json={"name": "Owner", "email": "owner@inspiretechnology.org", "password": "OwnerPassword123"},
@@ -133,12 +133,17 @@ def test_cloud_closed_signup_team_crud_and_password_change(cloud_client, monkeyp
     assert r1.status_code == 201
     admin_tok = r1.json()["token"]
 
-    # Second public signup is refused once an admin exists
+    # Second public signup is refused by default once an admin exists
     r2 = client.post(
         "/api/auth/register",
         json={"name": "Intruder", "email": "intruder@example.com", "password": "SomePassword123"},
     )
     assert r2.status_code == 403
+
+    # Setting SELLBIRD_ALLOW_SIGNUP=true opens self-registration
+    monkeypatch.setenv("SELLBIRD_ALLOW_SIGNUP", "true")
+    assert client.get("/api/auth/status").json()["allow_signup"] is True
+    monkeypatch.setenv("SELLBIRD_ALLOW_SIGNUP", "false")
 
     # Admin can add a team member via /api/auth/users
     added = client.post(
