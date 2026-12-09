@@ -8,7 +8,7 @@ Workspace (`sellbird/web/app.css`) & Showcase (`/static/welcome.html`); `>=4.5:1
 - **Dark Obsidian:** `--bg` `#121417`, `--rail-bg` `#14171B`, `--surface` `#181B20`, `--surface-2` `#1F2329`, `--text` `#F3F1EC`, `--text-2` `#C2C0B8`.
 - **Terracotta:** Light `--accent` `#B24622` (`#96391A` hover); Dark `#E07A55` (`#B84923` fill); `--accent-text` `#FAF9F6`.
 - **Semantic:** Light `--good` `#0B6848`, `--wait` `#854100`, `--bad` `#B42323`, `--active` `#0B5C85`, `--note` `#853E08`; Dark `#34C78D`, `#EAA832`, `#F07575`, `#38BDF8`, `#F59E0B`.
-- **Showcase:** `#0b0b0d` dark / `#f1f3f6` light paper, `#d9734f` accent; Hero SVG signal topology + `IntersectionObserver` idle animation pause.
+- **Showcase:** `#0b0b0d` dark / `#f1f3f6` light, `#d9734f` accent; Hero SVG signal trace + idle pause.
 
 ## Typography
 

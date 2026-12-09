@@ -5806,10 +5806,12 @@ async def reply_to_conversation_api(convo_id: str, request: Request):
     sent_rows = await query_db(
         "SELECT subject, thread_ref, message_id FROM outbox "
         "WHERE prospect_id = ? AND COALESCE(subject, '') != '' "
-        "ORDER BY created_at DESC LIMIT 1",
+        "ORDER BY CASE WHEN status = 'sent' THEN 0 ELSE 1 END, created_at DESC, rowid DESC LIMIT 1",
         (prospect.id,),
     )
-    base_subj = str((sent_rows[0].get("subject") if sent_rows else "") or "following up").strip()
+    from sellbird.gate import MERGE_TAG_RE
+    raw_subj = str((sent_rows[0].get("subject") if sent_rows else "") or "").strip()
+    base_subj = "following up" if (not raw_subj or MERGE_TAG_RE.search(raw_subj)) else raw_subj
     reply_subj = base_subj if base_subj.lower().startswith("re:") else f"Re: {base_subj}"
     sent_tref = str(sent_rows[0].get("thread_ref") or "") if sent_rows else ""
     sent_mid = str(sent_rows[0].get("message_id") or "") if sent_rows else ""
