@@ -1992,30 +1992,42 @@ selectSim(1);
 selectStage(0, document.querySelector('.pipe-step'));
 
 (async function syncLandingAuthCta() {
-  try {
-    const res = await fetch('/api/auth/status', { credentials: 'same-origin', cache: 'no-store' });
-    if (!res.ok) return;
-    const data = await res.json();
-    if (!data || data.mode !== 'cloud') return;
-    const target = data.authenticated ? '/app' : '/login';
-    const navCta = document.querySelector('[data-app-link="nav"]');
-    const heroCta = document.querySelector('[data-app-link="hero"]');
-    const closingCta = document.querySelector('[data-app-link="closing"]');
+  const navCta = document.querySelector('[data-app-link="nav"]');
+  const heroCta = document.querySelector('[data-app-link="hero"]');
+  const closingCta = document.querySelector('[data-app-link="closing"]');
+  const applyTarget = (target, navTxt, heroTxt, closingTxt) => {
     if (navCta) {
       navCta.href = target;
       const span = navCta.querySelector('span');
-      if (span) span.textContent = data.authenticated ? 'Workspace' : 'Sign In';
+      if (span) span.textContent = navTxt;
     }
     if (heroCta) {
       heroCta.href = target;
       const span = heroCta.querySelector('span');
-      if (span) span.textContent = data.authenticated ? 'Go to Workspace' : (data.has_users ? 'Sign In to Workspace' : 'Create Admin Account');
+      if (span) span.textContent = heroTxt;
     }
     if (closingCta) {
       closingCta.href = target;
       const span = closingCta.querySelector('span');
-      if (span) span.textContent = data.authenticated ? 'Open VeloReach Dashboard' : 'Sign In & Launch';
+      if (span) span.textContent = closingTxt;
     }
+  };
+  try {
+    const res = await fetch('/api/auth/status', { credentials: 'same-origin', cache: 'no-store' });
+    const ctype = (res.headers.get('content-type') || '').toLowerCase();
+    if (!res.ok || !ctype.includes('application/json')) {
+      applyTarget('/login', 'Sign In', 'Sign In & Setup', 'Open Login & Setup');
+      return;
+    }
+    const data = await res.json();
+    if (!data || data.mode !== 'cloud') return;
+    const target = data.authenticated ? '/app' : '/login';
+    applyTarget(
+      target,
+      data.authenticated ? 'Workspace' : 'Sign In',
+      data.authenticated ? 'Go to Workspace' : (data.has_users ? 'Sign In to Workspace' : 'Create Admin Account'),
+      data.authenticated ? 'Open VeloReach Dashboard' : 'Sign In & Launch'
+    );
   } catch { /* local loopback mode has no /api/auth/status */ }
 })();
 </script>

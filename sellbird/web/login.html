@@ -719,7 +719,13 @@ async function submitAuth(event) {
     if (inviteNote) inviteNote.style.display = (!st.allow_signup && st.has_users) ? 'block' : 'none';
     const wantsReg = (window.location.pathname === '/register' || !st.has_users) && st.allow_signup;
     setMode(wantsReg ? 'register' : 'login');
-  } catch { /* ignore */ }
+  } catch {
+    if (errEl) {
+      errEl.textContent = 'Could not reach the backend API server (/api/auth/status). Check that the Python or Docker server is running.';
+      errEl.style.display = 'block';
+    }
+    if (submitBtn) submitBtn.disabled = true;
+  }
 })();
 </script>
 </body>

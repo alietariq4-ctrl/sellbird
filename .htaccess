@@ -1,4 +1,12 @@
 Options -Indexes
+DirectoryIndex sellbird/web/welcome.html
+
+<IfModule mod_headers.c>
+Header always set Alt-Svc "clear"
+<FilesMatch "\.html$">
+Header set Cache-Control "no-cache, must-revalidate"
+</FilesMatch>
+</IfModule>
 
 <IfModule mod_rewrite.c>
 RewriteEngine On
@@ -14,8 +22,11 @@ RewriteRule ^(Dockerfile|docker-compose\.yml|requirements\.txt|LICENSE|NOTICE)$ 
 # Static assets used by Landing & Login pages
 RewriteRule ^static/(.*)$ sellbird/web/$1 [L]
 
+# Workspace entrypoints via query (?app=1) or auth paths
+RewriteCond %{QUERY_STRING} (^|&)app=1(&|$)
+RewriteRule ^$ sellbird/web/login.html [L]
+
 # Public landing & auth entrypoints when Hostinger serves files statically
-RewriteRule ^$ sellbird/web/welcome.html [L]
-RewriteRule ^welcome/?$ sellbird/web/welcome.html [L]
+RewriteRule ^(index\.html|welcome/?)?$ sellbird/web/welcome.html [L]
 RewriteRule ^(login|register|app|workspace)/?$ sellbird/web/login.html [L]
 </IfModule>

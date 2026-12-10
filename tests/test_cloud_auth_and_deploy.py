@@ -228,7 +228,10 @@ def test_dockerfile_dockerignore_and_cloud_env_detection(monkeypatch):
     assert "!harvey_brain/" in di
     assert "!brain.yaml.example" in di
     assert "Options -Indexes" in ht
+    assert "DirectoryIndex sellbird/web/welcome.html" in ht
+    assert "app=1" in ht
     assert "sellbird/web/welcome.html" in ht
+    assert "sellbird/web/login.html" in ht
     assert "SELLBIRD_ADMIN_EMAIL" in dep
     assert (root / "render.yaml").is_file()
     assert (root / "railway.toml").is_file()
