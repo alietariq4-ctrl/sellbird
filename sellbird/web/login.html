@@ -690,9 +690,19 @@ async function submitAuth(event) {
 }
 
 (async function initLoginPage() {
+  const errEl = document.getElementById('auth-error');
+  const submitBtn = document.getElementById('submit-btn');
   try {
     const r = await authFetch('/api/auth/status', { credentials: 'same-origin' });
-    if (!r.ok) return;
+    const ctype = (r.headers.get('content-type') || '').toLowerCase();
+    if (!r.ok || !ctype.includes('application/json')) {
+      if (errEl) {
+        errEl.textContent = 'Backend API server is not running on this host. Deploy using Dockerfile or Python (sellbird dashboard --cloud). See DEPLOYMENT.md.';
+        errEl.style.display = 'block';
+      }
+      if (submitBtn) submitBtn.disabled = true;
+      return;
+    }
     const st = await r.json();
     _status = st || _status;
     if (st.authenticated && st.user) {

@@ -218,6 +218,8 @@ def test_dockerfile_dockerignore_and_cloud_env_detection(monkeypatch):
     root = Path(dash.__file__).resolve().parent.parent
     df = (root / "Dockerfile").read_text(encoding="utf-8")
     di = (root / ".dockerignore").read_text(encoding="utf-8")
+    ht = (root / ".htaccess").read_text(encoding="utf-8")
+    dep = (root / "DEPLOYMENT.md").read_text(encoding="utf-8")
 
     assert "SELLBIRD_CLOUD=1" in df
     assert 'CMD ["dashboard", "--cloud"]' in df
@@ -225,6 +227,11 @@ def test_dockerfile_dockerignore_and_cloud_env_detection(monkeypatch):
     assert "/health" in df
     assert "!harvey_brain/" in di
     assert "!brain.yaml.example" in di
+    assert "Options -Indexes" in ht
+    assert "sellbird/web/welcome.html" in ht
+    assert "SELLBIRD_ADMIN_EMAIL" in dep
+    assert (root / "render.yaml").is_file()
+    assert (root / "railway.toml").is_file()
 
     for k in (
         "SELLBIRD_CLOUD", "RAILWAY_ENVIRONMENT", "RAILWAY_PUBLIC_DOMAIN",
