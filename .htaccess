@@ -17,7 +17,7 @@ RewriteRule ^data(/|$) - [F,L]
 RewriteRule ^(harvey|harvey_brain|prompts|skills|tests|scripts|site|docs)(/|$) - [F,L]
 RewriteRule ^sellbird/(?!web/) - [F,L]
 RewriteRule \.(py|pyc|db|sqlite|sqlite3|yaml|yml|toml|log|md|sh)$ - [F,NC,L]
-RewriteRule ^(Dockerfile|docker-compose\.yml|requirements\.txt|LICENSE|NOTICE)$ - [F,NC,L]
+RewriteRule ^(Dockerfile|Procfile|docker-compose.*\.yml|requirements\.txt|LICENSE|NOTICE)$ - [F,NC,L]
 
 # Static assets used by Landing & Login pages
 RewriteRule ^static/(.*)$ sellbird/web/$1 [L]

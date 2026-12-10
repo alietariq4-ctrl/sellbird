@@ -233,8 +233,25 @@ def test_dockerfile_dockerignore_and_cloud_env_detection(monkeypatch):
     assert "sellbird/web/welcome.html" in ht
     assert "sellbird/web/login.html" in ht
     assert "SELLBIRD_ADMIN_EMAIL" in dep
+    assert "docker-compose.cloud.yml" in dep
     assert (root / "render.yaml").is_file()
     assert (root / "railway.toml").is_file()
+    assert (root / "Procfile").is_file()
+    assert (root / "asgi.py").is_file()
+    assert (root / "docker-compose.cloud.yml").is_file()
+    assert (root / "scripts" / "deploy_vps.sh").is_file()
+    assert (root / ".github" / "workflows" / "deploy-vps.yml").is_file()
+    assert "Procfile" in ht
+
+    import importlib.util
+    monkeypatch.setenv("SELLBIRD_CLOUD", "1")
+    spec = importlib.util.spec_from_file_location("veloreach_asgi", root / "asgi.py")
+    assert spec and spec.loader
+    asgi_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(asgi_mod)
+    with TestClient(asgi_mod.app, base_url=HTTPS_ORIGIN, headers={"X-Forwarded-Proto": "https"}) as client:
+        assert client.get("/health").json() == {"ok": True, "mode": "cloud"}
+        assert client.get("/").status_code == 200
 
     for k in (
         "SELLBIRD_CLOUD", "RAILWAY_ENVIRONMENT", "RAILWAY_PUBLIC_DOMAIN",
