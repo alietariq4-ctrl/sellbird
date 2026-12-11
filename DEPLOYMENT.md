@@ -1,6 +1,6 @@
-# VeloReach LeadGen Cloud Deployment
+# LeadGen Cloud Deployment
 
-VeloReach is a **Python 3.12 + FastAPI + Uvicorn + SQLite** application (`python -m sellbird dashboard --cloud`).
+LeadGen is a **Python 3.12 + FastAPI + Uvicorn + SQLite** application (`python -m leadgen dashboard --cloud`).
 
 ## Important Note on Hostinger Shared Hosting (`hpanel`)
 
@@ -19,17 +19,17 @@ Point the `leadgen.inspiretechnology.org` DNS `A` / `CNAME` record (or reverse p
 ## Docker Deployment (Recommended)
 
 ```bash
-docker build -t veloreach-leadgen .
+docker build -t leadgen-leadgen .
 docker run -d \
-  --name veloreach-leadgen \
+  --name leadgen-leadgen \
   -p 5555:5555 \
-  -v veloreach_data:/app/data \
+  -v leadgen_data:/app/data \
   -e SELLBIRD_CLOUD=1 \
   -e PORT=5555 \
   -e PUBLIC_URL=https://leadgen.inspiretechnology.org \
   -e SELLBIRD_ADMIN_EMAIL=admin@inspiretechnology.org \
   -e SELLBIRD_ADMIN_PASSWORD=ChangeThisStrongPassword123 \
-  veloreach-leadgen
+  leadgen-leadgen
 ```
 
 Mount a persistent volume at **`/app/data`** so SQLite (`data/sellbird.db` — user accounts, sessions, leads, and campaigns) survives redeployments.
@@ -42,12 +42,12 @@ If your team has a Linux VPS (e.g. **Hostinger KVM VPS**) or PaaS:
 
 On your VPS (one-time setup):
 ```bash
-git clone https://github.com/DevTeamIT/leadgen-inspiretechnology.git /opt/veloreach-leadgen
-cd /opt/veloreach-leadgen
+git clone https://github.com/DevTeamIT/leadgen-inspiretechnology.git /opt/leadgen-leadgen
+cd /opt/leadgen-leadgen
 cp .env.example .env   # set SELLBIRD_CLOUD=1, PUBLIC_URL, SELLBIRD_ADMIN_EMAIL, SELLBIRD_ADMIN_PASSWORD
 bash scripts/deploy_vps.sh
 ```
-This builds `docker-compose.cloud.yml`, exposes port `5555`, mounts persistent `veloreach_data:/app/data`, and verifies `GET /health`.
+This builds `docker-compose.cloud.yml`, exposes port `5555`, mounts persistent `leadgen_data:/app/data`, and verifies `GET /health`.
 
 Point Nginx / Caddy on the VPS to `http://127.0.0.1:5555`:
 ```nginx
@@ -64,13 +64,13 @@ server {
 ```
 
 To enable automatic deploy on every push to `main` via `.github/workflows/deploy-vps.yml`, set in GitHub **Settings → Secrets and variables → Actions**:
-- Variable: `VPS_AUTO_DEPLOY = true`, optional `VPS_APP_DIR = /opt/veloreach-leadgen`
+- Variable: `VPS_AUTO_DEPLOY = true`, optional `VPS_APP_DIR = /opt/leadgen-leadgen`
 - Secrets: `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`, optional `VPS_PORT`
 
 ### Option 2: Direct ASGI / PaaS (`uvicorn` / Railway / Render)
 
 - **ASGI entrypoint:** `uvicorn asgi:app --host 0.0.0.0 --port ${PORT:-5555} --proxy-headers --forwarded-allow-ips="*"`
-- **`Procfile` included:** `web: python -m sellbird dashboard --cloud --host 0.0.0.0 --port ${PORT:-5555}`
+- **`Procfile` included:** `web: python -m leadgen dashboard --cloud --host 0.0.0.0 --port ${PORT:-5555}`
 - **Railway / Render:** Connect the GitHub repo; `railway.toml` and `render.yaml` auto-deploy on every push to `main`. Point `leadgen.inspiretechnology.org` DNS `CNAME` / `A` record to the live deployment.
 
 ## Authentication & First Admin Setup

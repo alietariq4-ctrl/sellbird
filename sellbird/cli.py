@@ -1,4 +1,4 @@
-"""Sellbird CLI — simple commands to install, setup, run, and manage Sellbird."""
+"""LeadGen CLI — simple commands to install, setup, run, and manage LeadGen."""
 
 import argparse
 import asyncio
@@ -264,7 +264,7 @@ def cmd_status(args):
         await state.init_db()
         summary = await state.get_state_summary()
 
-        print("\n  Sellbird Pipeline Status")
+        print("\n  LeadGen Pipeline Status")
         print("  " + "=" * 40)
         print(f"  Prospects:            {summary['prospects']}")
         print(f"  Ready to write for:   {summary.get('writable_prospects', 0)} "
@@ -1598,7 +1598,7 @@ def main():
 
     parser = argparse.ArgumentParser(
         prog="sellbird",
-        description="Sellbird — the open-source outreach platform. Make the first move.",
+        description="LeadGen — the open-source outreach platform. Make the first move.",
     )
     subparsers = parser.add_subparsers(dest="command")
 
@@ -1872,10 +1872,10 @@ def main():
         parser.print_help()
         print("\n  Quick start:")
         print("    sellbird install   — Install dependencies")
-        print("    sellbird setup     — Configure Sellbird (first time)")
+        print("    leadgen setup      — Configure LeadGen (first time)")
         print("    sellbird brain     — Inspect and test AI Brain router")
         print("    sellbird run       — Start closing deals")
-        print("    sellbird dashboard — Open the web dashboard")
+        print("    leadgen dashboard  — Open the web dashboard")
         print()
         sys.exit(0)
 

@@ -4,9 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="referrer" content="same-origin">
-<title>Sign in · VeloReach LeadGen</title>
-<meta name="description" content="Sign in to VeloReach LeadGen to discover prospects, verify domains, and launch critic-reviewed campaigns.">
-<link rel="icon" href="/static/sellbird-mark.svg" type="image/svg+xml">
+<title>Sign in · LeadGen</title>
+<meta name="description" content="Sign in to LeadGen to discover prospects, verify domains, and launch critic-reviewed campaigns.">
+<link rel="icon" href="/static/leadgen-mark.svg" type="image/svg+xml">
 <script src="/static/auth.js"></script>
 <style>
 /* Hallmark · v2.0.0 · genre: modern-minimal · posture: restrained · hero: settled · nav: edge-aligned · footer: colophon · modes: light+dark */
@@ -472,7 +472,7 @@ a { color: inherit; text-decoration: none; }
 <script>
 (function initThemeEarly() {
   try {
-    const saved = localStorage.getItem('veloreach-showcase-theme');
+    const saved = localStorage.getItem('leadgen-showcase-theme');
     if (saved === 'light' || saved === 'dark') {
       document.documentElement.setAttribute('data-theme', saved);
     }
@@ -483,9 +483,9 @@ a { color: inherit; text-decoration: none; }
 <body>
 <header class="topbar">
   <div class="wrap topbar-inner">
-    <a href="/welcome" class="brand" aria-label="VeloReach home">
+    <a href="/welcome" class="brand" aria-label="LeadGen home">
       <svg viewBox="0 0 1040 640" aria-hidden="true"><path fill="currentColor" d="M83 0C246 47 417 91 562 157C676 209 759 258 744 314C813 257 896 239 954 301L1034 324L944 359C837 473 731 548 563 524C506 516 464 513 427 519L0 631L407 406L224 213L555 300L420 428L663 315L630 281C407 229 264 237 83 0Z"/></svg>
-      <span>veloreach</span>
+      <span>leadgen</span>
     </a>
     <div class="topbar-actions">
       <div class="theme-pill" role="group" aria-label="Color theme">
@@ -551,7 +551,7 @@ a { color: inherit; text-decoration: none; }
       </div>
 
       <div id="auth-form-shell">
-        <h2 id="auth-heading">Sign in to VeloReach LeadGen</h2>
+        <h2 id="auth-heading">Sign in to LeadGen</h2>
         <p class="auth-sub" id="auth-subtitle">Enter your workspace credentials to launch the application.</p>
 
         <div class="mode-tabs" id="mode-tabs" role="tablist" aria-label="Authentication mode">
@@ -590,7 +590,7 @@ a { color: inherit; text-decoration: none; }
 
 <footer class="foot">
   <div class="wrap foot-inner">
-    <span>VeloReach LeadGen platform</span>
+    <span>LeadGen platform</span>
     <span><a href="/welcome">Landing overview</a></span>
   </div>
 </footer>
@@ -602,7 +602,7 @@ let _status = { mode: 'cloud', has_users: true, allow_signup: false };
 function setAuthTheme(theme) {
   const chosen = theme === 'light' ? 'light' : 'dark';
   document.documentElement.setAttribute('data-theme', chosen);
-  try { localStorage.setItem('veloreach-showcase-theme', chosen); } catch { /* ignore */ }
+  try { localStorage.setItem('leadgen-showcase-theme', chosen); } catch { /* ignore */ }
   const darkBtn = document.getElementById('theme-btn-dark');
   const lightBtn = document.getElementById('theme-btn-light');
   if (darkBtn) darkBtn.setAttribute('aria-pressed', chosen === 'dark' ? 'true' : 'false');
@@ -633,8 +633,8 @@ function setMode(mode) {
   document.getElementById('field-name').style.display = isReg ? 'flex' : 'none';
   document.getElementById('auth-password').setAttribute('autocomplete', isReg ? 'new-password' : 'current-password');
   document.getElementById('auth-heading').textContent = isReg
-    ? (!_status.has_users ? 'Create admin workspace account' : 'Create your VeloReach LeadGen account')
-    : 'Sign in to VeloReach LeadGen';
+    ? (!_status.has_users ? 'Create admin workspace account' : 'Create your LeadGen account')
+    : 'Sign in to LeadGen';
   document.getElementById('auth-subtitle').textContent = isReg
     ? (!_status.has_users
       ? 'Set up the first administrator account for this workspace.'
@@ -697,7 +697,7 @@ async function submitAuth(event) {
     const ctype = (r.headers.get('content-type') || '').toLowerCase();
     if (!r.ok || !ctype.includes('application/json')) {
       if (errEl) {
-        errEl.textContent = 'Backend API server is not running on this host. Deploy using Dockerfile or Python (sellbird dashboard --cloud). See DEPLOYMENT.md.';
+        errEl.textContent = 'Backend API server is not running on this host. Deploy using Dockerfile or Python (leadgen dashboard --cloud). See DEPLOYMENT.md.';
         errEl.style.display = 'block';
       }
       if (submitBtn) submitBtn.disabled = true;

@@ -207,7 +207,7 @@ def test_brain_models_openrouter_live_pricing_filtering_and_cache(env, monkeypat
     assert calls[0]["url"] == "https://openrouter.ai/api/v1/models"
     assert calls[0]["headers"]["Authorization"] == "Bearer sk-or-live"
     assert calls[0]["headers"]["HTTP-Referer"]
-    assert calls[0]["headers"]["X-Title"] == "Sellbird"
+    assert calls[0]["headers"]["X-Title"] == "LeadGen"
 
     ids = [m["id"] for m in d1["models"]]
     assert "openai/whisper-1" not in ids

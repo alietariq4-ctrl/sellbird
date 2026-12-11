@@ -21,7 +21,7 @@ function applyTheme(mode) {
 }
 
 function setTheme(mode) {
-  try { localStorage.setItem('sellbird-theme', mode); } catch { /* private mode */ }
+  try { localStorage.setItem('leadgen-theme', mode); } catch { /* private mode */ }
   applyTheme(mode);
 }
 
@@ -34,11 +34,11 @@ function toggleOledTheme() {
 (function initTheme() {
   let saved = 'auto';
   try {
-    // Carry the choice over from Harvey, VeloReach's old name.
+    // Carry the choice over from Harvey, LeadGen's old name.
     const legacy = localStorage.getItem('harvey-theme');
-    if (legacy && !localStorage.getItem('sellbird-theme')) localStorage.setItem('sellbird-theme', legacy);
+    if (legacy && !localStorage.getItem('leadgen-theme')) localStorage.setItem('leadgen-theme', legacy);
     if (legacy) localStorage.removeItem('harvey-theme');
-    saved = localStorage.getItem('sellbird-theme') || 'auto';
+    saved = localStorage.getItem('leadgen-theme') || 'auto';
   } catch { /* ignore */ }
   applyTheme(THEMES.includes(saved) ? saved : 'auto');
 })();
@@ -80,7 +80,7 @@ function safeHref(u) {
 
 // ── One status vocabulary ──
 //
-// VeloReach's tables each carry their own words for state: a prospect is `new`,
+// LeadGen's tables each carry their own words for state: a prospect is `new`,
 // a campaign is `draft`, an email is `pending_review`, a signal is `proposed`.
 // Five of those mean "waiting on you" and the old dashboard styled every one
 // differently. Everything now resolves through this map, so a status reads the
@@ -325,7 +325,7 @@ function actionText(a) {
     case 'outbox_edited': return 'You edited a draft';
     case 'conversation_status':
       return d.to === 'closed' ? 'You closed a conversation'
-        : d.from === 'needs_human' ? 'You handed a conversation back to VeloReach' : 'You reopened a conversation';
+        : d.from === 'needs_human' ? 'You handed a conversation back to LeadGen' : 'You reopened a conversation';
   }
   const text = escHtml(String(a.action_type || '').replace(/_/g, ' '));
   return a.agent === 'main' ? 'Heartbeat: ' + text : text;
@@ -339,7 +339,7 @@ function emptyState(glyph, title, copy) {
 
 function offlineState() {
   return emptyState('&#9888;', 'Dashboard can\'t reach the server',
-    'The dashboard process may have stopped. Restart it with <b>sellbird dashboard</b> and refresh this page.');
+    'The dashboard process may have stopped. Restart it with <b>leadgen dashboard</b> and refresh this page.');
 }
 
 // A tab's content while its fetch is in flight. Replaced by whatever renders
@@ -478,8 +478,8 @@ function setCloudAuthMode(mode) {
   if (nameGroup) nameGroup.style.display = isReg ? '' : 'none';
   if (pw) pw.setAttribute('autocomplete', isReg ? 'new-password' : 'current-password');
   if (heading) heading.textContent = isReg
-    ? (_cloudAuthState && !_cloudAuthState.has_users ? 'Create admin workspace account' : 'Create your VeloReach LeadGen account')
-    : 'Sign in to VeloReach LeadGen';
+    ? (_cloudAuthState && !_cloudAuthState.has_users ? 'Create admin workspace account' : 'Create your LeadGen account')
+    : 'Sign in to LeadGen';
   if (sub) sub.textContent = isReg
     ? (_cloudAuthState && !_cloudAuthState.has_users
       ? 'Set up the first administrator account for this cloud workspace.'
@@ -576,7 +576,7 @@ function unlockWithToken(event) {
   }
   hideLock();
   loadCurrentTab();
-  loadSellbirdStatus();
+  loadLeadGenStatus();
 }
 
 // Downloads go through the same authorised fetch and are handed to the
@@ -1040,7 +1040,7 @@ function loadCurrentTab() {
     case 'usage': loadUsage(); break;
     case 'settings': loadSettings(); loadSendingModeCard(); loadCompetitorWatch(); break;
     case 'company': loadCompany(); break;
-    case 'controls': loadSellbirdStatus(); loadLogs(); break;
+    case 'controls': loadLeadGenStatus(); loadLogs(); break;
   }
 }
 
@@ -1053,7 +1053,7 @@ async function loadToday() {
   if (data.error) {
     // A failed check must never read as "Nothing needs you".
     el.innerHTML = emptyState(icon('alert'), 'Couldn\'t check what needs you',
-      'The dashboard hit an error reading VeloReach\'s data: ' + escHtml(data.error));
+      'The dashboard hit an error reading LeadGen\'s data: ' + escHtml(data.error));
     return;
   }
 
@@ -1072,7 +1072,7 @@ async function loadToday() {
     el.innerHTML = '<div class="queue-clear">' +
       '<div class="queue-icon">' + icon('check') + '</div><div>' +
       '<div class="qtitle">Nothing needs you</div>' +
-      '<div class="qdetail">VeloReach has everything it needs. Anything that requires a ' +
+      '<div class="qdetail">LeadGen has everything it needs. Anything that requires a ' +
       'decision — an email to approve, a signal to confirm — shows up here.</div>' +
       '</div></div>';
     return;
@@ -1110,8 +1110,8 @@ async function loadLiveStatus() {
   if (!d || !Array.isArray(d.steps)) {
     // Keep the last good numbers on screen, but never let them pass for live.
     const flag = el.querySelector('.live-flag');
-    if (flag) flag.textContent = "Can't reach VeloReach right now — numbers below may be old.";
-    else el.innerHTML = '<p class="muted live-flag">Can\'t reach VeloReach right now. ' +
+    if (flag) flag.textContent = "Can't reach LeadGen right now — numbers below may be old.";
+    else el.innerHTML = '<p class="muted live-flag">Can\'t reach LeadGen right now. ' +
       'Is the dashboard window still open?</p>';
     return;
   }
@@ -1242,7 +1242,7 @@ async function loadTodayActivity() {
   const shown = data.filter(a => a.agent !== 'main').slice(0, 8);
   if (!shown.length) {
     el.innerHTML = '<p class="muted" style="font-size:13px">' +
-      'Nothing yet. Every action VeloReach takes shows up here.</p>';
+      'Nothing yet. Every action LeadGen takes shows up here.</p>';
     return;
   }
   el.innerHTML = '<div class="timeline">' + shown.map(a =>
@@ -1327,9 +1327,9 @@ async function loadRenameNotice() {
   if (!data || !data.show) { el.innerHTML = ''; return; }
   el.innerHTML =
     '<div class="card rename-card">' +
-      '<div><h3>Workspace Upgraded to VeloReach LeadGen</h3>' +
+      '<div><h3>Workspace Upgraded to LeadGen</h3>' +
         '<p class="muted">Your settings, database, and credentials migrated cleanly. ' +
-        'Use the <code>sellbird</code> CLI or this workspace from here on.</p></div>' +
+        'Use the <code>leadgen</code> CLI or this workspace from here on.</p></div>' +
       '<div class="rename-actions">' +
         '<button class="btn btn-secondary" onclick="dismissRenameNotice()">Got it</button>' +
       '</div></div>';
@@ -1562,7 +1562,7 @@ async function useOtherWarmup() {
   else showToast(failMsg(data, 'Could not save warmup preference.'), 'error');
 }
 
-// ── Signals: VeloReach proposes, you confirm ──
+// ── Signals: LeadGen proposes, you confirm ──
 
 let _signalsSubtab = 'catalog';
 let _signalsFilter = 'all';
@@ -1708,7 +1708,7 @@ async function setSignals(codes, status) {
     showToast(
       status === 'confirmed'
         ? 'Confirmed ' + data.changed + ' signal' + (data.changed === 1 ? '' : 's') +
-          ' — VeloReach will collect ' + (data.changed === 1 ? 'it' : 'them') + ' from now on.'
+          ' — LeadGen will collect ' + (data.changed === 1 ? 'it' : 'them') + ' from now on.'
         : data.changed + ' signal' + (data.changed === 1 ? '' : 's') + ' turned off.',
       'success');
   } else {
@@ -1943,7 +1943,7 @@ function renderProfileCard(pending, running) {
   if (!pending) { el.innerHTML = ''; return; }
   el.innerHTML = '<div class="subhead">Read websites</div><div class="card"><div class="queue-item good" style="padding:0;border:0;box-shadow:none">' +
     '<div class="qtext"><div class="qtitle">' + pending + ' compan' + (pending === 1 ? 'y' : 'ies') +
-    ' not looked at yet</div><div class="qdetail">Free, no account needed. VeloReach reads each site for ' +
+    ' not looked at yet</div><div class="qdetail">Free, no account needed. LeadGen reads each site for ' +
     'who their agency is, what they are missing, and whether they run ads. Up to 200 per run.</div></div>' +
     '<button class="btn btn-primary btn-sm" onclick="runProfile(this)"' + (running ? ' disabled' : '') + '>' +
     (running ? 'Busy…' : 'Read their sites') + '</button></div></div>';
@@ -1967,7 +1967,7 @@ function renderDiscoverResult(report, running, progress) {
   if (running) {
     const p = progress || {};
     const stepText = p.step ? ('Step ' + p.step + '/' + (p.total_steps || 3) + ' · ') : '';
-    const msg = p.message || 'VeloReach is working through discovery, website research, and contact extraction…';
+    const msg = p.message || 'LeadGen is working through discovery, website research, and contact extraction…';
     const meta = (p.companies_found || p.profiled || p.contacts_added)
       ? '<div class="muted" style="font-size:12.5px;margin-top:8px">Companies: <b>' + (p.companies_found || 0) +
         '</b> · Websites read: <b>' + (p.profiled || 0) +
@@ -2403,7 +2403,7 @@ async function loadSettings() {
   savedPh('calcom-webhook-secret', data.calcom_webhook_secret_set, 'Enter webhook signing secret');
   savedPh('google-calendar-access-token', data.google_calendar_access_token_set, 'OAuth access token (ya29....)');
   savedPh('m365-calendar-access-token', data.m365_calendar_access_token_set, 'Microsoft Graph access token');
-  savedPh('webhook-url', data.webhook_url_set, 'https://hooks.example.com/veloreach');
+  savedPh('webhook-url', data.webhook_url_set, 'https://hooks.example.com/leadgen');
   savedPh('twenty-key', data.twenty_api_key_set, 'Enter API key');
   savedPh('telegram-token', data.telegram_bot_token_set, 'bot123456:ABC-DEF...');
   savedPh('slack-webhook', data.slack_webhook_url_set, 'https://hooks.slack.com/services/...');
@@ -3034,8 +3034,8 @@ async function testInstantly() {
 
 // ── Controls ──
 
-async function loadSellbirdStatus() {
-  const data = await api('/api/sellbird/status');
+async function loadLeadGenStatus() {
+  const data = await api('/api/leadgen/status');
   const headerDot = document.getElementById('header-dot');
   const headerText = document.getElementById('header-status-text');
 
@@ -3048,13 +3048,13 @@ async function loadSellbirdStatus() {
     const label = document.getElementById('control-label');
     label.className = 'label stopped';
     label.textContent = 'Offline';
-    document.getElementById('control-meta').textContent = "Can't reach VeloReach right now.";
+    document.getElementById('control-meta').textContent = "Can't reach LeadGen right now.";
     return;
   }
   const running = !!data.running;
 
   headerDot.className = 'status-dot ' + (running ? 'running' : 'stopped');
-  headerText.textContent = running ? 'VeloReach is running' : 'VeloReach is stopped';
+  headerText.textContent = running ? 'LeadGen is running' : 'LeadGen is stopped';
   document.getElementById('control-dot').className = 'dot ' + (running ? 'running' : 'stopped');
   const label = document.getElementById('control-label');
   label.className = 'label ' + (running ? 'running' : 'stopped');
@@ -3066,7 +3066,7 @@ async function loadSellbirdStatus() {
     if (data.started_at) info += ' &middot; started ' + formatDate(data.started_at);
     meta.innerHTML = info;
   } else {
-    meta.innerHTML = 'VeloReach wakes every few minutes, does what needs doing, and sleeps.';
+    meta.innerHTML = 'LeadGen wakes every few minutes, does what needs doing, and sleeps.';
   }
 
   document.getElementById('btn-start').style.display = running ? 'none' : '';
@@ -3151,9 +3151,9 @@ async function toggleAgentLoopFromToday(btn) {
   if (button) button.disabled = true;
   try {
     if (_todayLoopRunning) {
-      await stopSellbird();
+      await stopLeadGen();
     } else {
-      await startSellbird();
+      await startLeadGen();
     }
     await loadToday();
   } finally {
@@ -3274,34 +3274,34 @@ async function runTodayStage(endpoint, label, btn, payload) {
   }
 }
 
-async function startSellbird() {
+async function startLeadGen() {
   const btn = document.getElementById('btn-start');
   btn.disabled = true;
   try {
-    const data = await api('/api/sellbird/start', {method: 'POST'});
-    if (data && data.success) showToast('VeloReach started.', 'success');
+    const data = await api('/api/leadgen/start', {method: 'POST'});
+    if (data && data.success) showToast('LeadGen started.', 'success');
     else showToast((data && data.message) || 'Failed to start.', 'error');
   } finally {
     btn.disabled = false;
   }
-  loadSellbirdStatus();
+  loadLeadGenStatus();
   loadLogs();
 }
 
-async function stopSellbird() {
+async function stopLeadGen() {
   const btn = document.getElementById('btn-stop');
-  const origText = btn.textContent || 'Stop VeloReach';
+  const origText = btn.textContent || 'Stop LeadGen';
   btn.textContent = 'Stopping…';
   btn.disabled = true;
   try {
-    const data = await api('/api/sellbird/stop', {method: 'POST'});
-    if (data && data.success) showToast('VeloReach stopped.', 'success');
+    const data = await api('/api/leadgen/stop', {method: 'POST'});
+    if (data && data.success) showToast('LeadGen stopped.', 'success');
     else showToast((data && data.message) || 'Failed to stop.', 'error');
   } finally {
     btn.textContent = origText;
     btn.disabled = false;
   }
-  loadSellbirdStatus();
+  loadLeadGenStatus();
   loadLogs();
 }
 
@@ -3326,12 +3326,12 @@ function filterLogs() {
 }
 
 async function loadLogs() {
-  const data = await api('/api/sellbird/logs');
+  const data = await api('/api/leadgen/logs');
   const el = document.getElementById('log-viewer');
   if (!el) return;
   if (!data) {
     if (!el.dataset.hasLogs) {
-      el.textContent = "Can't reach VeloReach right now — logs unavailable.";
+      el.textContent = "Can't reach LeadGen right now — logs unavailable.";
     }
     return;
   }
@@ -3342,7 +3342,7 @@ async function loadLogs() {
   } else {
     _rawLogLines = [];
     delete el.dataset.hasLogs;
-    el.textContent = 'No logs yet. Start VeloReach to see activity.';
+    el.textContent = 'No logs yet. Start LeadGen to see activity.';
   }
 }
 
@@ -3394,9 +3394,9 @@ function quotaCardHtml(data) {
   let html = '<h2>' + escHtml(title) + '</h2>';
   if (!data.quota || !Object.keys(data.quota).length) {
     const why = provider === 'codex'
-      ? "Quota unavailable: VeloReach couldn't read your ChatGPT plan's limits (check codex login, the Codex CLI version, and network)."
-      : "Quota unavailable: VeloReach couldn't read your Claude subscription's limits (check claude login and network).";
-    return html + '<p class="muted">' + escHtml(why) + ' Until it can, budgets count VeloReach\'s own calls.</p>';
+      ? "Quota unavailable: LeadGen couldn't read your ChatGPT plan's limits (check codex login, the Codex CLI version, and network)."
+      : "Quota unavailable: LeadGen couldn't read your Claude subscription's limits (check claude login and network).";
+    return html + '<p class="muted">' + escHtml(why) + ' Until it can, budgets count LeadGen\'s own calls.</p>';
   }
   const labels = {five_hour: '5-hour window', seven_day: 'Weekly', primary: 'Primary window',
                   secondary: 'Secondary window', limit_reached: 'Usage limit reached'};
@@ -3499,7 +3499,7 @@ async function loadUsage() {
   const anyRows = (data.by_agent || []).length || (data.by_task || []).length;
   if (!anyRows) {
     tablesEl.innerHTML = emptyState(icon('usage'), 'No usage recorded yet',
-      'Once VeloReach starts making model calls (Claude or Codex), every one is logged here with exact calls and tokens by provider, agent and task.');
+      'Once LeadGen starts making model calls (Claude or Codex), every one is logged here with exact calls and tokens by provider, agent and task.');
   } else {
     const providers = data.by_provider || [];
     const showProviders = providers.length > 1 || (providers.length === 1 && providers[0].provider !== 'claude');
@@ -3577,8 +3577,8 @@ async function loadOutbox() {
   desk.innerHTML = pending.length ? renderDesk(pending, _desk.i) :
     '<div class="card">' + emptyState(icon('check'), 'Nothing to review',
       _sendingMode && _sendingMode.mode === 'autopilot'
-        ? 'Autopilot is on, so VeloReach sends on its own. Anything it holds for you shows up here.'
-        : 'Every draft VeloReach writes lands here first. Approve one and it sends on schedule.') +
+        ? 'Autopilot is on, so LeadGen sends on its own. Anything it holds for you shows up here.'
+        : 'Every draft LeadGen writes lands here first. Approve one and it sends on schedule.') +
     '</div>';
 
   const table = (title, rows, cols) => {
@@ -3667,7 +3667,7 @@ function renderDeskContext(ctx) {
 
 // ── Approval or autopilot ──
 // Approval (the default): every email waits in the Outbox for you.
-// Autopilot (channels.email.require_approval: false): VeloReach sends on its
+// Autopilot (channels.email.require_approval: false): LeadGen sends on its
 // own, and still holds what gate.autopilot_review flags. Turning autopilot
 // on takes typing the word; turning it off is one click and works at once.
 let _sendingMode = null, _autopilotArmed = false, _modeBusy = false;
@@ -3676,7 +3676,7 @@ function sendingModeBanner(m) {
   if (!m) return '';
   if (m.mode === 'autopilot') {
     return '<div class="banner wait mode-banner">' + icon('alert') + '<div><b>Autopilot is on</b>' +
-      '<p>VeloReach sends email on its own. It holds anything that links to a site that isn’t yours or ' +
+      '<p>LeadGen sends email on its own. It holds anything that links to a site that isn’t yours or ' +
       'quotes its own instructions; those wait here' + (m.held ? ' (' + m.held + ' now)' : '') + '.</p></div>' +
       '<button class="btn btn-secondary btn-sm" onclick="setSendingMode(\'approval\')"' +
         (_modeBusy ? ' disabled' : '') + '>Turn off autopilot</button></div>';
@@ -3685,7 +3685,7 @@ function sendingModeBanner(m) {
   return '<div class="banner mode-banner">' + icon('check') + '<div><b>Approval mode</b>' +
     '<p>' + (instantly
       ? 'Instantly can’t hold single emails, so campaigns aren’t sent to Instantly until you turn on autopilot.'
-      : 'Every email VeloReach writes waits here until you approve it.') +
+      : 'Every email LeadGen writes waits here until you approve it.') +
     ' <a href="#" onclick="goTab(\'settings\');return false">About autopilot</a></p></div></div>';
 }
 
@@ -3695,12 +3695,12 @@ function sendingModeCard(m) {
   const instantly = m.provider === 'instantly';
   const domains = (m.your_domains || []).map(escHtml).join(', ') || 'none yet';
   let html = '<div class="card mode-card"><h3>Sending mode: ' + (auto ? 'Autopilot' : 'Approval') + '</h3>' +
-    '<p><b>Approval</b> (the default): every email VeloReach writes, first emails, follow-ups and replies, ' +
+    '<p><b>Approval</b> (the default): every email LeadGen writes, first emails, follow-ups and replies, ' +
       'waits in the Outbox until you approve it.' +
       (instantly ? ' On Instantly, which can’t hold single emails, that means campaigns aren’t deployed.' : '') + '</p>' +
-    '<p><b>Autopilot</b>: VeloReach sends on its own, on schedule, within your daily limit and quiet hours. ' +
+    '<p><b>Autopilot</b>: LeadGen sends on its own, on schedule, within your daily limit and quiet hours. ' +
       'Opt-outs, bounces and Pause all sending work the same. It still holds an email for you when it links ' +
-      'to, or gives an address at, a site that isn’t yours, or quotes VeloReach’s own instructions: text from ' +
+      'to, or gives an address at, a site that isn’t yours, or quotes LeadGen’s own instructions: text from ' +
       'websites and replies can try to steer what it writes. The first reply after you undo an opt-out waits too.</p>' +
     '<p class="muted">Counted as yours: ' + domains + (m.booking_page ? '; your booking page ' + escHtml(m.booking_page) : '') +
       '. Add others under <code>channels.email.link_domains</code> in <code>' + escHtml(m.file) + '</code>.</p>';
@@ -3712,7 +3712,7 @@ function sendingModeCard(m) {
         (_modeBusy ? ' disabled' : '') + '>Turn off autopilot</button></div>';
   } else if (_autopilotArmed) {
     html += '<div class="convo-actions mode-confirm"><span class="muted">Approve a batch or two by hand first ' +
-      'and read what VeloReach writes. Type <b>autopilot</b> to turn it on. It starts from VeloReach’s next cycle.</span>' +
+      'and read what LeadGen writes. Type <b>autopilot</b> to turn it on. It starts from LeadGen’s next cycle.</span>' +
       '<input class="form-input" id="autopilot-confirm" autocomplete="off" aria-label="Type autopilot to confirm" ' +
         'oninput="document.getElementById(\'autopilot-go\').disabled = this.value.trim().toLowerCase() !== \'autopilot\'" ' +
         'onkeydown="if (event.key === \'Enter\' && this.value.trim().toLowerCase() === \'autopilot\') setSendingMode(\'autopilot\')">' +
@@ -3756,7 +3756,7 @@ async function setSendingMode(mode) {
     if (res && res.success) {
       _autopilotArmed = false;
       showToast(mode === 'autopilot'
-        ? 'Autopilot is on from VeloReach’s next cycle. Held emails still wait for you.'
+        ? 'Autopilot is on from LeadGen’s next cycle. Held emails still wait for you.'
         : 'Autopilot is off. Every email waits for you' +
           (res.requeued ? '; ' + res.requeued + ' queued by autopilot came back to the Outbox.' : '.') +
           (_sendingMode && _sendingMode.provider === 'instantly'
@@ -3821,7 +3821,7 @@ function renderOutboxActions(actionsEl, pending, paused) {
       : '') +
     (!selCount && pending.length && !paused && unheld
       ? '<button class="btn btn-primary btn-sm" onclick="outboxApproveAll()" ' +
-        'title="Emails VeloReach held are left for you to approve one by one">Approve all ' + unheld + '</button>'
+        'title="Emails LeadGen held are left for you to approve one by one">Approve all ' + unheld + '</button>'
       : '') +
     (paused
       ? '<button class="btn btn-secondary btn-sm" onclick="sendingToggle(\'resume\')">Resume sending</button>'
@@ -3843,7 +3843,7 @@ function renderDesk(items, i) {
         '<span class="avatar">' + initials(parts[0], parts[1]) + '</span>' +
         '<div class="di-text"><div class="to"><span class="to-name">' + escHtml(who) + '</span>' +
           (it.kind === 'sequence' ? '<span class="tag">S' + escHtml(String(it.step || 1)) + '</span>' : '') +
-          (heldReason(it) ? '<span class="tag t-bad" title="VeloReach held this instead of sending it">Held</span>' : '') +
+          (heldReason(it) ? '<span class="tag t-bad" title="LeadGen held this instead of sending it">Held</span>' : '') +
           (hasTags ? '<span class="tag t-warn" title="Email still contains an unrendered {{placeholder}}">Merge</span>' : '') +
           '</div>' +
         '<div class="sub">' + escHtml(it.subject || '(no subject)') + '</div></div>' +
@@ -3872,7 +3872,7 @@ function renderDesk(items, i) {
     : '';
   const hasSignoff = _outboxSenderName && (cur.body || '').toLowerCase().includes(_outboxSenderName.toLowerCase());
   const signoffPreview = !editing && cur.kind === 'sequence' && _outboxSenderName && !hasSignoff
-    ? '<div class="desk-signoff" title="Added when sent (sender.from_name in sellbird.yaml)">Best regards,<br>' +
+    ? '<div class="desk-signoff" title="Added when sent (sender.from_name in workspace config)">Best regards,<br>' +
         escHtml(_outboxSenderName) + '</div>'
     : '';
   // Cold email leaves with the footer underneath; show it as it will go out.
@@ -3880,7 +3880,7 @@ function renderDesk(items, i) {
   const added = cur.kind === 'sequence' && !(cur.body || '').trimEnd().endsWith(_desk.footer)
     ? _desk.footer : '';
   const footer = added
-    ? '<div class="desk-footer" title="Added when it sends (compliance in sellbird.yaml)">' +
+    ? '<div class="desk-footer" title="Added when it sends (compliance in workspace config)">' +
         escHtml(added) + '</div>' : '';
   const actions = editing
     ? '<button class="btn btn-primary" onclick="deskSave(' + jsq(cur.id) + ')">Save</button>' +
@@ -3920,9 +3920,9 @@ function renderDesk(items, i) {
         '<span class="muted">' + wordCount + ' words · sends ' + formatDate(cur.send_at) + '</span></div>' +
       tagWarn +
       (heldReason(cur)
-        ? '<div class="banner wait desk-held">' + icon('alert') + '<div><b>VeloReach held this instead of sending it</b>' +
+        ? '<div class="banner wait desk-held">' + icon('alert') + '<div><b>LeadGen held this instead of sending it</b>' +
           '<div>' + escHtml(heldReason(cur)) + '. Read it before approving: text from a website or an ' +
-          'email can try to steer what VeloReach writes.</div></div></div>'
+          'email can try to steer what LeadGen writes.</div></div></div>'
         : '') +
       draft + signoffPreview + footer +
       '<div class="desk-actions">' + actions +
@@ -4098,7 +4098,7 @@ async function outboxApproveAll() {
   try {
     const data = await api('/api/outbox/approve-all', {method: 'POST'});
     if (data && data.success) showToast('Approved ' + data.approved + ' email(s).' + (data.held
-      ? ' ' + data.held + ' VeloReach held ' + (data.held === 1 ? 'is' : 'are') + ' left for you to read and approve one by one.'
+      ? ' ' + data.held + ' LeadGen held ' + (data.held === 1 ? 'is' : 'are') + ' left for you to read and approve one by one.'
       : ''), 'success');
     else showToast(failMsg(data, 'Approve-all failed.'), 'error');
     await loadOutbox();
@@ -4365,7 +4365,7 @@ function renderCompaniesPage(page) {
 let _currentCompanyIndex = -1;
 
 // Basic facts about one company, above its contacts: where it came from,
-// why it fits, what's been done, and what VeloReach saw on its own site.
+// why it fits, what's been done, and what LeadGen saw on its own site.
 function companyInfoCard(company, profile) {
   const c = (profile && profile.company) || company;
   const reg = (profile && profile.register) || {};
@@ -4539,7 +4539,7 @@ async function showCompanyContacts(index) {
     contactActionsHtml + '</div>';
   if (!data || !data.length) {
     html += emptyState(icon('contacts'), 'No contacts here yet',
-      'VeloReach hasn\'t found a person at this company. It reads the team and about ' +
+      'LeadGen hasn\'t found a person at this company. It reads the team and about ' +
       'pages of each site it profiles — try <b>Read websites</b> on the Discover tab.') + '</div>';
   } else {
     html += '<table><thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>LinkedIn</th><th>Status</th><th>Source</th></tr></thead><tbody>';
@@ -4615,8 +4615,8 @@ async function submitFeedback(entityType, entityId, promptText) {
   });
   if (data && data.success) {
     showToast(entityType === 'campaign'
-      ? 'Saved. VeloReach follows it in the emails it writes from now on.'
-      : 'Saved. VeloReach uses it if it writes this person\'s first email (Gmail, SMTP or Microsoft 365).', 'success');
+      ? 'Saved. LeadGen follows it in the emails it writes from now on.'
+      : 'Saved. LeadGen uses it if it writes this person\'s first email (Gmail, SMTP or Microsoft 365).', 'success');
     if (entityType === 'contact' && _editingContactId === entityId) loadEntityFeedback('contact', entityId, 'cd-feedback-box');
     if (entityType === 'campaign' && _campaignBuilder && _campaignBuilder.id === entityId) loadEntityFeedback('campaign', entityId, 'cb-feedback-box');
   } else showToast((data && data.message) || 'Could not save feedback.', 'error');
@@ -4637,7 +4637,7 @@ async function loadEntityFeedback(entityType, entityId, containerId) {
   el.innerHTML =
     '<div class="cd-feedback-head"><span>Saved Writer Feedback (' + list.length + ')</span></div>' +
     '<div class="lms-inline-composer" style="margin-bottom:0;padding:8px">' +
-      '<input type="text" class="form-input" id="' + escHtml(inputId) + '" aria-label="Writer feedback note" placeholder="Add guidance for VeloReach writer…" style="flex:1;min-width:180px;height:30px;font-size:12.5px">' +
+      '<input type="text" class="form-input" id="' + escHtml(inputId) + '" aria-label="Writer feedback note" placeholder="Add guidance for LeadGen writer…" style="flex:1;min-width:180px;height:30px;font-size:12.5px">' +
       '<button type="button" class="btn btn-secondary btn-sm" onclick="submitInlineFeedback(' + jsq(entityType) + ',' + jsq(entityId) + ',' + jsq(inputId) + ',' + jsq(containerId) + ', this)">Save Feedback</button>' +
     '</div>' +
     (list.length
@@ -4659,7 +4659,7 @@ async function submitInlineFeedback(entityType, entityId, inputId, containerId, 
       body: JSON.stringify({ entity_type: entityType, entity_id: entityId, comment }),
     });
     if (res && res.success) {
-      showToast('Feedback saved for VeloReach writer.', 'success');
+      showToast('Feedback saved for LeadGen writer.', 'success');
       await loadEntityFeedback(entityType, entityId, containerId);
     } else {
       showToast(failMsg(res, 'Could not save feedback.'), 'error');
@@ -4671,12 +4671,12 @@ async function submitInlineFeedback(entityType, entityId, inputId, containerId, 
 
 function fbProspect(i) {
   const p = _prospects[i];
-  if (p) submitFeedback('contact', p.id, 'Anything VeloReach should know before writing to this person?');
+  if (p) submitFeedback('contact', p.id, 'Anything LeadGen should know before writing to this person?');
 }
 
 function fbCampaign(i) {
   const c = _campaigns[i];
-  if (c) submitFeedback('campaign', c.id, 'What should VeloReach do differently in the emails it writes next? (e.g. "shorter; don\'t mention reviews")');
+  if (c) submitFeedback('campaign', c.id, 'What should LeadGen do differently in the emails it writes next? (e.g. "shorter; don\'t mention reviews")');
 }
 
 // Search and status filter live outside the table, so the 15-second refresh
@@ -6543,7 +6543,7 @@ async function mergeDuplicateCluster(primaryId, mergeIds, btn) {
   } finally { if (btn) btn.disabled = false; }
 }
 
-// Why someone is opted out, and undoing it. VeloReach never moves anyone off
+// Why someone is opted out, and undoing it. LeadGen never moves anyone off
 // "opted out" on its own, so a mistaken one (a bare "stop" that meant
 // something else) needs you: see what triggered it, then undo it here.
 let _optOut = {id: null, data: null, armed: false, busy: false};
@@ -6571,13 +6571,13 @@ function optOutPanel(p) {
   const name = escHtml([p.first_name, p.last_name].filter(Boolean).join(' ') || p.email);
   if (!d) return '<div class="optout-panel muted">Loading…</div>';
   if (d.error) return '<div class="optout-panel muted">Couldn’t load the opt-out record. Try again.</div>';
-  let html = '<div class="optout-panel"><h4>' + (d.opted_out ? 'Why VeloReach stopped emailing ' : 'Opt-out history for ') +
+  let html = '<div class="optout-panel"><h4>' + (d.opted_out ? 'Why LeadGen stopped emailing ' : 'Opt-out history for ') +
     name + '</h4>';
   if (d.recorded) {
     html += '<p>' + escHtml(d.why) + '</p><div class="optout-meta">' +
       escHtml(own(OPT_OUT_RULES, d.rule) || d.rule || '') + (d.at ? ' · ' + relTime(d.at) : '') + '</div>';
   } else if (d.opted_out || (d.history || []).length) {
-    html += '<p>They opted out before VeloReach kept a record of why.' +
+    html += '<p>They opted out before LeadGen kept a record of why.' +
       (d.message ? ' The last thing they wrote:' : ' There’s no reply from them on file.') + '</p>';
   }
   if (d.message) {
@@ -6592,8 +6592,8 @@ function optOutPanel(p) {
     html += '<div class="convo-actions"><span class="muted">Not opted out now (' +
       escHtml(statusMeta(d.status).label) + ').</span></div>';
   } else if (_optOut.armed) {
-    html += '<div class="convo-actions"><span class="muted">VeloReach will treat them as having replied. Nothing is ' +
-      'sent automatically, emails the opt-out cancelled stay cancelled, and VeloReach’s answer to their next ' +
+    html += '<div class="convo-actions"><span class="muted">LeadGen will treat them as having replied. Nothing is ' +
+      'sent automatically, emails the opt-out cancelled stay cancelled, and LeadGen’s answer to their next ' +
       'reply waits for your approval, even on autopilot. Only undo it if they didn’t mean to opt out.</span>' +
       '<button class="btn btn-primary btn-sm" onclick="undoOptOut()"' + (_optOut.busy ? ' disabled' : '') +
         '>Confirm undo</button>' +
@@ -6614,7 +6614,7 @@ async function undoOptOut() {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({confirm: true}),
   });
-  if (res && res.success) showToast('Opt-out undone. They’re marked as replied; VeloReach sends nothing on its own.', 'success');
+  if (res && res.success) showToast('Opt-out undone. They’re marked as replied; LeadGen sends nothing on its own.', 'success');
   else showToast(failMsg(res, 'Could not undo the opt-out. Try again.'), 'error');
   if (_optOut.id !== id) return;
   _optOut.armed = false;
@@ -6663,7 +6663,7 @@ async function openInGmail(ci, si, ri) {
   // Cold email carries the postal address and opt-out line, sent by hand too.
   const filled = fillMergeVars(step.body, r).trimEnd();
   const body = filled + (c.footer && !filled.endsWith(c.footer) ? '\n\n' + c.footer : '');
-  // authuser picks the Google account VeloReach sends as, not just whichever
+  // authuser picks the Google account LeadGen sends as, not just whichever
   // one the browser happens to be signed into.
   const url = 'https://mail.google.com/mail/?view=cm&fs=1' +
     (c.send_as ? '&authuser=' + encodeURIComponent(c.send_as) : '') +
@@ -6681,7 +6681,7 @@ async function openInGmail(ci, si, ri) {
     return;
   }
   w.opener = null;
-  // Record the send BEFORE the user can press Send in Gmail, so VeloReach can
+  // Record the send BEFORE the user can press Send in Gmail, so LeadGen can
   // never email them as well — not even if they forget to tick the box.
   _gmailBusy = true;
   let claimed = r.sent_by_hand;
@@ -6755,7 +6755,7 @@ function renderFrameworks(data) {
   if (!configured.length && !rows.length) {
     el.innerHTML = '<section class="card frameworks-card" aria-labelledby="frameworks-h">' +
       '<h3 id="frameworks-h">Framework experiment</h3>' +
-      '<p class="lede">No framework arms are active yet. Configure <code>writer.frameworks</code> in <code>sellbird.local.yaml</code> (<code>pas</code>, <code>bab</code>, <code>direct_offer</code>, <code>question_lead</code>) or assign a framework in <b>+ New Campaign</b> to compare reply rates via Thompson sampling.</p>' +
+      '<p class="lede">No framework arms are active yet. Configure <code>writer.frameworks</code> in workspace config (<code>pas</code>, <code>bab</code>, <code>direct_offer</code>, <code>question_lead</code>) or assign a framework in <b>+ New Campaign</b> to compare reply rates via Thompson sampling.</p>' +
       '<div class="empty-inline muted">Once campaigns run with named frameworks, finished sequences, replies, and posterior win rates appear here automatically.</div>' +
     '</section>';
     return;
@@ -6772,7 +6772,7 @@ function renderFrameworks(data) {
   }).join('');
   el.innerHTML = '<section class="card frameworks-card" aria-labelledby="frameworks-h">' +
     '<h3 id="frameworks-h">Framework experiment</h3>' +
-    '<p class="lede">Each campaign tests one email shape. VeloReach gives the next campaign to a shape by Thompson sampling over these real replies, so winners gradually get more traffic. “Finished” means a person replied or their sequence ran its course.</p>' +
+    '<p class="lede">Each campaign tests one email shape. LeadGen gives the next campaign to a shape by Thompson sampling over these real replies, so winners gradually get more traffic. “Finished” means a person replied or their sequence ran its course.</p>' +
     '<div class="table-card"><table><thead><tr><th>Framework</th><th class="num">Finished</th>' +
     '<th class="num">Replies</th><th class="num">Reply rate</th></tr></thead><tbody>' + body +
     '</tbody></table></div></section>';
@@ -7789,7 +7789,7 @@ function renderCampaignsList() {
   const data = _campaigns || [];
   if (!data.length) {
     el.innerHTML = emptyState(icon('campaigns'), 'No campaigns yet',
-      'Create a sequence with <b>+ New Campaign</b> or click <b>Write Emails Now</b> to let VeloReach draft from your scored prospects.');
+      'Create a sequence with <b>+ New Campaign</b> or click <b>Write Emails Now</b> to let LeadGen draft from your scored prospects.');
     return;
   }
   const filters = ['all', 'active', 'paused', 'draft', 'completed'];
@@ -7819,7 +7819,7 @@ function renderCampaignsList() {
           return '<span class="rcpt-who">' + escHtml(r.email) + '</span>' +
             '<button class="btn btn-secondary btn-sm" onclick="openInGmail(' + i + ',' + s + ',' + ri + ')">' +
             'Open in Gmail</button>' +
-            '<span class="muted" style="font-size:12px">VeloReach won\'t send follow-ups to people you emailed yourself.</span>';
+            '<span class="muted" style="font-size:12px">LeadGen won\'t send follow-ups to people you emailed yourself.</span>';
         }
         if (s !== 0) return '';
         if (!r.can_send_by_hand) {
@@ -7918,8 +7918,8 @@ function renderCampaignsList() {
   el.innerHTML = html;
 }
 
-// The whole exchange in order: VeloReach's cold emails (from the Outbox), the
-// replies, VeloReach's answers, and any answer still waiting for approval.
+// The whole exchange in order: LeadGen's cold emails (from the Outbox), the
+// replies, LeadGen's answers, and any answer still waiting for approval.
 let _convos = [], _convoFilter = 'needs';
 let _acceptedOffers = [];
 let _acceptedOffersOpen = false;
@@ -8015,7 +8015,7 @@ function renderConversations() {
     el.innerHTML = '<div class="toolbar" style="justify-content:flex-end">' + offersPill + '</div>' +
       renderAcceptedOffersDrawer() +
       emptyState(icon('conversations'), 'No conversations yet',
-        'No prospects have replied so far. When they do, VeloReach classifies each reply and drafts a response here.') +
+        'No prospects have replied so far. When they do, LeadGen classifies each reply and drafts a response here.') +
       '<div class="empty-actions"><button type="button" class="btn btn-primary btn-sm" onclick="goTab(\'outbox\')">Open Outbox</button>' +
       '<button type="button" class="btn btn-secondary btn-sm" onclick="goTab(\'settings\')">Configure Mailbox</button></div>';
     return;
@@ -8252,11 +8252,11 @@ function convoCard(c) {
     }
     const m = it.msg, sent = m.sender !== 'prospect';  // 'harvey' (the old name) is ours too
     return '<div class="thread-msg ' + (sent ? 'sent' : 'received') + '"><div class="sender">' +
-      (sent ? 'VeloReach' : escHtml(first)) + ' &middot; ' + relTime(m.timestamp) + '</div>' +
+      (sent ? 'LeadGen' : escHtml(first)) + ' &middot; ' + relTime(m.timestamp) + '</div>' +
       escHtml(m.content) + '</div>';
   }).join('');
   const draft = c.draft
-    ? '<div class="thread-draft"><div class="sender">' + icon('pen') + 'VeloReach drafted a reply · waiting for you</div>' +
+    ? '<div class="thread-draft"><div class="sender">' + icon('pen') + 'LeadGen drafted a reply · waiting for you</div>' +
       '<div class="td-body">' + escHtml(c.draft.body) + '</div>' +
       '<button class="btn btn-primary btn-sm" onclick="goTab(\'outbox\')">Review in Outbox' + icon('arrow') + '</button></div>'
     : '';
@@ -8275,7 +8275,7 @@ function convoCard(c) {
 
 let _convoSlots = {};
 
-// VeloReach answers new replies only on open conversations: an escalated one
+// LeadGen answers new replies only on open conversations: an escalated one
 // waits for you to reply yourself, then close it or hand it back.
 function convoActions(c) {
   const canReply = c.prospect_status !== 'opted_out';
@@ -8309,18 +8309,18 @@ function convoActions(c) {
     : '';
   if (c.status === 'needs_human' && c.prospect_status === 'opted_out') {
     // A complaint or legal threat from someone who opted out: handing it
-    // back wouldn't help, VeloReach never answers them.
+    // back wouldn't help, LeadGen never answers them.
     return '<div class="convo-actions"><span class="muted">' + icon('alert') +
-      'Opted out, and VeloReach handed this to you. Reply from your inbox if you need to, then:</span>' +
+      'Opted out, and LeadGen handed this to you. Reply from your inbox if you need to, then:</span>' +
       '<button class="btn btn-secondary btn-sm" onclick="setConvoStatus(' + jsq(c.id) + ',\'closed\')">Close</button>' +
       '<button class="btn btn-secondary btn-sm" onclick="showOptOut(' + jsq(c.prospect_id) + ',' + jsq(c.prospect_email) +
       ')">Why opted out?</button></div>';
   }
   if (c.status === 'needs_human') {
     return '<div class="convo-actions"><span class="muted">' + icon('alert') +
-      'VeloReach handed this to you. Stage a reply below or handle directly:</span>' +
+      'LeadGen handed this to you. Stage a reply below or handle directly:</span>' +
       replyBtn + bookBtn + contactBtn +
-      '<button class="btn btn-secondary btn-sm" onclick="setConvoStatus(' + jsq(c.id) + ',\'open\')">Hand back to VeloReach</button>' +
+      '<button class="btn btn-secondary btn-sm" onclick="setConvoStatus(' + jsq(c.id) + ',\'open\')">Hand back to LeadGen</button>' +
       '<button class="btn btn-secondary btn-sm" onclick="setConvoStatus(' + jsq(c.id) + ',\'closed\')">Close</button></div>' +
       replyPanel + bookPanel;
   }
@@ -8332,8 +8332,8 @@ function convoActions(c) {
     return '<div class="convo-actions">' + replyBtn + bookBtn + contactBtn + '</div>' + replyPanel + bookPanel;
   }
   if (c.status === 'closed' && c.prospect_status === 'opted_out') {
-    // Reopening wouldn't help: VeloReach never answers someone who opted out.
-    return '<div class="convo-actions"><span class="muted">' + icon('alert') + 'Opted out. VeloReach won’t write to them.</span>' +
+    // Reopening wouldn't help: LeadGen never answers someone who opted out.
+    return '<div class="convo-actions"><span class="muted">' + icon('alert') + 'Opted out. LeadGen won’t write to them.</span>' +
       '<button class="btn btn-secondary btn-sm" onclick="showOptOut(' + jsq(c.prospect_id) + ',' + jsq(c.prospect_email) +
       ')">Why opted out?</button></div>';
   }
@@ -8435,7 +8435,7 @@ async function confirmBookSlot(convoId, idx, btn) {
         prospect_email: convo.prospect_email || '',
         prospect_name: [convo.first_name, convo.last_name].filter(Boolean).join(' '),
         slot: slot,
-        notes: 'Booked from VeloReach dashboard',
+        notes: 'Booked from LeadGen dashboard',
       }),
     });
     if (res && res.success) {
@@ -8457,7 +8457,7 @@ async function setConvoStatus(id, status) {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({status: status}),
   });
-  if (data && data.success) showToast(status === 'open' ? 'Open again. VeloReach will answer the next reply.' : 'Closed. A new reply starts a new conversation.', 'success');
+  if (data && data.success) showToast(status === 'open' ? 'Open again. LeadGen will answer the next reply.' : 'Closed. A new reply starts a new conversation.', 'success');
   else showToast(failMsg(data, 'Could not update that conversation.'), 'error');
   loadConversations();
   loadToday();
@@ -8644,7 +8644,7 @@ async function loadInboxes() {
     actions.innerHTML = '';
     el.innerHTML = emptyState(icon('inboxes'), 'Instantly sends for you',
       'Sending through several of your own inboxes works with Gmail, Microsoft 365 or SMTP. ' +
-      'Set channels.email.provider in sellbird.yaml to one of those to use it.');
+      'Set channels.email.provider in workspace config to one of those to use it.');
     return;
   }
   actions.innerHTML = '<button class="btn btn-primary" onclick="openAddInbox()">' + icon('plus') +
@@ -8750,7 +8750,7 @@ function openInbox(i) {
   let body = '';
   if (ib.state === 'not_connected') {
     body += '<div class="notice bad"><b>Not connected.</b> ' +
-      escHtml(ib.connect_hint || 'VeloReach can\'t sign in to it from this computer. Check the connection to see why, or remove it and add it again.') + '</div>';
+      escHtml(ib.connect_hint || 'LeadGen can\'t sign in to it from this computer. Check the connection to see why, or remove it and add it again.') + '</div>';
   }
   if (ib.paused_reason) {
     body += '<div class="notice wait"><b>Paused:</b> ' + escHtml(ib.paused_reason) + '</div>';
@@ -8775,12 +8775,12 @@ function openInbox(i) {
     if (ib.state === 'not_connected' && kind) {
       const can = (_inboxes.can_connect || {})[kind];
       body = '<div id="main-status"></div>' + (can
-        ? '<div class="notice bad"><b>Not connected.</b> Sign in to the mailbox VeloReach sends from.</div>' +
+        ? '<div class="notice bad"><b>Not connected.</b> Sign in to the mailbox LeadGen sends from.</div>' +
           '<button class="btn btn-primary" id="main-go" onclick="connectMainMailbox(\'' + kind + '\')">Sign in with ' +
           (kind === 'gmail' ? 'Google' : 'Microsoft') + '</button><div style="height:16px"></div>'
         : connectSetupNotice(kind)) + body.replace(/<div class="notice bad"><b>Not connected.<\/b>[\s\S]*?<\/div>/, '');
     }
-    body += '<div class="modal-section"><h4>Settings</h4><p>Your main mailbox comes from sellbird.yaml: ' +
+    body += '<div class="modal-section"><h4>Settings</h4><p>Your main mailbox comes from workspace config: ' +
       'its address is persona.email, its daily cap is channels.email.per_inbox_daily_cap, and pausing it pauses ' +
       'all sending, on the Outbox tab.</p>' +
       (ib.provider === 'smtp'
@@ -8801,7 +8801,7 @@ function openInbox(i) {
     '<div class="inline-edit"><input class="form-input" id="ib-name" maxlength="100" aria-label="Sender display name" placeholder="Your persona name" value="' + escHtml(ib.name || '') + '">' +
     '<button class="btn btn-secondary" onclick="saveInboxName(' + id + ')">Save</button></div>' +
     '<div class="form-hint">The name people see in From.</div></div>';
-  body += '<div class="modal-section"><h4>Remove this inbox</h4><p>VeloReach stops sending from it, and threads it started end. Its sign-in stays in your keychain.</p>' +
+  body += '<div class="modal-section"><h4>Remove this inbox</h4><p>LeadGen stops sending from it, and threads it started end. Its sign-in stays in your keychain.</p>' +
     '<div class="inline-edit" style="margin-top:8px"><input class="form-input" id="ib-confirm" aria-label="Confirm inbox address to remove" placeholder="Type ' + escHtml(ib.address) + ' to confirm">' +
     '<button class="btn btn-danger" onclick="removeInbox(' + id + ')">Remove</button></div></div>';
 
@@ -8880,16 +8880,16 @@ function openAddInbox(kind) {
       '<div class="form-group"><label class="form-label" for="add-user">Username</label><input class="form-input" id="add-user" placeholder="Same as the address"></div>' +
       '<div class="form-row"><div class="form-group"><label class="form-label" for="add-imap">IMAP server</label><input class="form-input" id="add-imap" placeholder="Same as the SMTP server"></div>' +
       '<div class="form-group" style="max-width:110px"><label class="form-label" for="add-imap-port">Port</label><input class="form-input" id="add-imap-port" type="number" value="993"></div></div></details>';
-    note = '<p class="form-hint">The password goes straight to your system keychain. VeloReach never shows it again.</p>';
+    note = '<p class="form-hint">The password goes straight to your system keychain. LeadGen never shows it again.</p>';
   } else if (!can[_addKind]) {
     note = connectSetupNotice(_addKind);
   } else {
-    note = '<p class="form-hint">A ' + INBOX_KINDS[_addKind][0] + ' sign-in opens in the browser on the computer running VeloReach. Sign in as the address above.</p>';
+    note = '<p class="form-hint">A ' + INBOX_KINDS[_addKind][0] + ' sign-in opens in the browser on the computer running LeadGen. Sign in as the address above.</p>';
   }
   note += '<div class="modal-section"><h4>Or from your terminal</h4><div class="cmd-copy"><code id="add-cmd"></code>' +
     '<button class="btn btn-secondary btn-sm" onclick="copyAddCommand()">Copy</button></div></div>';
   const disabled = _addKind !== 'smtp' && !can[_addKind];
-  inboxDialog(inboxDialogHead('Add an inbox', 'Connect an inbox you already own. VeloReach sends from it and reads its replies.') +
+  inboxDialog(inboxDialogHead('Add an inbox', 'Connect an inbox you already own. LeadGen sends from it and reads its replies.') +
     '<div class="modal-body"><div class="provider-picks">' + picks + '</div><div style="height:16px"></div>' +
     '<div id="add-status"></div>' + form + note + '</div>' +
     '<div class="modal-foot"><button class="btn btn-ghost" onclick="closeInboxDialog()">Cancel</button>' +
@@ -8902,7 +8902,7 @@ function updateAddCommand() {
   const el = document.getElementById('add-cmd');
   if (!el) return;
   const addr = (document.getElementById('add-address').value || '').trim() || 'you@yourdomain.com';
-  el.textContent = 'sellbird inboxes connect ' + _addKind + ' --address ' + addr +
+  el.textContent = 'leadgen inboxes connect ' + _addKind + ' --address ' + addr +
     (_addKind === 'smtp' ? ' --smtp-host smtp.yourhost.com' : '');
 }
 
@@ -9047,7 +9047,7 @@ function renderActivity() {
   const data = _activityData || [];
   if (!data.length) {
     el.innerHTML = emptyState(icon('activity'), 'No activity yet',
-      'VeloReach hasn\'t taken any actions. Every prospect found, email written, and reply handled will appear here the moment it happens.');
+      'LeadGen hasn\'t taken any actions. Every prospect found, email written, and reply handled will appear here the moment it happens.');
     return;
   }
   const q = ((document.getElementById('activity-search') || {}).value || '').trim().toLowerCase();
@@ -9188,7 +9188,7 @@ async function deleteTeamMember(userId) {
 }
 
 async function bootWorkspaceData() {
-  await loadSellbirdStatus();
+  await loadLeadGenStatus();
   if (_locked) return;
   loadRenameNotice();
   loadToday();
@@ -9221,12 +9221,12 @@ if (typeof authToken === 'function') {
   loadTodayResendCard();
   loadRuns();
   loadTodayActivity();
-  loadSellbirdStatus();
+  loadLeadGenStatus();
   loadLiveStatus();
 }
 
 // Agent status: quick poll (not while locked: it would only be refused)
-setInterval(() => { if (!_locked) loadSellbirdStatus(); }, 8000);
+setInterval(() => { if (!_locked) loadLeadGenStatus(); }, 8000);
 
 // Live status panel: refreshed while the Today tab is open and visible.
 setInterval(() => {
@@ -9271,7 +9271,7 @@ setInterval(() => {
 }, 15000);
 
 
-// ── Your company (sellbird.offer): what VeloReach writes from, and the offer ──
+// ── Your company (leadgen.offer): what LeadGen writes from, and the offer ──
 
 let _company = null;
 let _offerIdeas = [];
@@ -9460,7 +9460,7 @@ async function loadCompany() {
   const data = await api('/api/company');
   if (!data) { body.innerHTML = offlineState(); return; }
   if (data.error) { body.innerHTML = emptyState(icon('alert'), 'Couldn\'t read your company config',
-    escHtml(data.error) + ' Fix it and reopen this tab, or retrain with <b>sellbird train &lt;url&gt;</b>.'); return; }
+    escHtml(data.error) + ' Fix it and reopen this tab, or retrain with <b>leadgen train &lt;url&gt;</b>.'); return; }
   _company = data;
   const o = data.offer || {}, p = data.product || {}, icp = data.icp || {}, s = data.persona || {};
   const objections = Object.entries(p.objection_responses || {});
@@ -9515,7 +9515,7 @@ async function loadCompany() {
   <section class="card company-card" aria-labelledby="co-brief-h">
     <div class="company-card-head">
       <h3 id="co-brief-h">Quick Setup: Describe What You Want &amp; Who You Need</h3>
-      <span class="hint">Type in plain English or Roman Urdu — VeloReach fills your Product, Offer, Target Audience &amp; Cities</span>
+      <span class="hint">Type in plain English or Roman Urdu — LeadGen fills your Product, Offer, Target Audience &amp; Cities</span>
     </div>
     <div class="form-group" style="margin-bottom:8px">
       <textarea class="form-input" id="co-brief-input" rows="2" aria-label="Business brief in plain English or Roman Urdu" placeholder="Example: Main apni AI appointment SaaS ($99/mo) dentists aur salons ko Austin, TX aur Denver, CO mein pitch karna chahta hoon. Free 15-min demo offer hai."></textarea>
@@ -9533,7 +9533,7 @@ async function loadCompany() {
     </div>
     <div class="company-train-row">
       <input type="url" class="form-input" id="co-train-url" aria-label="Company website URL" placeholder="https://your-saas.com" autocomplete="off">
-      <button class="btn btn-primary btn-sm" id="co-train-btn" onclick="trainCompanyFromUrl()">Train VeloReach</button>
+      <button class="btn btn-primary btn-sm" id="co-train-btn" onclick="trainCompanyFromUrl()">Train LeadGen</button>
     </div>
     <div id="co-train-status" class="hint" aria-live="polite" style="margin-top:8px"></div>
   </section>
@@ -9554,7 +9554,7 @@ async function loadCompany() {
         <button class="btn btn-secondary btn-sm" onclick="dismissProposedOffer()">Dismiss</button>
       </div>
     </div>` : ''}
-    <p class="desc">Each first email names something VeloReach found about the prospect, says what it costs them, and offers this as the fix. Make it free, specific, and deliverable this week. ${o.entry ? '' : '<b>No offer yet</b>, so first emails end with a question instead.'}</p>
+    <p class="desc">Each first email names something LeadGen found about the prospect, says what it costs them, and offers this as the fix. Make it free, specific, and deliverable this week. ${o.entry ? '' : '<b>No offer yet</b>, so first emails end with a question instead.'}</p>
     <div class="form-group"><label class="form-label" for="offer-entry">Offer CTA</label>
       <textarea class="form-input" id="offer-entry" rows="2" maxlength="300" placeholder="e.g. a 2-minute breakdown of leads slipping past your homepage &amp; Google listing">${ce(o.entry || '')}</textarea></div>
     <div class="form-group"><label class="form-label" for="offer-booking-url">Calendar / Booking Link <span class="hint">(optional Cal.com or Calendly URL shared when prospects ask to book)</span></label>
@@ -9568,8 +9568,8 @@ async function loadCompany() {
     <div id="offer-ideas" class="offer-ideas"></div>
   </section>
   ${data.knowledge || data.competitors ? `<section class="card company-card" aria-labelledby="co-learned-h">
-    <div class="company-card-head"><h3 id="co-learned-h">What VeloReach learned from your site</h3>
-      <span class="hint">From training. Retrain with <b>Train from Website</b> or <code>sellbird train &lt;url&gt;</code></span></div>
+    <div class="company-card-head"><h3 id="co-learned-h">What LeadGen learned from your site</h3>
+      <span class="hint">From training. Retrain with <b>Train from Website</b> or <code>leadgen train &lt;url&gt;</code></span></div>
     ${data.knowledge ? `<details class="company-learned"><summary>Product knowledge</summary><pre>${ce(data.knowledge)}</pre></details>` : ''}
     ${data.competitors ? `<details class="company-learned"><summary>Competitors</summary><pre>${ce(data.competitors)}</pre></details>` : ''}
   </section>` : ''}
@@ -9697,7 +9697,7 @@ async function trainCompanyFromUrl() {
     if (input && input.focus) input.focus();
     return;
   }
-  const origText = btn ? btn.textContent : 'Train VeloReach';
+  const origText = btn ? btn.textContent : 'Train LeadGen';
   if (btn) { btn.disabled = true; btn.textContent = 'Training…'; }
   if (status) status.textContent = 'Crawling website and learning about your product…';
   try {
@@ -9787,10 +9787,10 @@ async function suggestOffers() {
   const btn = document.getElementById('offer-suggest-btn');
   btn.disabled = true; btn.textContent = 'Thinking...';
   document.getElementById('offer-ideas').innerHTML =
-    '<p class="desc">VeloReach is reading your product and coming up with offers that fit it...</p>';
+    '<p class="desc">LeadGen is reading your product and coming up with offers that fit it...</p>';
   const r = await api('/api/offer/suggest', {method: 'POST'});
   btn.disabled = false; btn.textContent = 'Suggest ideas';
-  if (!r || r.error || !r.ideas) { renderOfferIdeas(); showToast((r && r.error) || 'VeloReach couldn\'t come up with offers just now. Try again.', 'error'); return; }
+  if (!r || r.error || !r.ideas) { renderOfferIdeas(); showToast((r && r.error) || 'LeadGen couldn\'t come up with offers just now. Try again.', 'error'); return; }
   _offerIdeas = r.ideas;
   renderOfferIdeas();
 }

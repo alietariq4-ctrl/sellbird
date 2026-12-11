@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "sellbird"
 version = "0.4.0"
-description = "Sellbird: the open-source outreach platform. Finds companies and the people who decide, writes personal cold email, sends it and handles replies."
+description = "LeadGen: the open-source outreach platform. Finds companies and decision makers, writes personal cold email, sends it and handles replies."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "AGPL-3.0-only"
@@ -61,6 +61,7 @@ Issues = "https://github.com/ethanplusai/sellbird/issues"
 Changelog = "https://github.com/ethanplusai/sellbird/blob/main/CHANGELOG.md"
 
 [project.scripts]
+leadgen = "sellbird.cli:main"
 sellbird = "sellbird.cli:main"
 # The old name, kept for a while so existing installs keep working (harvey/).
 harvey = "harvey.cli:main"

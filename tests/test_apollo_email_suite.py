@@ -1,5 +1,5 @@
 """Regression tests for Apollo multi-facet search, saved segments, waterfall enrichment,
-Spintax + fallback template rendering, DNS/DNSBL deliverability scoring, and VeloReach showcase HTML.
+Spintax + fallback template rendering, DNS/DNSBL deliverability scoring, and LeadGen showcase HTML.
 """
 
 from __future__ import annotations
@@ -36,13 +36,13 @@ def apollo_env(tmp_path, monkeypatch):
     cfg_file.write_text(
         """persona:
   name: Ali Tariq
-  company: VeloReach Labs
+  company: LeadGen Labs
   role: Founder
-  email: ali@veloreach.io
+  email: ali@leadgen.io
   linkedin: https://linkedin.com/in/alitariq
   tone: direct
 product:
-  name: VeloReach
+  name: LeadGen
   description: Autonomous outbound intelligence & email marketing suite
   pricing: Open source
   key_benefits:
@@ -268,7 +268,7 @@ def test_apollo_search_segments_enrich_and_launch_endpoints(apollo_env, monkeypa
         "deliverability_audit",
         lambda domain, **kw: {
             "ok": True,
-            "domain": domain or "veloreach.io",
+            "domain": domain or "leadgen.io",
             "score": 94,
             "grade": "A",
             "ready_for_cold_email": True,
@@ -276,7 +276,7 @@ def test_apollo_search_segments_enrich_and_launch_endpoints(apollo_env, monkeypa
             "checks": [{"name": "MX", "status": "ok", "detail": "mx1.resend.com", "unknown": False}],
         },
     )
-    audit_res = client.post("/api/deliverability/audit", json={"domain": "veloreach.io"})
+    audit_res = client.post("/api/deliverability/audit", json={"domain": "leadgen.io"})
     assert audit_res.status_code == 200
     assert audit_res.json()["grade"] == "A"
 
@@ -319,7 +319,7 @@ def test_welcome_showcase_served_and_csp_clean(apollo_env):
     assert r.status_code == 200
     assert "text/html" in r.headers.get("content-type", "")
     html = r.text
-    assert "veloreach" in html.lower()
+    assert "leadgen" in html.lower()
     assert "https://fonts.googleapis.com" not in html
     assert "https://cdn." not in html
     assert "/static/fonts/ibm-plex-sans-latin.woff2" in html
@@ -530,13 +530,13 @@ def test_apollo_facets_batch_audit_and_campaign_schedule(apollo_env, monkeypatch
 class _ScheduleCfg:
     class persona:
         name = "Ali"
-        email = "ali@veloreach.io"
-        company = "VeloReach"
+        email = "ali@leadgen.io"
+        company = "LeadGen"
         role = "Founder"
         tone = "direct"
 
     class product:
-        name = "VeloReach"
+        name = "LeadGen"
         description = "Outbound suite"
         pricing = "Open"
         key_benefits = ["Speed"]

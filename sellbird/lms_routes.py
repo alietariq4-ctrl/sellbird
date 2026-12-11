@@ -1,4 +1,4 @@
-"""FastAPI APIRouter for Sellbird / VeloReach Lead Management System (LMS)."""
+"""FastAPI APIRouter for LeadGen Lead Management System (LMS)."""
 
 from __future__ import annotations
 

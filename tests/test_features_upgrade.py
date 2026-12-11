@@ -292,7 +292,7 @@ def test_integrations_test_live_services_and_env_fallback(env, monkeypatch):
     assert r_sl_ping.status_code == 200
     assert r_sl_ping.json()["success"] is True
     assert calls[-1][0] == "POST"
-    assert calls[-1][2] == {"text": "Sellbird integration test"}
+    assert calls[-1][2] == {"text": "LeadGen integration test"}
 
 
 # ── 4. Frontend HTML, CSS Responsive Nav, & JS Runtime Verification ──

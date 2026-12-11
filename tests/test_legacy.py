@@ -141,7 +141,8 @@ def test_both_names_run_as_modules(module):
 def test_package_declares_both_commands():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())
     assert project["project"]["name"] == "sellbird"
-    assert project["project"]["scripts"] == {"sellbird": "sellbird.cli:main",
+    assert project["project"]["scripts"] == {"leadgen": "sellbird.cli:main",
+                                             "sellbird": "sellbird.cli:main",
                                              "harvey": "harvey.cli:main"}
     assert "harvey*" in project["tool"]["setuptools"]["packages"]["find"]["include"]
 

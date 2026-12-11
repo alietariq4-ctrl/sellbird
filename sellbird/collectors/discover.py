@@ -1194,7 +1194,7 @@ class OpenStreetMap(DiscoveryProvider):
         # would make a throttled run look exactly like a market with no
         # businesses in it.
         headers = {
-            "User-Agent": "VeloReach/0.2 (open-source outreach agent)",
+            "User-Agent": "LeadGen/0.2 (open-source outreach agent)",
             "Accept": "application/json, */*",
         }
         r = None
@@ -1798,7 +1798,7 @@ class OsmPlacesProvider(DiscoveryProvider):
 
     PHOTON_URL = "https://photon.komoot.io/api/"
     NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
-    HEADERS = {"User-Agent": "VeloReach/1.0 (+https://github.com/alietariq4-ctrl/sellbird)"}
+    HEADERS = {"User-Agent": "LeadGen/1.0 (+https://leadgen.inspiretechnology.org)"}
 
     def estimate(self, queries: list[DiscoveryQuery]) -> float:
         return 0.0

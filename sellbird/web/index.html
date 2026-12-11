@@ -4,12 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="referrer" content="same-origin">
-<title>VeloReach</title>
-<meta name="description" content="VeloReach LeadGen workspace for discovering leads, researching websites, managing approvals, and tracking inbox replies.">
+<title>LeadGen</title>
+<meta name="description" content="LeadGen workspace for discovering leads, researching websites, managing approvals, and tracking inbox replies.">
 <!-- First, so the token leaves the address bar before anything else runs. -->
 <script src="/static/auth.js"></script>
 <link rel="stylesheet" href="/static/app.css?v=20261205a">
-<link rel="icon" href="/static/sellbird-mark.svg" type="image/svg+xml">
+<link rel="icon" href="/static/leadgen-mark.svg" type="image/svg+xml">
 </head>
 <body>
 
@@ -59,8 +59,8 @@
   <div class="card lock-card" id="lock-local-panel">
     <h2>Dashboard locked</h2>
     <p class="lede" id="lock-reason" role="alert"></p>
-    <p class="lede">Open the link that <code>sellbird dashboard</code> printed in your terminal,
-      or run <code>sellbird dashboard --url</code> to print it again. You can also paste the
+    <p class="lede">Open the link that <code>leadgen dashboard</code> printed in your terminal,
+      or run <code>leadgen dashboard --url</code> to print it again. You can also paste the
       token from <code>data/dashboard-token</code>:</p>
     <form onsubmit="unlockWithToken(event)" class="form-row">
       <div class="form-group" style="margin-bottom:0">
@@ -75,11 +75,11 @@
     <div class="cloud-auth-head">
       <div class="brand-lockup">
         <svg viewBox="0 0 1040 640" aria-hidden="true"><path fill="currentColor" d="M83 0C246 47 417 91 562 157C676 209 759 258 744 314C813 257 896 239 954 301L1034 324L944 359C837 473 731 548 563 524C506 516 464 513 427 519L0 631L407 406L224 213L555 300L420 428L663 315L630 281C407 229 264 237 83 0Z"/></svg>
-        <span class="brand-name">veloreach</span>
+        <span class="brand-name">leadgen</span>
       </div>
       <a href="/welcome" class="btn btn-ghost btn-sm">Overview</a>
     </div>
-    <h2 id="cloud-auth-heading">Sign in to VeloReach LeadGen</h2>
+    <h2 id="cloud-auth-heading">Sign in to LeadGen</h2>
     <p class="lede" id="cloud-auth-subtitle">Access your LeadGen &amp; outbound workspace, AI enrichment pipeline, and team inbox.</p>
     <div class="cloud-auth-tabs" id="cloud-auth-tabs" role="tablist" aria-label="Authentication mode">
       <button type="button" class="subtab-btn active" id="cloud-tab-login" role="tab" aria-selected="true" onclick="setCloudAuthMode('login')">Sign in</button>
@@ -108,7 +108,7 @@
 
 <aside class="sidebar" id="app-sidebar">
   <div class="brand">
-    <div class="brand-lockup"><a href="#today" onclick="goTab('today');return false" title="VeloReach" aria-label="VeloReach Home"><svg viewBox="0 0 1040 640" aria-hidden="true"><path fill="currentColor" d="M83 0C246 47 417 91 562 157C676 209 759 258 744 314C813 257 896 239 954 301L1034 324L944 359C837 473 731 548 563 524C506 516 464 513 427 519L0 631L407 406L224 213L555 300L420 428L663 315L630 281C407 229 264 237 83 0Z"/></svg><span class="brand-name">veloreach</span></a></div>
+    <div class="brand-lockup"><a href="#today" onclick="goTab('today');return false" title="LeadGen" aria-label="LeadGen Home"><svg viewBox="0 0 1040 640" aria-hidden="true"><path fill="currentColor" d="M83 0C246 47 417 91 562 157C676 209 759 258 744 314C813 257 896 239 954 301L1034 324L944 359C837 473 731 548 563 524C506 516 464 513 427 519L0 631L407 406L224 213L555 300L420 428L663 315L630 281C407 229 264 237 83 0Z"/></svg><span class="brand-name">leadgen</span></a></div>
     <button type="button" class="rail-toggle" id="sidebar-rail-btn" onclick="toggleSidebarRail()" title="Collapse sidebar ([)" aria-label="Collapse sidebar" aria-expanded="true"><svg class="icon" aria-hidden="true"><use href="#i-panel"/></svg></button>
     <button type="button" class="mobile-nav-btn" id="mobile-nav-btn" onclick="toggleMobileNav()" aria-label="Open navigation menu" aria-controls="sidebar-nav" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-panel"/></svg><span>Menu</span></button>
   </div>
@@ -163,7 +163,7 @@
       <button type="button" class="btn btn-ghost btn-sm" onclick="logoutCloudSession()">Sign out</button>
     </div>
     <div class="foot-meta">
-      <div class="sellbird-status" id="header-status">
+      <div class="leadgen-status" id="header-status">
         <span class="status-dot stopped" id="header-dot"></span>
         <span id="header-status-text">Checking…</span>
       </div>
@@ -187,7 +187,7 @@
 <main class="content">
 <header class="app-topbar" aria-label="Workspace command bar">
   <div class="topbar-left">
-    <span class="topbar-crumb">VeloReach <span aria-hidden="true">/</span> <b id="topbar-crumb">Today</b></span>
+    <span class="topbar-crumb">LeadGen <span aria-hidden="true">/</span> <b id="topbar-crumb">Today</b></span>
     <button type="button" class="badge t-waiting badge-btn" id="topbar-mailer-pill" onclick="goTab('settings')" title="Click to manage email sender">Checking mailer…</button>
   </div>
   <div class="topbar-right">
@@ -298,7 +298,7 @@
   </div>
 </div>
 
-<!-- Your company: everything VeloReach writes from (sellbird.offer) -->
+<!-- Your company: everything LeadGen writes from (leadgen.offer) -->
 <div id="company" class="section">
   <div class="section-head">
     <div>
@@ -314,7 +314,7 @@
   <div class="section-head">
     <div>
       <h1>Lead Qualification Signals</h1>
-      <p>Choose which signals VeloReach tracks to score high-intent companies, and build target cohorts from confirmed signals.</p>
+      <p>Choose which signals LeadGen tracks to score high-intent companies, and build target cohorts from confirmed signals.</p>
     </div>
   </div>
   <div class="subtabs" id="signals-subtabs" role="tablist" aria-label="Signals views">
@@ -1112,7 +1112,7 @@
 
 <!-- Activity -->
 <div id="activity" class="section">
-  <div class="section-head"><div><h1>Activity</h1><p>A running log of every action VeloReach’s agents have taken.</p></div></div>
+  <div class="section-head"><div><h1>Activity</h1><p>A running log of every action LeadGen’s agents have taken.</p></div></div>
   <div class="toolbar">
     <input type="search" class="form-input" id="activity-search" placeholder="Search actions, contacts, or domains…" aria-label="Search activity log" oninput="if(typeof renderActivity==='function')renderActivity()" style="flex:1;min-width:200px;">
     <select class="form-input toolbar-select" id="activity-agent-filter" aria-label="Filter by agent" onchange="if(typeof renderActivity==='function')renderActivity()">
@@ -1708,7 +1708,7 @@
         </div>
         <div class="key-tile">
           <div class="key-tile-head"><label class="form-label" for="webhook-url">General Outbound Webhook URL</label><span id="webhook-url-status" class="email-tag guess">not set</span></div>
-          <div class="with-btn"><input type="password" class="form-input" id="webhook-url" placeholder="https://hooks.example.com/veloreach" autocomplete="off"><button type="button" class="btn btn-secondary" onclick="toggleVisibility('webhook-url')">Show</button></div>
+          <div class="with-btn"><input type="password" class="form-input" id="webhook-url" placeholder="https://hooks.example.com/leadgen" autocomplete="off"><button type="button" class="btn btn-secondary" onclick="toggleVisibility('webhook-url')">Show</button></div>
         </div>
         <div class="key-tile">
           <div class="key-tile-head"><label class="form-label" for="telegram-token">Telegram Bot Token</label><span id="telegram-status" class="email-tag guess">not set</span></div>
@@ -1865,7 +1865,7 @@
         <div class="settings-card-head">
           <div>
             <h2>Your Cloud Account</h2>
-            <p class="desc" id="account-profile-summary">Signed in to VeloReach Cloud.</p>
+            <p class="desc" id="account-profile-summary">Signed in to LeadGen Cloud.</p>
           </div>
           <button type="button" class="btn btn-secondary btn-sm" onclick="logoutCloudSession()">Sign out</button>
         </div>
@@ -1909,7 +1909,7 @@
 
 <!-- Agent Loop -->
 <div id="controls" class="section">
-  <div class="section-head"><div><h1>Agent Loop &amp; Live Logs</h1><p>Start or pause VeloReach’s automated background cycle and inspect real-time worker logs.</p></div></div>
+  <div class="section-head"><div><h1>Agent Loop &amp; Live Logs</h1><p>Start or pause LeadGen’s automated background cycle and inspect real-time worker logs.</p></div></div>
   <div class="controls-grid">
     <div class="card">
       <h2>Autonomous Worker</h2>
@@ -1919,8 +1919,8 @@
       </div>
       <div class="status-meta" id="control-meta"></div>
       <div class="btn-group">
-        <button class="btn btn-primary" id="btn-start" onclick="startSellbird()">Start VeloReach</button>
-        <button class="btn btn-danger" id="btn-stop" onclick="stopSellbird()" style="display:none">Stop VeloReach</button>
+        <button class="btn btn-primary" id="btn-start" onclick="startLeadGen()">Start LeadGen</button>
+        <button class="btn btn-danger" id="btn-stop" onclick="stopLeadGen()" style="display:none">Stop LeadGen</button>
       </div>
     </div>
     <div class="card">
@@ -1938,7 +1938,7 @@
         </select>
         <label class="check-line"><input type="checkbox" id="log-autoscroll-toggle" checked> Auto-scroll</label>
       </div>
-      <div class="log-viewer" id="log-viewer" tabindex="0" role="region" aria-label="Agent loop log output">No logs yet. Start VeloReach to see activity.</div>
+      <div class="log-viewer" id="log-viewer" tabindex="0" role="region" aria-label="Agent loop log output">No logs yet. Start LeadGen to see activity.</div>
     </div>
   </div>
 </div>
@@ -1950,7 +1950,7 @@
   <div class="help-grid">
     <div class="card">
       <h2>1. Define Offer &amp; ICP</h2>
-      <p class="desc">Describe what you sell or train VeloReach directly from your website URL, and configure your calendar booking link.</p>
+      <p class="desc">Describe what you sell or train LeadGen directly from your website URL, and configure your calendar booking link.</p>
       <div style="margin-top:var(--sp-3);">
         <button type="button" class="btn btn-secondary btn-sm" onclick="goTab('company')">Open Your Company</button>
       </div>
@@ -1992,7 +1992,7 @@
     <details>
       <summary>Free Keyless Discovery ($0 Sources)</summary>
       <div class="faq-body">
-        <p>In <b>Discover</b>, select <b>Free Keyless ($0 Ready)</b> to run <b>OSM Live Places</b>, <b>YC Startups Directory</b>, or <b>DuckDuckGo</b> without paid search APIs. VeloReach automatically scrapes company websites to extract contact emails and buying signals.</p>
+        <p>In <b>Discover</b>, select <b>Free Keyless ($0 Ready)</b> to run <b>OSM Live Places</b>, <b>YC Startups Directory</b>, or <b>DuckDuckGo</b> without paid search APIs. LeadGen automatically scrapes company websites to extract contact emails and buying signals.</p>
         <p>For accelerator/funding presets or high-volume Google SERP queries, add an optional Serper, Tavily, or Firecrawl key in <b>Settings &rarr; Search, CRM &amp; Alerts</b>.</p>
       </div>
     </details>

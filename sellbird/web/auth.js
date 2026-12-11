@@ -1,6 +1,6 @@
 // ── Dashboard authorisation ──
 //
-// Every API call needs the token `sellbird dashboard` prints. It arrives once,
+// Every API call needs the token `leadgen dashboard` prints. It arrives once,
 // in the link's #fragment (browsers never put fragments in HTTP requests or
 // Referer, so it stays out of server and proxy logs), is moved to
 // sessionStorage (this tab only, gone when it closes) and replaced in the
@@ -9,10 +9,9 @@
 // Authorization header, and only to this origin: never a cookie, never a
 // query string, never another host.
 
-const AUTH_KEY = 'sellbird-dashboard-token';
-// The key under Harvey, Sellbird's old name: a tab open across the update
-// keeps its token instead of being signed out.
-const LEGACY_AUTH_KEY = 'harvey-dashboard-token';
+const AUTH_KEY = 'leadgen-dashboard-token';
+// Previous token keys kept for open-tab continuity across upgrades.
+const LEGACY_AUTH_KEYS = ['sellbird-dashboard-token', 'harvey-dashboard-token'];
 const AUTH_TOKEN_RE = /^[A-Za-z0-9_-]{43,128}$/;
 
 (function takeFragmentToken() {
@@ -27,8 +26,14 @@ function authToken() {
   try {
     let token = sessionStorage.getItem(AUTH_KEY);
     if (!token) {
-      token = sessionStorage.getItem(LEGACY_AUTH_KEY);
-      if (token) { sessionStorage.setItem(AUTH_KEY, token); sessionStorage.removeItem(LEGACY_AUTH_KEY); }
+      for (const k of LEGACY_AUTH_KEYS) {
+        token = sessionStorage.getItem(k);
+        if (token) {
+          sessionStorage.setItem(AUTH_KEY, token);
+          sessionStorage.removeItem(k);
+          break;
+        }
+      }
     }
     return token || '';
   } catch { return ''; }

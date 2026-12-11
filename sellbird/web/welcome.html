@@ -4,10 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="referrer" content="same-origin">
-<title>VeloReach: Signal-Grounded B2B Outbound Engine</title>
+<title>LeadGen: Signal-Grounded B2B Outbound Engine</title>
 <meta name="description" content="Local-first prospecting, waterfall enrichment, live DNS and DNSBL deliverability audits, and critic-reviewed AI outbound in one workspace.">
 <script>document.documentElement.classList.add('js-ready');</script>
-<link rel="icon" href="/static/sellbird-mark.svg" type="image/svg+xml">
+<link rel="icon" href="/static/leadgen-mark.svg" type="image/svg+xml">
 <style>
 /* Hallmark · v2.0.0 · genre: modern-minimal · posture: restrained · hero: settled · nav: edge-aligned · footer: colophon · modes: light+dark */
 /* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 · weakest: uniform boxed cards and excess vertical words across sec 2-4; replaced with interactive 5-node signal topology hero specimen, sticky-rail hairline capability ledger, unboxed 2px-divider editorial diff stage, recessed radial DNS gauge console with 6-row TXT matrix, and live JSON payload execution specimen */
@@ -1295,9 +1295,9 @@ mark.tok-slop {
 <body>
 <header class="topbar">
   <div class="wrap topbar-inner">
-    <a href="#top" class="brand" aria-label="VeloReach home">
+    <a href="#top" class="brand" aria-label="LeadGen home">
       <svg viewBox="0 0 1040 640" aria-hidden="true"><path fill="currentColor" d="M83 0C246 47 417 91 562 157C676 209 759 258 744 314C813 257 896 239 954 301L1034 324L944 359C837 473 731 548 563 524C506 516 464 513 427 519L0 631L407 406L224 213L555 300L420 428L663 315L630 281C407 229 264 237 83 0Z"/></svg>
-      <span>veloreach</span>
+      <span>leadgen</span>
     </a>
     <nav class="nav-rail" aria-label="Showcase sections">
       <a href="#capabilities">Capabilities</a>
@@ -1498,7 +1498,7 @@ mark.tok-slop {
           </div>
           <div class="lab-controls">
             <div class="lab-tabs" role="tablist" aria-label="Email quality comparison">
-              <button type="button" class="lab-tab" role="tab" id="tab-veloreach" aria-selected="true" onclick="setLabMode('veloreach')">VeloReach Critic-Cleared</button>
+              <button type="button" class="lab-tab" role="tab" id="tab-leadgen" aria-selected="true" onclick="setLabMode('leadgen')">LeadGen Critic-Cleared</button>
               <button type="button" class="lab-tab" role="tab" id="tab-slop" aria-selected="false" onclick="setLabMode('slop')">Generic AI Template</button>
             </div>
             <button type="button" class="btn" id="seed-btn" onclick="cycleSeed()"><span>Rotate seed (<span id="seed-num">1</span>/3)</span></button>
@@ -1609,10 +1609,10 @@ mark.tok-slop {
           <h2>Ready inside your local workspace</h2>
           <p>Filter contacts, audit domains, and launch sequences locally</p>
         </div>
-        <a href="/?app=1" class="btn btn-primary" data-app-link="closing"><span>Open VeloReach Dashboard</span></a>
+        <a href="/?app=1" class="btn btn-primary" data-app-link="closing"><span>Open LeadGen Dashboard</span></a>
       </div>
       <footer class="footer-bar">
-        <span>VeloReach LeadGen platform</span>
+        <span>LeadGen platform</span>
         <span>Built for self-hosted and cloud outbound teams</span>
       </footer>
     </div>
@@ -1654,7 +1654,7 @@ const TRACE_SCENARIOS = [
 ];
 
 const LAB_SAMPLES = {
-  veloreach: [
+  leadgen: [
     {
       subj: 'Subject: Northwind Dental scheduling',
       html: 'Hi Sarah,\n\nSaw <mark class="tok-signal">Northwind uses a static form</mark> with no live booking.\n\n<mark class="tok-signal">Instant confirmation</mark> recovers evening inquiries.\n\nOpen to a walkthrough?',
@@ -1813,7 +1813,7 @@ const STAGES = [
   }
 ];
 
-let _labMode = 'veloreach';
+let _labMode = 'leadgen';
 let _seedIdx = 0;
 
 function setShowcaseTheme(mode) {
@@ -1846,33 +1846,33 @@ function selectTrace(idx) {
 
 function renderLab() {
   const list = LAB_SAMPLES[_labMode];
-  const sample = list[_labMode === 'veloreach' ? (_seedIdx % list.length) : 0];
+  const sample = list[_labMode === 'leadgen' ? (_seedIdx % list.length) : 0];
   document.getElementById('lab-subj').textContent = sample.subj;
   document.getElementById('lab-copy').innerHTML = sample.html;
   const draftEl = document.getElementById('lab-draft');
-  if (draftEl) draftEl.classList.toggle('is-slop', _labMode !== 'veloreach');
+  if (draftEl) draftEl.classList.toggle('is-slop', _labMode !== 'leadgen');
   const scoreEl = document.getElementById('lab-score');
   scoreEl.textContent = sample.score;
   scoreEl.className = 'diag-score ' + sample.cls;
   document.getElementById('lab-checks').innerHTML = sample.checks.map(c => '<li>' + c + '</li>').join('');
   document.getElementById('seed-num').textContent = String((_seedIdx % 3) + 1);
-  const pcts = _labMode === 'veloreach' ? ['0.93', '0.96', '0.88'] : ['0.28', '0.24', '0.16'];
+  const pcts = _labMode === 'leadgen' ? ['0.93', '0.96', '0.88'] : ['0.28', '0.24', '0.16'];
   document.querySelectorAll('.diag-meter-fill').forEach((bar, i) => {
     bar.style.transform = 'scaleX(' + (pcts[i] || '0.90') + ')';
-    bar.classList.toggle('bad', _labMode !== 'veloreach');
+    bar.classList.toggle('bad', _labMode !== 'leadgen');
   });
   document.querySelectorAll('.diag-meter-pct').forEach((el, i) => {
     el.textContent = Math.round(parseFloat(pcts[i] || '0.90') * 100) + '%';
   });
   const seedBtn = document.getElementById('seed-btn');
-  const isDisabled = _labMode !== 'veloreach';
+  const isDisabled = _labMode !== 'leadgen';
   seedBtn.disabled = isDisabled;
   seedBtn.setAttribute('aria-disabled', isDisabled ? 'true' : 'false');
 }
 
 function setLabMode(mode) {
   _labMode = mode;
-  document.getElementById('tab-veloreach').setAttribute('aria-selected', mode === 'veloreach' ? 'true' : 'false');
+  document.getElementById('tab-leadgen').setAttribute('aria-selected', mode === 'leadgen' ? 'true' : 'false');
   document.getElementById('tab-slop').setAttribute('aria-selected', mode === 'slop' ? 'true' : 'false');
   renderLab();
 }
@@ -2026,7 +2026,7 @@ selectStage(0, document.querySelector('.pipe-step'));
       target,
       data.authenticated ? 'Workspace' : 'Sign In',
       data.authenticated ? 'Go to Workspace' : (data.has_users ? 'Sign In to Workspace' : 'Create Admin Account'),
-      data.authenticated ? 'Open VeloReach Dashboard' : 'Sign In & Launch'
+      data.authenticated ? 'Open LeadGen Dashboard' : 'Sign In & Launch'
     );
   } catch { /* local loopback mode has no /api/auth/status */ }
 })();

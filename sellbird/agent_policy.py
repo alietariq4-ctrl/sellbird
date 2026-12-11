@@ -28,6 +28,7 @@ AGENT_ROUTES: tuple[tuple[str, str], ...] = (
     ("GET", r"/api/live-status"),
     ("GET", r"/api/setup-status"),
     ("GET", r"/api/sending-mode"),
+    ("GET", r"/api/leadgen/status"),
     ("GET", r"/api/sellbird/status"),
     ("GET", r"/api/runs"),
     ("GET", r"/api/campaigns"),
@@ -65,7 +66,7 @@ AGENT_ROUTES: tuple[tuple[str, str], ...] = (
 
 USER_ONLY = {
     "error": "user_only",
-    "message": "Only the user can do this, in the Sellbird dashboard.",
+    "message": "Only the user can do this, in the LeadGen dashboard.",
 }
 
 

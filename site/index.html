@@ -4,9 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="referrer" content="same-origin">
-<title>VeloReach — Signal-Grounded B2B Outbound Engine</title>
+<title>LeadGen — Signal-Grounded B2B Outbound Engine</title>
 <meta name="description" content="Open-source Apollo-grade prospecting, waterfall enrichment, live DNS/DNSBL deliverability checks, and critic-reviewed AI outbound in one local workspace.">
-<link rel="icon" href="../sellbird/web/sellbird-mark.svg" type="image/svg+xml">
+<link rel="icon" href="../sellbird/web/leadgen-mark.svg" type="image/svg+xml">
 <style>
 @font-face {
   font-family: 'Geist';
@@ -586,7 +586,7 @@ button { font: inherit; color: inherit; }
   <div class="wrap nav-inner">
     <a href="#top" class="brand">
       <svg viewBox="0 0 1040 640" aria-hidden="true"><path fill="currentColor" d="M83 0C246 47 417 91 562 157C676 209 759 258 744 314C813 257 896 239 954 301L1034 324L944 359C837 473 731 548 563 524C506 516 464 513 427 519L0 631L407 406L224 213L555 300L420 428L663 315L630 281C407 229 264 237 83 0Z"/></svg>
-      <span>veloreach</span>
+      <span>leadgen</span>
     </a>
     <nav class="nav-links" aria-label="Showcase sections">
       <a href="#capabilities">Capabilities</a>
@@ -611,7 +611,7 @@ button { font: inherit; color: inherit; }
       <div>
         <h1>Signal-grounded outbound, <em>engineered for the inbox.</em></h1>
         <p class="hero-copy">
-          VeloReach combines Apollo-grade multi-facet lead search, stealth website &amp; email waterfall enrichment,
+          LeadGen combines Apollo-grade multi-facet lead search, stealth website &amp; email waterfall enrichment,
           live DNS/DNSBL domain health audits, and an autonomous Writer + Critic loop inside one local-first workspace.
         </p>
         <div class="hero-actions">
@@ -636,7 +636,7 @@ button { font: inherit; color: inherit; }
 
       <aside class="ledger-panel" aria-label="Live capability ledger">
         <div class="ledger-head">
-          <span>VELOREACH PIPELINE TELEMETRY</span>
+          <span>LEADGEN PIPELINE TELEMETRY</span>
           <span class="status-chip">ALL GATES ENFORCED</span>
         </div>
         <div class="ledger-row">
@@ -716,12 +716,12 @@ button { font: inherit; color: inherit; }
     <div class="wrap">
       <div class="band-head">
         <h2>Why messages earn replies instead of filters.</h2>
-        <p>Toggle between common automated copy and VeloReach's Critic-vetted, spintax-resolved email rendering.</p>
+        <p>Toggle between common automated copy and LeadGen's Critic-vetted, spintax-resolved email rendering.</p>
       </div>
       <div class="lab-shell">
         <div class="lab-bar">
           <div class="lab-tabs" role="tablist" aria-label="Email quality comparison">
-            <button type="button" class="lab-tab" role="tab" id="tab-veloreach" aria-selected="true" onclick="setLabMode('veloreach')">VeloReach Critic-Cleared</button>
+            <button type="button" class="lab-tab" role="tab" id="tab-leadgen" aria-selected="true" onclick="setLabMode('leadgen')">LeadGen Critic-Cleared</button>
             <button type="button" class="lab-tab" role="tab" id="tab-slop" aria-selected="false" onclick="setLabMode('slop')">Generic AI Template</button>
           </div>
           <button type="button" class="btn" id="seed-btn" onclick="cycleSeed()">Rotate Spintax Seed (<span id="seed-num">1</span>/3)</button>
@@ -744,7 +744,7 @@ button { font: inherit; color: inherit; }
     <div class="wrap">
       <div class="band-head">
         <h2>Domain reputation tested before the first cold send.</h2>
-        <p>Simulate how VeloReach scores DNS records, blacklist standing, domain age, and multi-inbox daily rotation.</p>
+        <p>Simulate how LeadGen scores DNS records, blacklist standing, domain age, and multi-inbox daily rotation.</p>
       </div>
       <div class="lab-shell">
         <div class="lab-bar">
@@ -776,7 +776,7 @@ button { font: inherit; color: inherit; }
     <div class="wrap">
       <div class="band-head">
         <h2>Five deterministic stages from signal to booked call.</h2>
-        <p>Inspect each autonomous stage powering the VeloReach agent loop.</p>
+        <p>Inspect each autonomous stage powering the LeadGen agent loop.</p>
       </div>
       <div class="pipe-grid">
         <div class="pipe-steps" id="pipe-steps">
@@ -812,10 +812,10 @@ button { font: inherit; color: inherit; }
         <h2>Ready inside your local workspace.</h2>
         <p>Open the live dashboard to filter contacts, audit your sending domain, and launch verified sequences.</p>
       </div>
-      <a href="/" class="btn btn-primary">Open VeloReach Dashboard</a>
+      <a href="/" class="btn btn-primary">Open LeadGen Dashboard</a>
     </div>
     <footer class="footer-bar">
-      <span>VeloReach Local-First Outbound Suite</span>
+      <span>LeadGen Local-First Outbound Suite</span>
       <span>Served directly from your Sellbird instance · Zero third-party telemetry</span>
     </footer>
   </section>
@@ -823,7 +823,7 @@ button { font: inherit; color: inherit; }
 
 <script>
 const LAB_SAMPLES = {
-  veloreach: [
+  leadgen: [
     {
       subj: 'Subject: Scheduling idea for Northwind Dental',
       copy: 'Hi Sarah,\n\nSaw Northwind\'s Austin site still routes new patient inquiries through a multi-step contact form without instant slot selection.\n\nWhen clinics we work with switch intake to live confirmation, after-hours drop-off usually falls within two weeks.\n\nWorth a brief look at how that plugs into your existing calendar?',
@@ -967,7 +967,7 @@ const STAGES = [
   }
 ];
 
-let _labMode = 'veloreach';
+let _labMode = 'leadgen';
 let _seedIdx = 0;
 
 function setShowcaseTheme(mode) {
@@ -979,7 +979,7 @@ function setShowcaseTheme(mode) {
 
 function renderLab() {
   const list = LAB_SAMPLES[_labMode];
-  const sample = list[_labMode === 'veloreach' ? (_seedIdx % list.length) : 0];
+  const sample = list[_labMode === 'leadgen' ? (_seedIdx % list.length) : 0];
   document.getElementById('lab-subj').textContent = sample.subj;
   document.getElementById('lab-copy').textContent = sample.copy;
   const scoreEl = document.getElementById('lab-score');
@@ -987,12 +987,12 @@ function renderLab() {
   scoreEl.className = 'diag-score ' + sample.cls;
   document.getElementById('lab-checks').innerHTML = sample.checks.map(c => '<li>' + c + '</li>').join('');
   document.getElementById('seed-num').textContent = String((_seedIdx % 3) + 1);
-  document.getElementById('seed-btn').disabled = _labMode !== 'veloreach';
+  document.getElementById('seed-btn').disabled = _labMode !== 'leadgen';
 }
 
 function setLabMode(mode) {
   _labMode = mode;
-  document.getElementById('tab-veloreach').setAttribute('aria-selected', mode === 'veloreach' ? 'true' : 'false');
+  document.getElementById('tab-leadgen').setAttribute('aria-selected', mode === 'leadgen' ? 'true' : 'false');
   document.getElementById('tab-slop').setAttribute('aria-selected', mode === 'slop' ? 'true' : 'false');
   renderLab();
 }

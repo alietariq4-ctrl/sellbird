@@ -1,23 +1,23 @@
 services:
-  veloreach:
+  leadgen:
     build:
       context: .
-    image: veloreach-leadgen:latest
+    image: leadgen:latest
     restart: unless-stopped
     init: true
     ports:
       - "${PORT:-5555}:5555"
     environment:
-      SELLBIRD_CLOUD: "1"
+      LEADGEN_CLOUD: "1"
       PORT: "5555"
       PUBLIC_URL: ${PUBLIC_URL:-https://leadgen.inspiretechnology.org}
-      SELLBIRD_ALLOW_SIGNUP: ${SELLBIRD_ALLOW_SIGNUP:-false}
-      SELLBIRD_ALLOWED_HOSTS: ${SELLBIRD_ALLOWED_HOSTS:-leadgen.inspiretechnology.org,www.leadgen.inspiretechnology.org}
-      SELLBIRD_ADMIN_EMAIL: ${SELLBIRD_ADMIN_EMAIL:-}
-      SELLBIRD_ADMIN_PASSWORD: ${SELLBIRD_ADMIN_PASSWORD:-}
-      SELLBIRD_ADMIN_NAME: ${SELLBIRD_ADMIN_NAME:-Admin}
+      LEADGEN_ALLOW_SIGNUP: ${LEADGEN_ALLOW_SIGNUP:-false}
+      LEADGEN_ALLOWED_HOSTS: ${LEADGEN_ALLOWED_HOSTS:-leadgen.inspiretechnology.org,www.leadgen.inspiretechnology.org}
+      LEADGEN_ADMIN_EMAIL: ${LEADGEN_ADMIN_EMAIL:-}
+      LEADGEN_ADMIN_PASSWORD: ${LEADGEN_ADMIN_PASSWORD:-}
+      LEADGEN_ADMIN_NAME: ${LEADGEN_ADMIN_NAME:-Admin}
     volumes:
-      - veloreach_data:/app/data
+      - leadgen_data:/app/data
     logging:
       driver: "json-file"
       options:
@@ -25,4 +25,4 @@ services:
         max-file: "3"
 
 volumes:
-  veloreach_data:
+  leadgen_data:

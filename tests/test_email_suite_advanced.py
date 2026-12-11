@@ -377,8 +377,8 @@ def test_discover_custom_query_override_and_rebrand_contracts(adv_env):
     assert "plumber Dallas, TX" in ej["queries"]
 
     html_text = (WEB_DIR / "index.html").read_text(encoding="utf-8")
-    assert "<title>VeloReach</title>" in html_text
-    assert "veloreach" in html_text
+    assert "<title>LeadGen</title>" in html_text
+    assert "leadgen" in html_text
     assert 'id="disc-query"' in html_text
     assert "Find New Leads" in html_text
 

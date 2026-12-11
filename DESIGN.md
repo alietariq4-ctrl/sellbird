@@ -1,4 +1,4 @@
-# VeloReach Design System
+# LeadGen Design System
 
 Workspace (`sellbird/web/app.css`) & Showcase (`/static/welcome.html`); `>=4.5:1` AA, `4px` grid.
 

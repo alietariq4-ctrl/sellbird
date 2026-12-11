@@ -45,13 +45,13 @@ def lms_client(tmp_path, monkeypatch):
     cfg_file.write_text(
         """persona:
   name: Ali Tariq
-  company: VeloReach Labs
+  company: LeadGen Labs
   role: Founder
-  email: ali@veloreach.io
+  email: ali@leadgen.io
   linkedin: https://linkedin.com/in/alitariq
   tone: direct
 product:
-  name: VeloReach
+  name: LeadGen
   description: B2B outbound intelligence
   pricing: Open
   key_benefits:

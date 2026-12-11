@@ -68,11 +68,11 @@ def cmd_tray(args, *, data_dir=None, transport=None, autostart=None):
     port = tray.resolve_port(data_dir, args.port)
     if args.status:
         status = tray.TrayController(data_dir, port=port, transport=transport).status()
-        print(f"  Sellbird: {tray.state_label(status)}")
+        print(f"  LeadGen: {tray.state_label(status)}")
         if status.error:
             print(f"  {status.error}")
         elif status.dashboard != "running":
-            print("  Start it with `sellbird tray` or `sellbird dashboard`.")
+            print("  Start it with `leadgen tray` or `leadgen dashboard`.")
         elif status.sending_paused:
             print(f"  Sending is paused: {status.sending_paused}")
         return

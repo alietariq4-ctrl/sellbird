@@ -207,7 +207,7 @@ class TrayController:
         return r.status_code, body if isinstance(body, dict) else {}
 
     def status(self) -> TrayStatus:
-        code, loop = self._call("GET", "/api/sellbird/status")
+        code, loop = self._call("GET", "/api/leadgen/status")
         if code == 0:
             starting = self._clock() < self._starting_until
             return TrayStatus("starting" if starting else "stopped", "unknown")
@@ -236,10 +236,10 @@ class TrayController:
         return body.get("message") or UNREACHABLE
 
     def start_loop(self) -> str:
-        return self._post("/api/sellbird/start", "Sellbird started.")
+        return self._post("/api/leadgen/start", "LeadGen started.")
 
     def stop_loop(self) -> str:
-        return self._post("/api/sellbird/stop", "Sellbird stopped.")
+        return self._post("/api/leadgen/stop", "LeadGen stopped.")
 
     def pause_sending(self) -> str:
         return self._post("/api/sending/pause", "Sending is paused.")
@@ -278,12 +278,12 @@ def icon_state(status: TrayStatus) -> str:
 
 def menu_items(status: TrayStatus, autostart_on: bool) -> list[MenuRow]:
     up = status.dashboard == "running" and not status.error
-    rows = [MenuRow(f"Sellbird: {state_label(status)}", None, False),
+    rows = [MenuRow(f"LeadGen: {state_label(status)}", None, False),
             MenuRow("Open dashboard", "open", status.dashboard == "running")]
     if status.loop == "running":
-        rows.append(MenuRow("Stop Sellbird", "stop_loop", up))
+        rows.append(MenuRow("Stop LeadGen", "stop_loop", up))
     else:
-        rows.append(MenuRow("Start Sellbird", "start_loop", up))
+        rows.append(MenuRow("Start LeadGen", "start_loop", up))
     if status.sending_paused:
         rows.append(MenuRow("Resume sending", "resume_sending", up))
     else:
@@ -291,11 +291,11 @@ def menu_items(status: TrayStatus, autostart_on: bool) -> list[MenuRow]:
     if status.dashboard == "stopped":
         rows.append(MenuRow("Start the dashboard", "start_dashboard", True))
     rows.append(MenuRow("Start at login", "toggle_autostart", True, checked=autostart_on))
-    rows.append(MenuRow("Quit (Sellbird keeps running)" if up else "Quit", "quit", True))
+    rows.append(MenuRow("Quit (LeadGen keeps running)" if up else "Quit", "quit", True))
     return rows
 
 
-# The Sellbird swallow, from sellbird/web/sellbird-mark.svg (viewBox 0 0 1040 640).
+# The LeadGen swallow, from sellbird/web/leadgen-mark.svg (viewBox 0 0 1040 640).
 BIRD_PATH = ("M83 0C246 47 417 91 562 157C676 209 759 258 744 314C813 257 896 239 954 301"
              "L1034 324L944 359C837 473 731 548 563 524C506 516 464 513 427 519L0 631L407 406"
              "L224 213L555 300L420 428L663 315L630 281C407 229 264 237 83 0Z")

@@ -463,8 +463,8 @@ class DashboardGuard:
                     principal = "agent"
             if principal is None:
                 return await deny(401, "unauthorized",
-                                  "Open the link printed by 'sellbird dashboard' to unlock.",
-                                  extra=[(b"www-authenticate", b'Bearer realm="sellbird"')])
+                                  "Open the link printed by 'leadgen dashboard' to unlock.",
+                                  extra=[(b"www-authenticate", b'Bearer realm="leadgen"')])
         scope.setdefault("state", {})["principal"] = principal
 
         # 4. Mutations carry JSON or nothing.

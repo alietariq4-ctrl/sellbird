@@ -32,7 +32,7 @@ from sellbird.workspace_home import current_home
 
 logger = logging.getLogger("sellbird.cloud_auth")
 
-SESSION_COOKIE_NAME = "veloreach_session"
+SESSION_COOKIE_NAME = "leadgen_session"
 SESSION_TTL_DAYS = 14
 _EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
 _AUTH_MAX_ATTEMPTS = 10
@@ -109,7 +109,7 @@ def _normalize_email(email: str) -> str:
 
 
 def _allow_signup_flag() -> bool:
-    raw = os.getenv("SELLBIRD_ALLOW_SIGNUP", "false").strip().lower()
+    raw = (os.getenv("LEADGEN_ALLOW_SIGNUP") or os.getenv("SELLBIRD_ALLOW_SIGNUP", "false")).strip().lower()
     return raw in ("1", "true", "yes", "on")
 
 
@@ -183,10 +183,10 @@ def _public_user(row) -> dict[str, Any]:
 
 
 async def bootstrap_admin_from_env(db_path: Path) -> dict[str, Any] | None:
-    """Seed an admin account if SELLBIRD_ADMIN_EMAIL + SELLBIRD_ADMIN_PASSWORD are set."""
-    email = _normalize_email(os.getenv("SELLBIRD_ADMIN_EMAIL", ""))
-    password = os.getenv("SELLBIRD_ADMIN_PASSWORD", "")
-    name = (os.getenv("SELLBIRD_ADMIN_NAME", "") or "Admin").strip() or "Admin"
+    """Seed an admin account if LEADGEN_ADMIN_EMAIL / SELLBIRD_ADMIN_EMAIL + password are set."""
+    email = _normalize_email(os.getenv("LEADGEN_ADMIN_EMAIL") or os.getenv("SELLBIRD_ADMIN_EMAIL", ""))
+    password = os.getenv("LEADGEN_ADMIN_PASSWORD") or os.getenv("SELLBIRD_ADMIN_PASSWORD", "")
+    name = (os.getenv("LEADGEN_ADMIN_NAME") or os.getenv("SELLBIRD_ADMIN_NAME", "") or "Admin").strip() or "Admin"
     if not email or not _EMAIL_RE.fullmatch(email) or len(password) < 8:
         return None
 
@@ -400,7 +400,7 @@ def _cookie_header(token: str, *, secure: bool, max_age: int = SESSION_TTL_DAYS 
 
 def collect_cloud_allowed_hosts(extra_hosts: tuple[str, ...] | list[str] | set[str] = ()) -> tuple[frozenset[str], bool]:
     """Build allowed cloud hostnames from environment; allow_any_host=True unless pinned."""
-    explicit = os.getenv("SELLBIRD_ALLOWED_HOSTS", "").strip()
+    explicit = (os.getenv("LEADGEN_ALLOWED_HOSTS") or os.getenv("SELLBIRD_ALLOWED_HOSTS", "")).strip()
     hosts: set[str] = {str(h).strip().lower() for h in extra_hosts if str(h).strip()}
     for env_key in (
         "PUBLIC_URL",
@@ -559,7 +559,7 @@ class CloudGuard:
         if not self.allow_any_host:
             host_ok = auth.is_lan_host(host, self.allowed_hosts)
             if not host_ok:
-                return await deny(400, "bad_host", "Host not permitted by SELLBIRD_ALLOWED_HOSTS.")
+                return await deny(400, "bad_host", "Host not permitted by LEADGEN_ALLOWED_HOSTS.")
         host_header = hosts[0].lower()
 
         # 2. Reverse-proxy aware same-origin provenance check
@@ -593,8 +593,8 @@ class CloudGuard:
             return await deny(
                 401,
                 "unauthorized",
-                "Sign in at /login to access the VeloReach workspace.",
-                extra=[(b"www-authenticate", b'Bearer realm="veloreach"')],
+                "Sign in at /login to access the LeadGen workspace.",
+                extra=[(b"www-authenticate", b'Bearer realm="leadgen"')],
             )
 
         if method in auth._UNSAFE_METHODS:

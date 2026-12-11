@@ -56,7 +56,7 @@ EXPOSE 5555
 HEALTHCHECK --interval=1m --timeout=10s --start-period=1m --retries=3 \
   CMD python -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\", \"5555\")}/health', timeout=5).read()"
 
-# Cloud SaaS default: serves VeloReach landing page on `/`, email/password auth,
+# Cloud SaaS default: serves LeadGen landing page on `/`, email/password auth,
 # and honors $PORT + reverse-proxy HTTPS headers. Local docker-compose overrides CMD to ["dashboard"].
 ENTRYPOINT ["python", "-m", "sellbird"]
 CMD ["dashboard", "--cloud"]

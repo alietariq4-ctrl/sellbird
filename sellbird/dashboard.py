@@ -1,4 +1,4 @@
-"""Sellbird Dashboard — local web UI to set up, control, and monitor Sellbird."""
+"""LeadGen Dashboard — local web UI to set up, control, and monitor LeadGen."""
 
 import asyncio
 import dataclasses
@@ -153,7 +153,7 @@ def _resolve_config_file() -> Path:
 
 # No /docs, /redoc or /openapi.json: the API is for this UI only, and every
 # route except the static shell needs the token (see dashboard_auth).
-app = FastAPI(title="Sellbird Dashboard", docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="LeadGen Dashboard", docs_url=None, redoc_url=None, openapi_url=None)
 token_store = auth.TokenStore(TOKEN_FILE)
 agent_token_store = auth.TokenStore(AGENT_TOKEN_FILE)
 # Innermost first: the guard (added next) sets the principal before this runs.
@@ -467,7 +467,7 @@ async def get_setup_status():
         "required": provider != "instantly",
         "help": ("A new mailbox needs 2-4 weeks of warmup before cold email, and warmup "
                  "keeps it out of spam after that. We recommend TrulyInbox: connect it and "
-                 "Sellbird shows whether your mailbox is warmed."),
+                 "LeadGen shows whether your mailbox is warmed."),
         "link": ti.AFFILIATE_URL,
     })
 
@@ -843,12 +843,12 @@ async def suggest_offer():
         ideas = await suggest_offers(brain, config)
     except Exception as e:
         logger.warning(f"Offer suggestions failed: {e}")
-        return JSONResponse({"error": "Sellbird couldn't come up with offers just now. Try again."},
+        return JSONResponse({"error": "LeadGen couldn't come up with offers just now. Try again."},
                             status_code=502)
     finally:
         await _close_brain(brain)
     if not ideas:
-        return JSONResponse({"error": "Sellbird couldn't come up with offers just now. Try again."},
+        return JSONResponse({"error": "LeadGen couldn't come up with offers just now. Try again."},
                             status_code=502)
     return {"ideas": ideas}
 
@@ -1474,7 +1474,7 @@ async def test_integration_connection(request: Request):
     if bool(data.get("send_test")):
         try:
             async with httpx.AsyncClient(timeout=10.0, trust_env=False) as client:
-                resp = await client.post(webhook_url, json={"text": "Sellbird integration test"})
+                resp = await client.post(webhook_url, json={"text": "LeadGen integration test"})
             if resp.status_code in (200, 204):
                 return {"success": True, "service": "slack", "message": "Sent test ping to Slack."}
             return {"success": False, "service": "slack", "message": f"Slack webhook returned {resp.status_code}."}
@@ -1646,6 +1646,7 @@ def _sellbird_needs_setup() -> bool:
     return bool(_needs_setup())
 
 
+@app.get("/api/leadgen/status")
 @app.get("/api/sellbird/status")
 async def get_sellbird_status():
     """Check if Sellbird is currently running."""
@@ -1662,6 +1663,7 @@ async def get_sellbird_status():
             "sending_paused": paused}
 
 
+@app.post("/api/leadgen/start")
 @app.post("/api/sellbird/start")
 async def start_sellbird():
     """Start Sellbird's heartbeat loop as a subprocess."""
@@ -1746,6 +1748,7 @@ async def start_sellbird():
         return {"success": True, "pid": _sellbird_process.pid}
 
 
+@app.post("/api/leadgen/stop")
 @app.post("/api/sellbird/stop")
 async def stop_sellbird():
     """Stop the Sellbird subprocess."""
@@ -1840,6 +1843,7 @@ async def stop_sellbird():
     return {"success": True}
 
 
+@app.get("/api/leadgen/logs")
 @app.get("/api/sellbird/logs")
 async def get_sellbird_logs():
     """Get recent log lines."""
@@ -3385,7 +3389,7 @@ async def set_sending_mode(request: Request):
     if mode not in ("approval", "autopilot"):
         return _refuse('expected {"mode": "approval"} or {"mode": "autopilot", "confirm": "autopilot"}', 400)
     if mode == "autopilot" and body.get("confirm") != "autopilot":
-        return _refuse('Type "autopilot" to confirm: Sellbird will send email without asking you.', 400)
+        return _refuse('Type "autopilot" to confirm: LeadGen will send email without asking you.', 400)
     path = _resolve_config_file()
     try:
         set_require_approval(mode == "approval", path)
@@ -6515,7 +6519,7 @@ async def get_live_status():
 
     next_tab = ""   # where the next step is done, when it's done in the dashboard
     if reading or finding:
-        next_up = "Wait — Sellbird is working. This page updates by itself."
+        next_up = "Wait — LeadGen is working. This page updates by itself."
     elif finding_emails:
         next_up = "Wait — emails are being found."
     elif stopped:
@@ -6687,7 +6691,7 @@ async def get_today():
                 "title": (f"{len(proposed)} signal waiting for your confirmation"
                           if len(proposed) == 1
                           else f"{len(proposed)} signals waiting for your confirmation"),
-                "detail": ("VeloReach won't collect anything you haven't approved. "
+                "detail": ("LeadGen won't collect anything you haven't approved. "
                            "Confirm which signals define a good prospect for you."),
                 "action": "Review signals", "tab": "signals",
             })
@@ -6724,7 +6728,7 @@ async def get_today():
                 "key": "needs-human", "tone": "bad",
                 "title": (f"{needs_human} conversation needs you" if needs_human == 1
                           else f"{needs_human} conversations need you"),
-                "detail": ("Sellbird stopped and handed these over: an escalation, or a "
+                "detail": ("LeadGen stopped and handed these over: an escalation, or a "
                            "reply it had no safe answer for. Reply yourself, then close "
                            "it or hand it back."),
                 "action": "Read them", "tab": "conversations",
@@ -6747,7 +6751,7 @@ async def get_today():
                 "key": "replies", "tone": "good",
                 "title": (f"{open_convos} live conversation" if open_convos == 1
                           else f"{open_convos} live conversations"),
-                "detail": "People replied. Check how Sellbird is handling them.",
+                "detail": "People replied. Check how LeadGen is handling them.",
                 "action": "Read conversations", "tab": "conversations",
             })
 
@@ -6815,7 +6819,7 @@ async def get_today():
 CATEGORY_META = {
     "discovery": {
         "label": "Discovery — who exists",
-        "blurb": "How Sellbird finds businesses at all, and how visible they are. "
+        "blurb": "How LeadGen finds businesses at all, and how visible they are. "
                  "This is the only stage that costs money.",
     },
     "profile": {
@@ -8239,8 +8243,8 @@ async def _fetch_http_models(
             headers["Authorization"] = f"Bearer {api_key}"
         if provider == "openrouter":
             headers["HTTP-Referer"] = "https://github.com/ethanplusai/sellbird"
-            headers["X-OpenRouter-Title"] = "Sellbird"
-            headers["X-Title"] = "Sellbird"
+            headers["X-OpenRouter-Title"] = "LeadGen"
+            headers["X-Title"] = "LeadGen"
 
     curated_ids = set(_curated_model_ids(provider, env_map))
     default_model = _provider_default_model(provider, env_map)
@@ -9689,7 +9693,7 @@ def build_cloud_app(
 
 def is_cloud_env() -> bool:
     """True when cloud deployment env vars explicitly or implicitly enable SaaS cloud mode."""
-    explicit = os.getenv("SELLBIRD_CLOUD", "").strip().lower()
+    explicit = (os.getenv("LEADGEN_CLOUD") or os.getenv("SELLBIRD_CLOUD", "")).strip().lower()
     if explicit in ("1", "true", "yes", "on"):
         return True
     if explicit in ("0", "false", "no", "off"):
@@ -9732,12 +9736,13 @@ def start_dashboard(
         except Exception as e:
             logger.warning("Admin bootstrap skipped: %s", e)
         public_url = os.getenv("PUBLIC_URL", "").strip().rstrip("/") or f"http://{bind}:{port}"
-        print(f"\n  VeloReach Cloud Server running on {bind}:{port}\n")
+        print(f"\n  LeadGen Cloud Server running on {bind}:{port}\n")
         print(f"    Landing page:   {public_url}/")
         print(f"    Workspace auth: {public_url}/login")
         print(f"    Healthcheck:    {public_url}/health\n")
-        if os.getenv("SELLBIRD_ADMIN_EMAIL") and os.getenv("SELLBIRD_ADMIN_PASSWORD"):
-            print(f"  Admin seeded from SELLBIRD_ADMIN_EMAIL ({os.getenv('SELLBIRD_ADMIN_EMAIL')}).\n")
+        if (os.getenv("LEADGEN_ADMIN_EMAIL") or os.getenv("SELLBIRD_ADMIN_EMAIL")) and (os.getenv("LEADGEN_ADMIN_PASSWORD") or os.getenv("SELLBIRD_ADMIN_PASSWORD")):
+            admin_em = os.getenv("LEADGEN_ADMIN_EMAIL") or os.getenv("SELLBIRD_ADMIN_EMAIL")
+            print(f"  Admin seeded from ADMIN_EMAIL ({admin_em}).\n")
         else:
             print("  Open /login in your browser to create the first admin account.\n")
         from sellbird import dashboard_instance
@@ -9766,7 +9771,7 @@ def start_dashboard(
         raise DashboardSetupError(str(e)) from e
 
     lan_ips = _detect_lan_ips() if allow_lan else []
-    print(f"\n  Sellbird Dashboard running. Open this link to unlock it:\n\n    {url}\n")
+    print(f"\n  LeadGen Dashboard running. Open this link to unlock it:\n\n    {url}\n")
     if allow_lan and lan_ips:
         print("  LAN addresses (accessible on your local network with token):")
         tok = token_store.get()

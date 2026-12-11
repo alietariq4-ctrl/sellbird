@@ -1,6 +1,6 @@
 /* Hallmark · shape: app screen · theme: custom · posture: restrained · pre-emit critique: P5 H5 E5 S5 R5 V4 · weakest: V, unified Warm Terracotta (#B24622) across Archivo display + IBM Plex Sans/Mono + cool Mineral Ash/Obsidian Surface Ladder; fixed sticky-topbar conflict, nested cards, off-scale spacing, dark-mode contrast, and table/inbox overflow. */
 /* ══════════════════════════════════════════════════════════════
-   VeloReach — dashboard styles
+   LeadGen — dashboard styles
    All colors and fonts bind strictly to :root / [data-theme] tokens.
    ══════════════════════════════════════════════════════════════ */
 
@@ -425,13 +425,13 @@ nav {
   background: var(--rail-bg);
 }
 .foot-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.sellbird-status { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-ui); color: var(--text-2); min-width: 0; }
-.sellbird-status #header-status-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.leadgen-status { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-ui); color: var(--text-2); min-width: 0; }
+.leadgen-status #header-status-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The status text wraps the top bar into a third row on phones; the dot
    alone still says running/offline. */
 @media (max-width: 640px) {
-  .sellbird-status { font-size: 0; gap: 0; }
-  .sellbird-status .status-dot { width: 9px; height: 9px; }
+  .leadgen-status { font-size: 0; gap: 0; }
+  .leadgen-status .status-dot { width: 9px; height: 9px; }
   .refresh-btn { padding: 0 8px; }
   .refresh-btn .refresh-label { display: none; }
 }
@@ -485,8 +485,8 @@ nav {
   }
   .app.rail-collapsed .sidebar-foot { padding: var(--sp-2) var(--sp-1); align-items: center; gap: var(--sp-2); }
   .app.rail-collapsed .foot-meta { align-items: center; }
-  .app.rail-collapsed .sellbird-status { justify-content: center; font-size: 0; gap: 0; }
-  .app.rail-collapsed .sellbird-status .status-dot { width: 8px; height: 8px; }
+  .app.rail-collapsed .leadgen-status { justify-content: center; font-size: 0; gap: 0; }
+  .app.rail-collapsed .leadgen-status .status-dot { width: 8px; height: 8px; }
   .app.rail-collapsed .ascii-telemetry { display: none; }
   .app.rail-collapsed .foot-actions { flex-direction: column; align-items: center; gap: var(--sp-1); width: 100%; }
   .app.rail-collapsed .theme-switch { flex-direction: column; }
@@ -1453,7 +1453,7 @@ table.clip td { max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
 a.btn, a.btn:hover { text-decoration: none; }
 .warmup-actions .form-input { flex: 1 1 200px; height: 28px; min-width: 0; }
 
-/* "Harvey is now Sellbird", once after an upgrade (loadRenameNotice). */
+/* Workspace upgrade notice (loadRenameNotice). */
 .rename-card { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); margin-bottom: var(--sp-4); }
 .rename-card h3 { margin: 0 0 4px; }
 .rename-card p { margin: 0; }

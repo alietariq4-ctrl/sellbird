@@ -33,7 +33,7 @@ jobs:
           VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
-          VPS_APP_DIR: ${{ vars.VPS_APP_DIR || '/opt/veloreach-leadgen' }}
+          VPS_APP_DIR: ${{ vars.VPS_APP_DIR || '/opt/leadgen' }}
         run: |
           install -d -m 700 ~/.ssh
           printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key

@@ -1,8 +1,8 @@
 <p align="center">
-  <a href="https://sellbird.ai">
+  <a href="https://leadgen.inspiretechnology.org">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/brand/sellbird-wordmark-white.svg">
-      <img src="docs/brand/sellbird-wordmark.svg" alt="Sellbird" width="300">
+      <img src="docs/brand/sellbird-wordmark.svg" alt="LeadGen" width="300">
     </picture>
   </a>
 </p>
@@ -10,7 +10,7 @@
 <p align="center"><strong>The open-source outreach platform that runs on your Claude or ChatGPT plan.</strong></p>
 
 <p align="center">
-Sellbird finds companies that need what you sell, finds the person who decides, checks their email address, writes each one a personal cold email, sends it and handles the replies.
+LeadGen finds companies that need what you sell, finds the person who decides, checks their email address, writes each one a personal cold email, sends it and handles the replies.
 It runs on your own machine, and by default nothing goes out until you approve it.
 </p>
 
@@ -19,21 +19,21 @@ It runs on your own machine, and by default nothing goes out until you approve i
   <a href="https://github.com/ethanplusai/sellbird/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/ethanplusai/sellbird/actions/workflows/tests.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-244b62"></a>
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-244b62?logo=python&logoColor=white">
-  <a href="https://sellbird.ai"><img alt="Hosted at sellbird.ai" src="https://img.shields.io/badge/hosted-sellbird.ai-244b62"></a>
-  <a href="https://sellbird.ai/harvey/"><img alt="Formerly Harvey" src="https://img.shields.io/badge/formerly-Harvey-8aa0ad"></a>
+  <a href="https://leadgen.inspiretechnology.org"><img alt="Hosted at leadgen.inspiretechnology.org" src="https://img.shields.io/badge/hosted-leadgen.inspiretechnology.org-244b62"></a>
+  <a href="https://leadgen.inspiretechnology.org"><img alt="Formerly Harvey" src="https://img.shields.io/badge/formerly-Harvey-8aa0ad"></a>
 </p>
 
-> **[Harvey is now Sellbird.](https://sellbird.ai/harvey/)** Same project, same history, new name. Already running Harvey? Your setup carries over: see [Upgrading from Harvey](#upgrading-from-harvey).
+> **[Harvey is now LeadGen.](https://leadgen.inspiretechnology.org)** Same project, same history, new name. Already running Harvey? Your setup carries over: see [Upgrading from Harvey](#upgrading-from-harvey).
 
-**Prefer not to run it yourself? [sellbird.ai](https://sellbird.ai) is the hosted version, with sending domains, inboxes and warmup set up for you. It's in early access.**
+**Prefer not to run it yourself? [leadgen.inspiretechnology.org](https://leadgen.inspiretechnology.org) is the hosted version, with sending domains, inboxes and warmup set up for you. It's in early access.**
 
-![Sellbird's dashboard: the Today screen, a conversation that needs you, approving a drafted reply in the Outbox, the signals to confirm, searching contacts, then dark mode](docs/dashboard.gif)
+![LeadGen's dashboard: the Today screen, a conversation that needs you, approving a drafted reply in the Outbox, the signals to confirm, searching contacts, then dark mode](docs/dashboard.gif)
 
 <sub>The demo data is invented: "Bookwell" selling online booking to roofers, dental practices and HVAC shops, on `.test` domains.</sub>
 
 ## What it does
 
-Sellbird is a pipeline you can run end to end, or stop at any step.
+LeadGen is a pipeline you can run end to end, or stop at any step.
 
 | | What happens | More |
 |---|---|---|
@@ -44,13 +44,13 @@ Sellbird is a pipeline you can run end to end, or stop at any step.
 | **Write and send** | Writes a short sequence for each person from what it found, then sends from your Gmail, Microsoft 365 or SMTP mailbox inside your daily limit and their office hours. | [Sending](docs/approval-and-sending.md) |
 | **Handle replies** | Reads every reply, drafts an answer, sets auto-replies aside, honours opt-outs at once, and hands you anything it shouldn't answer alone. | [Dashboard](docs/dashboard.md) |
 
-Only want the list? Stop after verifying and run `sellbird export` for a sequencer-ready CSV of everything it found.
+Only want the list? Stop after verifying and run `leadgen export` for a sequencer-ready CSV of everything it found.
 
 ```
-$ sellbird run
+$ leadgen run
 
 ============================================================
-Sellbird is online.
+LeadGen is online.
 ============================================================
 Checking pipeline state...
 Decision: write_campaign (3 new prospects with no drafts)
@@ -63,7 +63,7 @@ Cycle complete. Sleeping for 15 minutes.
 
 ## No model API bill
 
-Sellbird thinks through the Claude Code CLI on your Claude Pro or Max plan, or through Codex on a ChatGPT plan. There's no API key and no per-token billing, and Sellbird throttles itself to leave room for your own work.
+LeadGen thinks through the Claude Code CLI on your Claude Pro or Max plan, or through Codex on a ChatGPT plan. There's no API key and no per-token billing, and LeadGen throttles itself to leave room for your own work.
 
 | | |
 |---|---|
@@ -73,7 +73,7 @@ Sellbird thinks through the Claude Code CLI on your Claude Pro or Max plan, or t
 | Writing and sending | your subscription and a mailbox (about $7 a month for Google Workspace) |
 | Prospecting tools | **None.** No Apollo, ZoomInfo, Clearbit or Clay. |
 
-How the loop, the budget and the isolation work: [How Sellbird works](docs/how-it-works.md).
+How the loop, the budget and the isolation work: [How LeadGen works](docs/how-it-works.md).
 
 ## Quick start
 
@@ -82,7 +82,7 @@ You need:
 - **Python 3.11 or newer.** macOS ships 3.9, so run `brew install python@3.13` first if `python3 --version` says so.
 - **Claude Pro or Max** with the CLI signed in (`claude login`), or a **ChatGPT plan with the Codex CLI** ([Codex setup](docs/codex.md)).
 - **A mailbox to send from**, ideally Google Workspace on a separate sending domain. [Microsoft 365](docs/microsoft365.md) and SMTP work too.
-- **Warmup on that mailbox.** We recommend [TrulyInbox](https://trulyinbox.com/?via=sellbird): it warms a new mailbox before cold email and keeps it out of spam after, and Sellbird reads its inbox rate to tell you when you're ready.
+- **Warmup on that mailbox.** We recommend [TrulyInbox](https://trulyinbox.com/?via=sellbird): it warms a new mailbox before cold email and keeps it out of spam after, and LeadGen reads its inbox rate to tell you when you're ready.
 
 ### Let Claude set it up
 
@@ -92,7 +92,7 @@ cd sellbird
 claude
 ```
 
-Then say **"set up Sellbird for me"**. The repo's `CLAUDE.md` turns Claude Code into the setup guide: it checks where you are, installs what's missing, asks what it needs and trains Sellbird on your product.
+Then say **"set up LeadGen for me"**. The repo's `CLAUDE.md` turns Claude Code into the setup guide: it checks where you are, installs what's missing, asks what it needs and trains LeadGen on your product.
 
 ### Or do it yourself
 
@@ -113,29 +113,29 @@ sellbird signals --confirm free
 sellbird discover
 
 # 6. Open the dashboard and start the loop.
-sellbird dashboard          # prints a private link to http://127.0.0.1:5555
-sellbird run
+leadgen dashboard          # prints a private link to http://127.0.0.1:5555
+leadgen run
 ```
 
 On Linux you can also [run it with Docker](docs/docker.md).
 
 ## Nothing sends without you
 
-Every outgoing email waits in the Outbox for your approval until you turn on autopilot yourself. Before anything leaves, a pre-send check with no model involved rejects unfilled merge tags, banned phrases, overlong emails, extra links and undeliverable addresses. Autopilot still holds back any email that links to a domain that isn't yours or quotes Sellbird's own instructions. `sellbird sending pause` stops everything at once.
+Every outgoing email waits in the Outbox for your approval until you turn on autopilot yourself. Before anything leaves, a pre-send check with no model involved rejects unfilled merge tags, banned phrases, overlong emails, extra links and undeliverable addresses. Autopilot still holds back any email that links to a domain that isn't yours or quotes LeadGen's own instructions. `sellbird sending pause` stops everything at once.
 
 Details: [Approval and sending](docs/approval-and-sending.md) and [Legal and deliverability](docs/deliverability.md).
 
 ## Upgrading from Harvey
 
-Harvey was renamed Sellbird in 0.4.0. Your configuration, data and dashboard sign-in carry over:
+Harvey was renamed LeadGen in 0.4.0. Your configuration, data and dashboard sign-in carry over:
 
 ```bash
 git pull
 pip install -e .        # once, to get the new `sellbird` command
-sellbird dashboard
+leadgen dashboard
 ```
 
-- On first run Sellbird renames `harvey.local.yaml` to `sellbird.local.yaml` and `data/harvey.db` (and its log) to `data/sellbird.*`. It never overwrites a file that already exists under the new name, and waits if a Harvey process is still running from the folder. Stop that first.
+- On first run LeadGen renames `harvey.local.yaml` to `sellbird.local.yaml` and `data/harvey.db` (and its log) to `data/sellbird.*`. It never overwrites a file that already exists under the new name, and waits if a Harvey process is still running from the folder. Stop that first.
 - `HARVEY_*` environment variables still work when the `SELLBIRD_*` one isn't set; rename them when convenient.
 - The `harvey` command and `python -m harvey` still work for now and say they moved. They will be removed in a later release.
 - If you edited the tracked `harvey.yaml` directly, `git pull` stops with "your local changes would be overwritten". Run `git stash`, `git pull`, then `git stash pop`. Git carries your edits into `sellbird.yaml`. If it reports a conflict there, keep your lines, delete the conflict markers, and run `git stash drop`. Better still, put your settings in `sellbird.local.yaml`, which git never touches.
@@ -166,7 +166,7 @@ database, the logs and the dashboard token.
 
 | Guide | What's in it |
 |---|---|
-| [How Sellbird works](docs/how-it-works.md) | The heartbeat loop, the subscription budget, project structure and the ideas behind it |
+| [How LeadGen works](docs/how-it-works.md) | The heartbeat loop, the subscription budget, project structure and the ideas behind it |
 | [Signals and the prospecting pipeline](docs/signals-and-pipeline.md) | The 29 signals, cohorts, and the discover, profile, enrich and verify stages |
 | [Skills and sub-agents](docs/skills-and-agents.md) | The editable sales playbooks and which agent uses which |
 | [Approval and sending](docs/approval-and-sending.md) | The Outbox, autopilot, office hours and email signatures |
@@ -186,6 +186,6 @@ See [CHANGELOG.md](CHANGELOG.md) for what changed in each release.
 
 ## License
 
-Sellbird is licensed under the [GNU Affero General Public License v3.0](LICENSE). Harvey releases up to 0.3.x were released under MIT, and that code keeps its MIT notice in [NOTICE](NOTICE).
+LeadGen is licensed under the [GNU Affero General Public License v3.0](LICENSE). Harvey releases up to 0.3.x were released under MIT, and that code keeps its MIT notice in [NOTICE](NOTICE).
 
 TrulyInbox links in this project are affiliate links: the maintainer may earn a commission, at no extra cost to you.

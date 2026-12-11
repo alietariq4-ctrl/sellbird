@@ -52,7 +52,7 @@ def test_cloud_landing_and_health_routes(cloud_client):
     # Explicit /welcome serves showcase cleanly
     wel = client.get("/welcome")
     assert wel.status_code == 200
-    assert "veloreach" in wel.text.lower()
+    assert "leadgen" in wel.text.lower()
 
     # /login, /register, /app, and /?app=1 route unauthenticated visitors to dedicated auth page
     for path in ("/login", "/register", "/app", "/?app=1"):
@@ -85,7 +85,7 @@ def test_cloud_register_login_proxy_https_and_cookie_session(cloud_client):
     assert body["user"]["role"] == "admin"
     assert body["token"]
     set_cookie = reg.headers.get("set-cookie", "")
-    assert "veloreach_session=" in set_cookie
+    assert "leadgen_session=" in set_cookie
     assert "HttpOnly" in set_cookie
     assert "Secure" in set_cookie
 
@@ -232,7 +232,7 @@ def test_dockerfile_dockerignore_and_cloud_env_detection(monkeypatch):
     assert "app=1" in ht
     assert "sellbird/web/welcome.html" in ht
     assert "sellbird/web/login.html" in ht
-    assert "SELLBIRD_ADMIN_EMAIL" in dep
+    assert "ADMIN_EMAIL" in dep
     assert "docker-compose.cloud.yml" in dep
     assert (root / "render.yaml").is_file()
     assert (root / "railway.toml").is_file()
@@ -245,7 +245,7 @@ def test_dockerfile_dockerignore_and_cloud_env_detection(monkeypatch):
 
     import importlib.util
     monkeypatch.setenv("SELLBIRD_CLOUD", "1")
-    spec = importlib.util.spec_from_file_location("veloreach_asgi", root / "asgi.py")
+    spec = importlib.util.spec_from_file_location("leadgen_asgi", root / "asgi.py")
     assert spec and spec.loader
     asgi_mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(asgi_mod)

@@ -131,13 +131,13 @@ def _test_cfg() -> SellbirdConfig:
         persona={
             "name": "Ali",
             "email": "ali@acme.io",
-            "company": "VeloReach",
+            "company": "LeadGen",
             "role": "Founder",
             "linkedin": "",
             "tone": "direct",
         },
         product={
-            "name": "VeloReach",
+            "name": "LeadGen",
             "description": "AI B2B outreach",
             "pricing": "$99/mo",
             "key_benefits": ["Automated research"],

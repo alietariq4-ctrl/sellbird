@@ -31,14 +31,14 @@ def _cfg() -> SellbirdConfig:
     return SellbirdConfig(
         persona={
             "name": "Alex",
-            "company": "VeloReach",
+            "company": "LeadGen",
             "role": "Founder",
-            "email": "alex@veloreach.test",
+            "email": "alex@leadgen.test",
             "linkedin": "",
             "tone": "direct",
         },
         product={
-            "name": "VeloReach",
+            "name": "LeadGen",
             "description": "Outbound pipeline automation",
             "pricing": "$499/mo",
             "key_benefits": ["book more demos"],

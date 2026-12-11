@@ -1,21 +1,21 @@
 services:
   - type: web
-    name: veloreach-leadgen
+    name: leadgen
     runtime: docker
     plan: starter
     healthCheckPath: /health
     envVars:
       - key: PORT
         value: "5555"
-      - key: SELLBIRD_CLOUD
+      - key: LEADGEN_CLOUD
         value: "1"
-      - key: SELLBIRD_ALLOW_SIGNUP
+      - key: LEADGEN_ALLOW_SIGNUP
         value: "false"
-      - key: SELLBIRD_ADMIN_EMAIL
+      - key: LEADGEN_ADMIN_EMAIL
         sync: false
-      - key: SELLBIRD_ADMIN_PASSWORD
+      - key: LEADGEN_ADMIN_PASSWORD
         sync: false
     disk:
-      name: sellbird-data
+      name: leadgen-data
       mountPath: /app/data
       sizeGB: 5
