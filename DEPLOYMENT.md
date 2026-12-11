@@ -40,9 +40,10 @@ If your team has a Linux VPS (e.g. **Hostinger KVM VPS**) or PaaS:
 
 ### Option 1: One-Command Self-Deploying Server (No GitHub SSH Keys Needed)
 
-Run once on Ubuntu / Debian / Hostinger KVM VPS:
+Run once on Ubuntu / Debian / Hostinger KVM VPS (for the private `DevTeamIT` repo, clone with your SSH deploy key or PAT first so unattended `git fetch` works):
 ```bash
-curl -fsSL https://raw.githubusercontent.com/DevTeamIT/leadgen-inspiretechnology/main/scripts/setup_autodeploy.sh | sudo bash
+git clone https://github.com/DevTeamIT/leadgen-inspiretechnology.git /opt/leadgen
+sudo bash /opt/leadgen/scripts/setup_autodeploy.sh
 ```
 What it configures automatically:
 - Installs Docker & Docker Compose, clones `/opt/leadgen`, sets up `.env`, and starts `docker-compose.cloud.yml` on port `5555`.
