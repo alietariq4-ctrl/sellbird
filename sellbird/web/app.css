@@ -335,7 +335,7 @@ svg.icon { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: no
   color: var(--text); text-decoration: none; border-radius: var(--r-sm);
   padding: 4px 2px;
 }
-.brand-lockup svg { width: 22px; height: 14px; flex: none; color: var(--accent); transition: transform 180ms var(--ease-out); }
+.brand-lockup svg { width: 22px; height: 22px; flex: none; color: var(--accent); transition: transform 180ms var(--ease-out); }
 .brand-lockup a:hover svg { transform: translateX(1px) translateY(-0.5px); }
 .brand .tagline { display: none; }
 .rail-toggle {

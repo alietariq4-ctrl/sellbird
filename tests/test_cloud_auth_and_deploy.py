@@ -42,6 +42,8 @@ def test_cloud_landing_and_health_routes(cloud_client):
     h = client.get("/health")
     assert h.status_code == 200
     assert h.json() == {"ok": True, "mode": "cloud"}
+    assert client.get("/favicon.ico").status_code == 200
+    assert client.get("/static/leadgen-mark.svg").status_code == 200
 
     # Unauthenticated `/` serves landing showcase (`welcome.html`), not locked workspace
     root = client.get("/")

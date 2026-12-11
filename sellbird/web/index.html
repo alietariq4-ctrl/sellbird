@@ -10,6 +10,8 @@
 <script src="/static/auth.js"></script>
 <link rel="stylesheet" href="/static/app.css?v=20261205a">
 <link rel="icon" href="/static/leadgen-mark.svg" type="image/svg+xml">
+<link rel="icon" href="/static/favicon.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 </head>
 <body>
 
@@ -74,7 +76,7 @@
   <div class="card lock-card cloud-auth-card" id="lock-cloud-panel" style="display:none">
     <div class="cloud-auth-head">
       <div class="brand-lockup">
-        <svg viewBox="0 0 1040 640" aria-hidden="true"><path fill="currentColor" d="M83 0C246 47 417 91 562 157C676 209 759 258 744 314C813 257 896 239 954 301L1034 324L944 359C837 473 731 548 563 524C506 516 464 513 427 519L0 631L407 406L224 213L555 300L420 428L663 315L630 281C407 229 264 237 83 0Z"/></svg>
+        <svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="29" height="29" rx="6.5" stroke="currentColor" stroke-opacity="0.16" stroke-width="1.25"/><path fill="currentColor" d="M8.5 8.5H13.25V18.75H23.5V23.5H8.5V8.5Z"/><path fill="var(--accent)" d="M16.25 8.5H23.5V15.75H20V13.85L16.55 17.3L14.2 14.95L17.65 11.5H16.25V8.5Z"/></svg>
         <span class="brand-name">leadgen</span>
       </div>
       <a href="/welcome" class="btn btn-ghost btn-sm">Overview</a>
@@ -108,7 +110,7 @@
 
 <aside class="sidebar" id="app-sidebar">
   <div class="brand">
-    <div class="brand-lockup"><a href="#today" onclick="goTab('today');return false" title="LeadGen" aria-label="LeadGen Home"><svg viewBox="0 0 1040 640" aria-hidden="true"><path fill="currentColor" d="M83 0C246 47 417 91 562 157C676 209 759 258 744 314C813 257 896 239 954 301L1034 324L944 359C837 473 731 548 563 524C506 516 464 513 427 519L0 631L407 406L224 213L555 300L420 428L663 315L630 281C407 229 264 237 83 0Z"/></svg><span class="brand-name">leadgen</span></a></div>
+    <div class="brand-lockup"><a href="#today" onclick="goTab('today');return false" title="LeadGen" aria-label="LeadGen Home"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="29" height="29" rx="6.5" stroke="currentColor" stroke-opacity="0.16" stroke-width="1.25"/><path fill="currentColor" d="M8.5 8.5H13.25V18.75H23.5V23.5H8.5V8.5Z"/><path fill="var(--accent)" d="M16.25 8.5H23.5V15.75H20V13.85L16.55 17.3L14.2 14.95L17.65 11.5H16.25V8.5Z"/></svg><span class="brand-name">leadgen</span></a></div>
     <button type="button" class="rail-toggle" id="sidebar-rail-btn" onclick="toggleSidebarRail()" title="Collapse sidebar ([)" aria-label="Collapse sidebar" aria-expanded="true"><svg class="icon" aria-hidden="true"><use href="#i-panel"/></svg></button>
     <button type="button" class="mobile-nav-btn" id="mobile-nav-btn" onclick="toggleMobileNav()" aria-label="Open navigation menu" aria-controls="sidebar-nav" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-panel"/></svg><span>Menu</span></button>
   </div>

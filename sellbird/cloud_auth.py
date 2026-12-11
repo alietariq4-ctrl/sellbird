@@ -24,7 +24,7 @@ from typing import Any, Callable
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 
 from sellbird import dashboard_auth as auth
 from sellbird import storage
@@ -445,7 +445,7 @@ def is_cloud_public_path(method: str, path: str) -> bool:
         return True
     if method not in ("GET", "HEAD"):
         return False
-    if path in ("/", "/welcome", "/app", "/workspace", "/login", "/register", "/health", "/api/instance", "/api/auth/status"):
+    if path in ("/", "/welcome", "/app", "/workspace", "/login", "/register", "/health", "/favicon.ico", "/api/instance", "/api/auth/status"):
         return True
     if not path.startswith("/static/"):
         return False
@@ -645,6 +645,13 @@ def build_cloud_router(
     @router.get("/health")
     async def cloud_health():
         return {"ok": True, "mode": "cloud"}
+
+    @router.get("/favicon.ico", include_in_schema=False)
+    async def cloud_favicon():
+        ico = web_dir / "favicon.png"
+        if ico.is_file():
+            return FileResponse(ico, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+        return HTMLResponse("", status_code=204)
 
     @router.get("/", response_class=HTMLResponse)
     async def cloud_root(request: Request):

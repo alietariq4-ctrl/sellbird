@@ -8,6 +8,9 @@
 <meta name="description" content="Local-first prospecting, waterfall enrichment, live DNS and DNSBL deliverability audits, and critic-reviewed AI outbound in one workspace.">
 <script>document.documentElement.classList.add('js-ready');</script>
 <link rel="icon" href="/static/leadgen-mark.svg" type="image/svg+xml">
+<link rel="icon" href="/static/favicon.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<meta name="theme-color" content="#0b0b0d">
 <style>
 /* Hallmark · v2.0.0 · genre: modern-minimal · posture: restrained · hero: settled · nav: edge-aligned · footer: colophon · modes: light+dark */
 /* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 · weakest: uniform boxed cards and excess vertical words across sec 2-4; replaced with interactive 5-node signal topology hero specimen, sticky-rail hairline capability ledger, unboxed 2px-divider editorial diff stage, recessed radial DNS gauge console with 6-row TXT matrix, and live JSON payload execution specimen */
@@ -127,6 +130,7 @@
   --radius-pill: 999px;
 
   --ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --color-mask: rgba(0, 0, 0, 0.55);
   color-scheme: dark;
   accent-color: var(--color-accent);
   caret-color: var(--color-accent);
@@ -205,6 +209,7 @@ p { text-wrap: pretty; }
   top: 0;
   z-index: 40;
   background: var(--color-paper);
+  border-bottom: 1px solid var(--color-line);
 }
 .scroll-progress {
   position: absolute;
@@ -234,7 +239,7 @@ p { text-wrap: pretty; }
   letter-spacing: -0.02em;
   white-space: nowrap;
 }
-.brand svg { width: 22px; height: 14px; color: var(--color-accent); flex-shrink: 0; }
+.brand svg { width: 24px; height: 24px; color: var(--color-accent); flex-shrink: 0; }
 .nav-rail {
   display: flex;
   align-items: center;
@@ -406,10 +411,22 @@ p { text-wrap: pretty; }
   display: flex;
   align-items: center;
   padding: var(--space-lg) 0 var(--space-2xl);
-  border-top: 1px solid var(--color-line);
   border-bottom: 1px solid var(--color-line);
+  overflow: hidden;
 }
-.hero > .wrap { width: 100%; }
+.hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, var(--color-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--color-line) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse 78% 72% at 50% 38%, var(--color-mask) 0%, transparent 78%);
+  -webkit-mask-image: radial-gradient(ellipse 78% 72% at 50% 38%, var(--color-mask) 0%, transparent 78%);
+}
+.hero > .wrap { position: relative; width: 100%; }
 .split-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
@@ -445,6 +462,10 @@ p { text-wrap: pretty; }
   gap: var(--space-md);
   padding-top: var(--space-lg);
   border-top: 1px solid var(--color-line);
+}
+.hero-metrics > div + div {
+  border-left: 1px solid var(--color-line);
+  padding-left: var(--space-md);
 }
 .metric-val {
   display: block;
@@ -736,13 +757,28 @@ p { text-wrap: pretty; }
   font-size: 16px;
   color: var(--color-ink-2);
 }
-.cap-stack {
-  font-family: var(--font-mono);
-  font-size: 13px;
-  color: var(--color-muted);
-  padding-top: var(--space-sm);
+.cap-specs {
+  margin-top: var(--space-xs);
   border-top: 1px solid var(--color-line-strong);
-  max-width: 32ch;
+  max-width: 34ch;
+}
+.cap-spec-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: var(--space-sm) 0;
+  border-bottom: 1px solid var(--color-line);
+  font-size: 13px;
+}
+.cap-spec-key {
+  font-family: var(--font-mono);
+  color: var(--color-muted);
+}
+.cap-spec-val {
+  color: var(--color-ink);
+  font-weight: 500;
+  text-align: right;
 }
 .cap-ledger {
   display: flex;
@@ -755,9 +791,13 @@ p { text-wrap: pretty; }
   grid-template-columns: 40px minmax(0, 1fr) auto;
   gap: var(--space-md);
   align-items: baseline;
-  padding: var(--space-lg) 0;
+  padding: var(--space-lg) var(--space-sm);
   border-top: 1px solid var(--color-line-strong);
   counter-increment: cap;
+  transition: background-color 0.16s var(--ease);
+}
+@media (hover: hover) {
+  .cap-row:hover { background: var(--color-surface); }
 }
 .cap-row::before {
   content: "0" counter(cap);
@@ -780,8 +820,13 @@ p { text-wrap: pretty; }
   max-width: 52ch;
 }
 .cap-spec {
-  font-size: 13.5px;
-  color: var(--color-muted);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--color-ink-2);
+  padding: 2px var(--space-xs);
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
   white-space: nowrap;
 }
 
@@ -859,6 +904,28 @@ p { text-wrap: pretty; }
 }
 .lab-draft.is-slop {
   box-shadow: inset 2px 0 0 var(--color-bad);
+}
+.lab-envelope {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  flex-wrap: wrap;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--color-muted);
+  margin-bottom: var(--space-sm);
+}
+.lab-gate-pill {
+  padding: 2px var(--space-xs);
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+  background: var(--color-good-bg);
+  color: var(--color-good);
+}
+.lab-gate-pill.is-bad {
+  background: var(--color-bad-bg);
+  color: var(--color-bad);
 }
 .lab-subj {
   font-family: var(--font-mono);
@@ -1068,6 +1135,10 @@ mark.tok-slop {
   color: var(--color-muted);
   background: var(--color-paper);
 }
+.dns-table tbody tr { transition: background-color 0.14s var(--ease); }
+@media (hover: hover) {
+  .dns-table tbody tr:hover { background: var(--color-paper-2); }
+}
 .dns-table tr:last-child td { border-bottom: 0; }
 .dns-rec {
   font-weight: 600;
@@ -1076,12 +1147,17 @@ mark.tok-slop {
 }
 .dns-state {
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
 }
-.dns-state.ok { color: var(--color-good); }
-.dns-state.warn { color: var(--color-wait); }
+.dns-state span {
+  display: inline-block;
+  padding: 2px var(--space-xs);
+  border-radius: var(--radius-sm);
+}
+.dns-state.ok span { background: var(--color-good-bg); color: var(--color-good); }
+.dns-state.warn span { background: var(--color-wait-bg); color: var(--color-wait); }
 .dns-val {
   font-family: var(--font-mono);
   font-size: 12.5px;
@@ -1181,12 +1257,27 @@ mark.tok-slop {
   font-size: 13.5px;
   color: var(--color-ink-2);
 }
-.pipe-artifact {
-  margin: 0;
-  padding: var(--space-md);
+.pipe-artifact-box {
   background: var(--color-paper);
   border: 1px solid var(--color-line);
   border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.pipe-artifact-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: var(--space-xs) var(--space-md);
+  border-bottom: 1px solid var(--color-line);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--color-muted);
+  background: var(--color-paper-2);
+}
+.pipe-artifact {
+  margin: 0;
+  padding: var(--space-md);
   font-family: var(--font-mono);
   font-size: 12.5px;
   line-height: 1.5;
@@ -1213,10 +1304,20 @@ mark.tok-slop {
   padding: var(--space-lg) 0 var(--space-xl);
   display: flex;
   justify-content: space-between;
+  align-items: center;
   flex-wrap: wrap;
   gap: var(--space-sm);
   font-size: 13px;
   color: var(--color-muted);
+}
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-md);
+}
+.footer-links a { transition: color 0.16s var(--ease); }
+@media (hover: hover) {
+  .footer-links a:hover { color: var(--color-ink); }
 }
 
 .mobile-subnav { display: none; }
@@ -1296,7 +1397,7 @@ mark.tok-slop {
 <header class="topbar">
   <div class="wrap topbar-inner">
     <a href="#top" class="brand" aria-label="LeadGen home">
-      <svg viewBox="0 0 1040 640" aria-hidden="true"><path fill="currentColor" d="M83 0C246 47 417 91 562 157C676 209 759 258 744 314C813 257 896 239 954 301L1034 324L944 359C837 473 731 548 563 524C506 516 464 513 427 519L0 631L407 406L224 213L555 300L420 428L663 315L630 281C407 229 264 237 83 0Z"/></svg>
+      <svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="29" height="29" rx="6.5" stroke="currentColor" stroke-opacity="0.16" stroke-width="1.25"/><path fill="currentColor" d="M8.5 8.5H13.25V18.75H23.5V23.5H8.5V8.5Z"/><path fill="var(--color-accent)" d="M16.25 8.5H23.5V15.75H20V13.85L16.55 17.3L14.2 14.95L17.65 11.5H16.25V8.5Z"/></svg>
       <span>leadgen</span>
     </a>
     <nav class="nav-rail" aria-label="Showcase sections">
@@ -1438,7 +1539,11 @@ mark.tok-slop {
         <div class="cap-rail">
           <h2>Full-stack outbound without SaaS lock-in</h2>
           <p class="cap-lead">Local execution, discovery to booking</p>
-          <div class="cap-stack">SQLite, FastAPI, SMTP</div>
+          <div class="cap-specs" aria-label="Core stack">
+            <div class="cap-spec-row"><span class="cap-spec-key">Runtime</span><span class="cap-spec-val">Python 3.12 / FastAPI</span></div>
+            <div class="cap-spec-row"><span class="cap-spec-key">Vault</span><span class="cap-spec-val">SQLite + Scrypt Auth</span></div>
+            <div class="cap-spec-row"><span class="cap-spec-key">Delivery</span><span class="cap-spec-val">Gmail, M365, SMTP</span></div>
+          </div>
         </div>
         <div class="cap-ledger">
           <article class="cap-row">
@@ -1506,6 +1611,10 @@ mark.tok-slop {
         </div>
         <div class="lab-body">
           <div class="lab-draft" id="lab-draft">
+            <div class="lab-envelope">
+              <span id="lab-to">TO: sarah@northwinddental.com</span>
+              <span class="lab-gate-pill" id="lab-gate-pill">CRITIC: CLEARED</span>
+            </div>
             <div class="lab-subj" id="lab-subj">Subject: Northwind Dental scheduling</div>
             <div class="lab-copy" id="lab-copy"></div>
           </div>
@@ -1612,8 +1721,14 @@ mark.tok-slop {
         <a href="/?app=1" class="btn btn-primary" data-app-link="closing"><span>Open LeadGen Dashboard</span></a>
       </div>
       <footer class="footer-bar">
-        <span>LeadGen platform</span>
-        <span>Built for self-hosted and cloud outbound teams</span>
+        <span>LeadGen: Signal-grounded B2B outbound engine</span>
+        <nav class="footer-links" aria-label="Footer navigation">
+          <a href="#capabilities">Capabilities</a>
+          <a href="#quality-lab">Quality Lab</a>
+          <a href="#deliverability">Deliverability</a>
+          <a href="#architecture">Pipeline</a>
+          <a href="/login">Sign In</a>
+        </nav>
       </footer>
     </div>
   </section>
@@ -1849,8 +1964,16 @@ function renderLab() {
   const sample = list[_labMode === 'leadgen' ? (_seedIdx % list.length) : 0];
   document.getElementById('lab-subj').textContent = sample.subj;
   document.getElementById('lab-copy').innerHTML = sample.html;
+  const isSlop = _labMode !== 'leadgen';
+  const toEl = document.getElementById('lab-to');
+  if (toEl) toEl.textContent = isSlop ? 'TO: {{first_name}}@example.com' : 'TO: sarah@northwinddental.com';
+  const gateEl = document.getElementById('lab-gate-pill');
+  if (gateEl) {
+    gateEl.textContent = isSlop ? 'CRITIC: BLOCKED' : 'CRITIC: CLEARED';
+    gateEl.classList.toggle('is-bad', isSlop);
+  }
   const draftEl = document.getElementById('lab-draft');
-  if (draftEl) draftEl.classList.toggle('is-slop', _labMode !== 'leadgen');
+  if (draftEl) draftEl.classList.toggle('is-slop', isSlop);
   const scoreEl = document.getElementById('lab-score');
   scoreEl.textContent = sample.score;
   scoreEl.className = 'diag-score ' + sample.cls;
@@ -1906,7 +2029,7 @@ function selectSim(idx) {
   const numEl = document.getElementById('sim-gauge-num');
   if (numEl) numEl.textContent = String(s.score);
   document.getElementById('sim-checks').innerHTML = s.checks.map(c =>
-    '<tr><td class="dns-rec">' + c.rec + '</td><td class="dns-state ' + c.status + '">' + c.state + '</td><td class="dns-val">' + c.val + '</td></tr>'
+    '<tr><td class="dns-rec">' + c.rec + '</td><td class="dns-state ' + c.status + '"><span>' + c.state + '</span></td><td class="dns-val">' + c.val + '</td></tr>'
   ).join('');
 }
 
@@ -1926,7 +2049,7 @@ function selectStage(idx, btn) {
     '<h3>' + s.title + '</h3>' +
     '<p>' + s.body + '</p>' +
     '<ul class="pipe-bullets">' + s.bullets.map(b => '<li>' + b + '</li>').join('') + '</ul>' +
-    '<pre class="pipe-artifact"><code>' + s.payload + '</code></pre>';
+    '<div class="pipe-artifact-box"><div class="pipe-artifact-head"><span>agent_cycle.json</span><span>Stage 0' + (idx + 1) + ' · ' + s.short + '</span></div><pre class="pipe-artifact"><code>' + s.payload + '</code></pre></div>';
 }
 
 function updateScrollSpy() {

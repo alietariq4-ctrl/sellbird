@@ -20,6 +20,7 @@ RewriteRule \.(py|pyc|db|sqlite|sqlite3|yaml|yml|toml|log|md|sh)$ - [F,NC,L]
 RewriteRule ^(Dockerfile|Procfile|docker-compose.*\.yml|requirements\.txt|LICENSE|NOTICE)$ - [F,NC,L]
 
 # Static assets used by Landing & Login pages
+RewriteRule ^favicon\.ico$ sellbird/web/favicon.png [L]
 RewriteRule ^static/(.*)$ sellbird/web/$1 [L]
 
 # Workspace entrypoints via query (?app=1) or auth paths
