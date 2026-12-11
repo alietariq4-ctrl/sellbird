@@ -242,10 +242,22 @@ def test_dockerfile_dockerignore_and_cloud_env_detection(monkeypatch):
     assert (root / "asgi.py").is_file()
     assert (root / "docker-compose.cloud.yml").is_file()
     assert (root / "scripts" / "deploy_vps.sh").is_file()
+    assert (root / "scripts" / "setup_autodeploy.sh").is_file()
+    assert (root / "scripts" / "webhook_deploy.py").is_file()
     assert (root / ".github" / "workflows" / "deploy-vps.yml").is_file()
     assert "Procfile" in ht
 
-    import importlib.util
+    import hashlib, hmac, importlib.util
+    w_spec = importlib.util.spec_from_file_location("webhook_deploy", root / "scripts" / "webhook_deploy.py")
+    assert w_spec and w_spec.loader
+    w_mod = importlib.util.module_from_spec(w_spec)
+    w_spec.loader.exec_module(w_mod)
+    body = b'{"ref":"refs/heads/main"}'
+    sig = "sha256=" + hmac.new(b"top-secret", body, hashlib.sha256).hexdigest()
+    assert w_mod.verify_github_signature("top-secret", body, sig) is True
+    assert w_mod.verify_github_signature("top-secret", body, "sha256=deadbeef") is False
+    assert w_mod.verify_github_signature("", body, sig) is False
+
     monkeypatch.setenv("SELLBIRD_CLOUD", "1")
     spec = importlib.util.spec_from_file_location("leadgen_asgi", root / "asgi.py")
     assert spec and spec.loader
@@ -256,11 +268,14 @@ def test_dockerfile_dockerignore_and_cloud_env_detection(monkeypatch):
         assert client.get("/").status_code == 200
 
     for k in (
-        "SELLBIRD_CLOUD", "RAILWAY_ENVIRONMENT", "RAILWAY_PUBLIC_DOMAIN",
+        "LEADGEN_CLOUD", "SELLBIRD_CLOUD", "RAILWAY_ENVIRONMENT", "RAILWAY_PUBLIC_DOMAIN",
         "RENDER", "RENDER_EXTERNAL_HOSTNAME", "FLY_APP_NAME",
         "COOLIFY_FQDN", "COOLIFY_RESOURCE_UUID", "PUBLIC_URL",
     ):
         monkeypatch.delenv(k, raising=False)
     assert dash.is_cloud_env() is False
+    monkeypatch.setenv("LEADGEN_CLOUD", "1")
+    assert dash.is_cloud_env() is True
+    monkeypatch.delenv("LEADGEN_CLOUD", raising=False)
     monkeypatch.setenv("RAILWAY_ENVIRONMENT", "production")
     assert dash.is_cloud_env() is True

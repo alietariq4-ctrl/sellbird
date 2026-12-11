@@ -6,7 +6,13 @@
 <meta name="referrer" content="same-origin">
 <title>LeadGen: Signal-Grounded B2B Outbound Engine</title>
 <meta name="description" content="Local-first prospecting, waterfall enrichment, live DNS and DNSBL deliverability audits, and critic-reviewed AI outbound in one workspace.">
-<script>document.documentElement.classList.add('js-ready');</script>
+<script>
+document.documentElement.classList.add('js-ready');
+try {
+  const t = localStorage.getItem('leadgen-showcase-theme');
+  if (t === 'light') document.documentElement.setAttribute('data-theme', 'light');
+} catch { /* ignore */ }
+</script>
 <link rel="icon" href="/static/leadgen-mark.svg" type="image/svg+xml">
 <link rel="icon" href="/static/favicon.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
@@ -585,10 +591,20 @@ p { text-wrap: pretty; }
   display: none;
   stroke: var(--color-wait);
 }
+.diag-node { cursor: pointer; }
 .diag-node-box {
   fill: var(--color-surface);
   stroke: var(--color-line-strong);
   stroke-width: 1;
+  transition: stroke 0.16s var(--ease), fill 0.16s var(--ease);
+}
+@media (hover: hover) {
+  .diag-node:hover .diag-node-box { stroke: var(--color-accent-fg); }
+}
+.diag-node:focus-visible .diag-node-box,
+.diag-node.is-focus .diag-node-box {
+  stroke: var(--color-accent);
+  stroke-width: 1.75;
 }
 .diag-node-pin {
   fill: var(--color-good);
@@ -787,6 +803,7 @@ p { text-wrap: pretty; }
   counter-reset: cap;
 }
 .cap-row {
+  position: relative;
   display: grid;
   grid-template-columns: 40px minmax(0, 1fr) auto;
   gap: var(--space-md);
@@ -796,8 +813,39 @@ p { text-wrap: pretty; }
   counter-increment: cap;
   transition: background-color 0.16s var(--ease);
 }
+.cap-row-main h3 {
+  margin: 0 0 var(--space-2xs);
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--color-ink);
+}
+.cap-row-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+}
+.cap-row-btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
 @media (hover: hover) {
   .cap-row:hover { background: var(--color-surface); }
+}
+.cap-row.is-active {
+  background: var(--color-surface);
+  box-shadow: inset 2px 0 0 var(--color-accent);
+}
+.cap-row.is-active .cap-spec {
+  border-color: var(--color-accent);
+  color: var(--color-accent-fg);
 }
 .cap-row::before {
   content: "0" counter(cap);
@@ -1136,9 +1184,21 @@ mark.tok-slop {
   background: var(--color-paper);
 }
 .dns-table tbody tr { transition: background-color 0.14s var(--ease); }
+.dns-rec-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.14s var(--ease);
+}
 @media (hover: hover) {
   .dns-table tbody tr:hover { background: var(--color-paper-2); }
+  .dns-rec-btn:hover { color: var(--color-accent-fg); }
 }
+.dns-table tbody tr.is-row-focus { background: var(--color-accent-soft); }
 .dns-table tr:last-child td { border-bottom: 0; }
 .dns-rec {
   font-weight: 600;
@@ -1361,6 +1421,7 @@ mark.tok-slop {
   .hero-actions { margin-bottom: var(--space-md); }
   .band-head h2, .cap-rail h2, .lab-head h2, .closing h2 { font-size: 1.65rem; }
   .hero-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-xs); padding-top: var(--space-sm); }
+  .hero-metrics > div + div { padding-left: var(--space-xs); }
   .metric-val { font-size: 13px; }
   .metric-lbl { font-size: 12px; }
   .hero-actions { flex-direction: column; align-items: stretch; }
@@ -1479,31 +1540,31 @@ mark.tok-slop {
               <path class="diag-pulse diag-pulse-clear" d="M 54 120 L 466 120" />
               <path class="diag-pulse diag-pulse-blocked" d="M 54 120 L 352 120" />
               <line class="diag-gate-mark" x1="363" y1="106" x2="363" y2="134" />
-              <g class="diag-node" transform="translate(12,28)">
+              <g class="diag-node" id="diag-node-0" role="button" tabindex="0" aria-label="Inspect stage 01 Scout" onclick="inspectHeroNode(0)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();inspectHeroNode(0)}" transform="translate(12,28)">
                 <rect class="diag-node-box" width="84" height="56" rx="6" />
                 <text class="diag-node-num" x="12" y="23">01</text>
                 <text class="diag-node-lbl" x="12" y="42">Scout</text>
                 <circle class="diag-node-pin" cx="42" cy="92" r="3.5" />
               </g>
-              <g class="diag-node" transform="translate(115,28)">
+              <g class="diag-node" id="diag-node-1" role="button" tabindex="0" aria-label="Inspect stage 02 Enrich" onclick="inspectHeroNode(1)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();inspectHeroNode(1)}" transform="translate(115,28)">
                 <rect class="diag-node-box" width="84" height="56" rx="6" />
                 <text class="diag-node-num" x="12" y="23">02</text>
                 <text class="diag-node-lbl" x="12" y="42">Enrich</text>
                 <circle class="diag-node-pin" cx="42" cy="92" r="3.5" />
               </g>
-              <g class="diag-node" transform="translate(218,28)">
+              <g class="diag-node" id="diag-node-2" role="button" tabindex="0" aria-label="Inspect stage 03 Signals" onclick="inspectHeroNode(2)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();inspectHeroNode(2)}" transform="translate(218,28)">
                 <rect class="diag-node-box" width="84" height="56" rx="6" />
                 <text class="diag-node-num" x="12" y="23">03</text>
                 <text class="diag-node-lbl" x="12" y="42">Signals</text>
                 <circle class="diag-node-pin" cx="42" cy="92" r="3.5" />
               </g>
-              <g class="diag-node diag-node-critic" transform="translate(321,28)">
+              <g class="diag-node diag-node-critic" id="diag-node-3" role="button" tabindex="0" aria-label="Inspect stage 04 Critic" onclick="inspectHeroNode(3)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();inspectHeroNode(3)}" transform="translate(321,28)">
                 <rect class="diag-node-box" width="84" height="56" rx="6" />
                 <text class="diag-node-num" x="12" y="23">04</text>
                 <text class="diag-node-lbl" x="12" y="42">Critic</text>
                 <circle class="diag-node-pin" cx="42" cy="92" r="3.5" />
               </g>
-              <g class="diag-node diag-node-inbox" transform="translate(424,28)">
+              <g class="diag-node diag-node-inbox" id="diag-node-4" role="button" tabindex="0" aria-label="Inspect stage 05 Inbox" onclick="inspectHeroNode(4)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();inspectHeroNode(4)}" transform="translate(424,28)">
                 <rect class="diag-node-box" width="84" height="56" rx="6" />
                 <text class="diag-node-num" x="12" y="23">05</text>
                 <text class="diag-node-lbl" x="12" y="42">Inbox</text>
@@ -1543,47 +1604,48 @@ mark.tok-slop {
             <div class="cap-spec-row"><span class="cap-spec-key">Runtime</span><span class="cap-spec-val">Python 3.12 / FastAPI</span></div>
             <div class="cap-spec-row"><span class="cap-spec-key">Vault</span><span class="cap-spec-val">SQLite + Scrypt Auth</span></div>
             <div class="cap-spec-row"><span class="cap-spec-key">Delivery</span><span class="cap-spec-val">Gmail, M365, SMTP</span></div>
+            <div class="cap-spec-row"><span class="cap-spec-key">Contract</span><span class="cap-spec-val" id="cap-endpoint-val">GET /api/apollo/search</span></div>
           </div>
         </div>
         <div class="cap-ledger">
-          <article class="cap-row">
+          <article class="cap-row is-active">
             <div class="cap-row-main">
-              <h3>Contact Explorer</h3>
+              <h3><button type="button" class="cap-row-btn" onclick="selectCapability(0, this.closest('.cap-row'))">Contact Explorer</button></h3>
               <p>Filter seniority, status, stack</p>
             </div>
             <span class="cap-spec">Kanban</span>
           </article>
           <article class="cap-row">
             <div class="cap-row-main">
-              <h3>Waterfall Enrich</h3>
+              <h3><button type="button" class="cap-row-btn" onclick="selectCapability(1, this.closest('.cap-row'))">Waterfall Enrich</button></h3>
               <p>Profile sites, verify mailboxes</p>
             </div>
             <span class="cap-spec">SMTP probe</span>
           </article>
           <article class="cap-row">
             <div class="cap-row-main">
-              <h3>Domain Audit</h3>
+              <h3><button type="button" class="cap-row-btn" onclick="selectCapability(2, this.closest('.cap-row'))">Domain Audit</button></h3>
               <p>Audit MX, SPF, DKIM, DMARC</p>
             </div>
             <span class="cap-spec">0 to 100</span>
           </article>
           <article class="cap-row">
             <div class="cap-row-main">
-              <h3>Spintax Linter</h3>
+              <h3><button type="button" class="cap-row-btn" onclick="selectCapability(3, this.closest('.cap-row'))">Spintax Linter</button></h3>
               <p>Enforce timezones, caps, copy gates</p>
             </div>
             <span class="cap-spec">SHA256</span>
           </article>
           <article class="cap-row">
             <div class="cap-row-main">
-              <h3>Unibox CRM</h3>
+              <h3><button type="button" class="cap-row-btn" onclick="selectCapability(4, this.closest('.cap-row'))">Unibox CRM</button></h3>
               <p>Triage replies beside stages and booking</p>
             </div>
             <span class="cap-spec">Cal.com</span>
           </article>
           <article class="cap-row">
             <div class="cap-row-main">
-              <h3>Inbox Rotation</h3>
+              <h3><button type="button" class="cap-row-btn" onclick="selectCapability(5, this.closest('.cap-row'))">Inbox Rotation</button></h3>
               <p>Balance Gmail, M365, Resend, SMTP</p>
             </div>
             <span class="cap-spec">Sticky</span>
@@ -1928,17 +1990,106 @@ const STAGES = [
   }
 ];
 
+const HERO_NODE_DETAILS = [
+  {
+    status: '01 Scout active',
+    rows: [
+      { key: 'Stage', val: '01 Scout discovery', score: 'SQLite', cls: 'good' },
+      { key: 'Dedup', val: 'Domain canonicalization + ICP', score: '92 fit', cls: '' },
+      { key: 'Guard', val: 'Suppression & opt-out checked', score: 'Cleared', cls: 'good' }
+    ]
+  },
+  {
+    status: '02 Enrich verified',
+    rows: [
+      { key: 'Stage', val: '02 Waterfall mailbox probe', score: 'SMTP 250', cls: 'good' },
+      { key: 'Identity', val: 'Decision maker extracted', score: 'Owner', cls: '' },
+      { key: 'Guard', val: 'Catch-all & role addr filtered', score: 'Deliverable', cls: 'good' }
+    ]
+  },
+  {
+    status: '03 Signals captured',
+    rows: [
+      { key: 'Stage', val: '03 Primary domain signals', score: 'Fresh 1d', cls: 'good' },
+      { key: 'Evidence', val: 'Static form / hiring fact cached', score: 'Verified', cls: '' },
+      { key: 'Guard', val: 'SSRF + zero LLM fabrication', score: 'Grounded', cls: 'good' }
+    ]
+  },
+  {
+    status: '04 Critic gated',
+    rows: [
+      { key: 'Stage', val: '04 Deterministic spintax gate', score: 'SHA256', cls: 'good' },
+      { key: 'Checks', val: '0 unresolved tokens, 0 spam hits', score: '9.2 / 10', cls: 'good' },
+      { key: 'Policy', val: 'Held in Outbox when score < 7.5', score: 'Strict', cls: '' }
+    ]
+  },
+  {
+    status: '05 Inbox ready',
+    rows: [
+      { key: 'Stage', val: '05 DNS-audited delivery', score: 'Grade A', cls: 'good' },
+      { key: 'Pool', val: 'Sticky thread-to-sender routing', score: '30 / day', cls: '' },
+      { key: 'Booking', val: 'Cal.com scheduling + opt-out sync', score: 'Armed', cls: 'good' }
+    ]
+  }
+];
+
+const CAP_ENDPOINTS = [
+  'GET /api/apollo/search',
+  'POST /api/enrich/waterfall',
+  'POST /api/deliverability/audit',
+  'SHA256 Critic Gate',
+  'POST /api/webhooks/calcom',
+  'Sticky Thread Sender Pool'
+];
+
+const DNS_NOTES = {
+  MX: 'MX targets verified via live DNS lookup before queueing',
+  SPF: 'SPF authorize string checked to prevent spoofing rejections',
+  DKIM: 'DKIM selector key length and signature readiness checked',
+  DMARC: 'DMARC enforcement checked; missing _dmarc throttles daily cap',
+  DNSBL: 'Checked across 18 public IP and domain blacklists',
+  RDAP: 'Domain registration age limits warmup sends automatically',
+  'MX Pool': 'Four sender domains balanced evenly by daily quota',
+  Routing: 'Replies stay pinned to the exact mailbox that sent first'
+};
+
 let _labMode = 'leadgen';
 let _seedIdx = 0;
 
 function setShowcaseTheme(mode) {
-  if (mode === 'light') document.documentElement.setAttribute('data-theme', 'light');
+  const chosen = mode === 'light' ? 'light' : 'dark';
+  if (chosen === 'light') document.documentElement.setAttribute('data-theme', 'light');
   else document.documentElement.removeAttribute('data-theme');
-  document.getElementById('theme-btn-dark').setAttribute('aria-pressed', mode !== 'light' ? 'true' : 'false');
-  document.getElementById('theme-btn-light').setAttribute('aria-pressed', mode === 'light' ? 'true' : 'false');
+  try { localStorage.setItem('leadgen-showcase-theme', chosen); } catch { /* ignore */ }
+  document.getElementById('theme-btn-dark').setAttribute('aria-pressed', chosen !== 'light' ? 'true' : 'false');
+  document.getElementById('theme-btn-light').setAttribute('aria-pressed', chosen === 'light' ? 'true' : 'false');
+}
+
+function clearHeroNodeFocus() {
+  document.querySelectorAll('.diag-node').forEach(n => n.classList.remove('is-focus'));
+}
+
+function inspectHeroNode(idx) {
+  const d = HERO_NODE_DETAILS[idx];
+  if (!d) return;
+  clearHeroNodeFocus();
+  const node = document.getElementById('diag-node-' + idx);
+  if (node) node.classList.add('is-focus');
+  const chip = document.getElementById('trace-status');
+  if (chip) {
+    chip.textContent = d.status;
+    chip.className = 'status-chip';
+  }
+  const rowsEl = document.getElementById('trace-rows');
+  if (rowsEl) {
+    rowsEl.innerHTML = d.rows.map(r =>
+      '<div class="ledger-row"><span class="ledger-key">' + r.key + '</span><span class="ledger-val">' + r.val + '</span><span class="ledger-score ' + r.cls + '">' + r.score + '</span></div>'
+    ).join('');
+  }
 }
 
 function selectTrace(idx) {
+  clearHeroNodeFocus();
   const t = TRACE_SCENARIOS[idx] || TRACE_SCENARIOS[0];
   const el = document.getElementById('hero-specimen');
   if (el) el.setAttribute('data-trace', t.key);
@@ -1959,14 +2110,27 @@ function selectTrace(idx) {
   }
 }
 
+function selectCapability(idx, btn) {
+  document.querySelectorAll('.cap-row').forEach(r => r.classList.remove('is-active'));
+  if (btn) btn.classList.add('is-active');
+  const out = document.getElementById('cap-endpoint-val');
+  if (out) out.textContent = CAP_ENDPOINTS[idx] || CAP_ENDPOINTS[0];
+}
+
 function renderLab() {
   const list = LAB_SAMPLES[_labMode];
-  const sample = list[_labMode === 'leadgen' ? (_seedIdx % list.length) : 0];
+  const seedIdx = _seedIdx % list.length;
+  const sample = list[_labMode === 'leadgen' ? seedIdx : 0];
+  const seedHashes = ['sha256:9b4e2a', 'sha256:4c18d0', 'sha256:e721b5'];
   document.getElementById('lab-subj').textContent = sample.subj;
   document.getElementById('lab-copy').innerHTML = sample.html;
   const isSlop = _labMode !== 'leadgen';
   const toEl = document.getElementById('lab-to');
-  if (toEl) toEl.textContent = isSlop ? 'TO: {{first_name}}@example.com' : 'TO: sarah@northwinddental.com';
+  if (toEl) {
+    toEl.textContent = isSlop
+      ? 'TO: {{first_name}}@example.com  (unverified)'
+      : 'TO: sarah@northwinddental.com  (' + (seedHashes[seedIdx] || seedHashes[0]) + ')';
+  }
   const gateEl = document.getElementById('lab-gate-pill');
   if (gateEl) {
     gateEl.textContent = isSlop ? 'CRITIC: BLOCKED' : 'CRITIC: CLEARED';
@@ -2005,6 +2169,14 @@ function cycleSeed() {
   renderLab();
 }
 
+function inspectDnsRow(rec, tr) {
+  document.querySelectorAll('#sim-checks tr').forEach(r => r.classList.remove('is-row-focus'));
+  if (tr) tr.classList.add('is-row-focus');
+  const note = DNS_NOTES[rec];
+  const sum = document.getElementById('sim-summary');
+  if (note && sum) sum.textContent = note;
+}
+
 function selectSim(idx) {
   const s = SIM_SCENARIOS[idx] || SIM_SCENARIOS[1];
   [0, 1, 2].forEach(i => {
@@ -2029,7 +2201,7 @@ function selectSim(idx) {
   const numEl = document.getElementById('sim-gauge-num');
   if (numEl) numEl.textContent = String(s.score);
   document.getElementById('sim-checks').innerHTML = s.checks.map(c =>
-    '<tr><td class="dns-rec">' + c.rec + '</td><td class="dns-state ' + c.status + '"><span>' + c.state + '</span></td><td class="dns-val">' + c.val + '</td></tr>'
+    '<tr><td class="dns-rec"><button type="button" class="dns-rec-btn" onclick="inspectDnsRow(\'' + c.rec + '\', this.closest(\'tr\'))">' + c.rec + '</button></td><td class="dns-state ' + c.status + '"><span>' + c.state + '</span></td><td class="dns-val">' + c.val + '</td></tr>'
   ).join('');
 }
 
@@ -2049,7 +2221,7 @@ function selectStage(idx, btn) {
     '<h3>' + s.title + '</h3>' +
     '<p>' + s.body + '</p>' +
     '<ul class="pipe-bullets">' + s.bullets.map(b => '<li>' + b + '</li>').join('') + '</ul>' +
-    '<div class="pipe-artifact-box"><div class="pipe-artifact-head"><span>agent_cycle.json</span><span>Stage 0' + (idx + 1) + ' · ' + s.short + '</span></div><pre class="pipe-artifact"><code>' + s.payload + '</code></pre></div>';
+    '<div class="pipe-artifact-box"><div class="pipe-artifact-head"><span>agent_cycle.json</span><span>Stage 0' + (idx + 1) + ' / ' + s.short + '</span></div><pre class="pipe-artifact"><code>' + s.payload + '</code></pre></div>';
 }
 
 function updateScrollSpy() {
