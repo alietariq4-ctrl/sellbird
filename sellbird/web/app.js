@@ -550,7 +550,7 @@ async function logoutCloudSession() {
     await authFetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
   } catch { /* ignore */ }
   if (typeof clearAuthToken === 'function') clearAuthToken();
-  window.location.href = '/welcome';
+  window.location.href = '/login';
 }
 
 function openWelcomePage() {
@@ -584,7 +584,7 @@ function unlockWithToken(event) {
 async function downloadCsv(path, filename, btn) {
   if (btn) btn.disabled = true;
   try {
-    const r = await authFetch(path);
+    const r = await authFetch(path, { credentials: 'same-origin' });
     if (await lockIfRefused(r)) return;
     if (!r.ok) {
       if (!r.bodyUsed) {
@@ -1377,7 +1377,11 @@ async function loadTodayResendCard() {
   if (!badgeEl && !topPill) return;
   try {
     const data = await api('/api/settings');
-    if (!data) return;
+    if (!data) {
+      if (badgeEl) { badgeEl.className = 'badge t-waiting'; badgeEl.textContent = 'Unavailable'; }
+      if (topPill) { topPill.className = 'badge t-waiting'; topPill.textContent = 'Mailer: Offline'; }
+      return;
+    }
     const isSmtp = data.provider === 'smtp';
     const hasResend = isSmtp && (data.smtp_host || '').toLowerCase().includes('resend.com') && data.smtp_password_set;
     if (hasResend) {
@@ -1397,7 +1401,10 @@ async function loadTodayResendCard() {
       keyEl.placeholder = data.smtp_password_set ? 'Saved in .env — enter new key to replace' : 're_... (paste your Resend API key)';
     }
     updateTodaySetupSummary();
-  } catch (_) {}
+  } catch (_) {
+    if (badgeEl) { badgeEl.className = 'badge t-waiting'; badgeEl.textContent = 'Unavailable'; }
+    if (topPill) { topPill.className = 'badge t-waiting'; topPill.textContent = 'Mailer: Offline'; }
+  }
 }
 
 function fillDashboardResendSandbox() {
@@ -2177,7 +2184,7 @@ async function tagCohortContacts(button) {
     });
     const compIds = new Set(((cohortRes && cohortRes.companies) || []).map(c => c.id).filter(Boolean));
     if (!compIds.size) { showToast('No matching cohort companies found.', 'error'); return; }
-    const prospects = await api('/api/prospects');
+    const prospects = await api('/api/prospects?company_ids=' + encodeURIComponent([...compIds].join(',')));
     const matchIds = (prospects || []).filter(p => compIds.has(p.company_id)).map(p => p.id);
     if (!matchIds.length) { showToast('Matching companies have no extracted contacts yet — run Scout or Contact Extract first.', 'error'); return; }
     const bulkRes = await api('/api/prospects/bulk', {
@@ -2206,7 +2213,7 @@ async function exportCohort(button) {
   let url;
   let link;
   try {
-    const response = await authFetch('/api/cohort.csv?' + qs);
+    const response = await authFetch('/api/cohort.csv?' + qs, { credentials: 'same-origin' });
     if (await lockIfRefused(response)) throw new Error('Dashboard authorization required');
     if (!response.ok) {
       if (!response.bodyUsed) {
@@ -2856,16 +2863,19 @@ async function saveSmtp(activateProvider) {
   const imapPass = document.getElementById('imap-pass').value;
   if (imapPass) payload.IMAP_PASSWORD = imapPass;
   else if (document.getElementById('imap-same-pass').checked) payload.IMAP_PASSWORD = '';
-  await saveEnv(payload, activateProvider ? 'SMTP settings saved.' : 'SMTP credentials saved.');
+  const envOk = await saveEnv(payload, activateProvider ? 'SMTP settings saved.' : 'SMTP credentials saved.');
+  if (!envOk) return;
   if (activateProvider) {
-    try {
-      await api('/api/settings/email-provider', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({provider: 'smtp'}),
-      });
+    const provRes = await api('/api/settings/email-provider', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({provider: 'smtp'}),
+    });
+    if (provRes && provRes.success) {
       showToast('Active email provider switched to SMTP.', 'success');
-    } catch (_) {}
+    } else {
+      showToast(failMsg(provRes, 'Credentials saved, but could not switch active provider to SMTP.'), 'error');
+    }
   }
   loadSettings();
 }
@@ -2992,8 +3002,9 @@ async function saveEnv(payload, okMsg) {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify(payload)
   });
-  if (data && data.success) showToast(okMsg, 'success');
-  else showToast((data && data.message) || 'Save failed — is the dashboard still running?', 'error');
+  if (data && data.success) { showToast(okMsg, 'success'); return true; }
+  showToast((data && data.message) || 'Save failed — is the dashboard still running?', 'error');
+  return false;
 }
 
 // Secrets are only sent when typed: an empty box means "keep the saved one".
@@ -3972,12 +3983,14 @@ async function deskSave(id) {
   _outboxBusy = true;
   try {
     let data = null;
+    let httpStatus = 0;
     try {
       const r = await authFetch('/api/outbox/' + encodeURIComponent(id) + '/edit', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({subject: subject, body: body}),
       });
       if (await lockIfRefused(r)) return;
+      httpStatus = r.status;
       data = await r.json();
     } catch {}
     if (data && data.success) {
@@ -3986,7 +3999,7 @@ async function deskSave(id) {
       showToast('Saved. Still waiting for your approval.', 'success');
       await loadOutbox();
     } else {
-      showToast((data && data.message) || 'Save failed.', 'error');
+      showToast((data && data.message) || (httpStatus >= 400 ? 'Save failed (HTTP ' + httpStatus + ').' : 'Save failed.'), 'error');
     }
   } finally {
     _outboxBusy = false;
@@ -4596,7 +4609,7 @@ async function enrollCompanyContacts(pids, btn) {
     });
     if (res && res.success) {
       showToast('Staged ' + (res.queued_emails || 0) + ' email(s) for ' + (res.queued_prospects || 0) + ' contact(s) into Outbox.', (res.queued_emails || 0) > 0 ? 'success' : 'info');
-      await Promise.all([loadOutbox(), loadStats()]);
+      await Promise.all([loadOutbox(), loadFunnel()]);
       if (companyDrill && _currentCompanyIndex >= 0) showCompanyContacts(_currentCompanyIndex);
     } else {
       showToast(failMsg(res, 'Could not enroll company contacts.'), 'error');
@@ -5551,7 +5564,7 @@ async function bulkEnrollSelectedContacts(btn) {
       const msg = 'Staged ' + (res.queued_emails || 0) + ' email(s) across ' + (res.queued_prospects || 0) + ' contact(s) into Outbox' +
         (res.skipped ? ' (' + res.skipped + ' skipped — verify email first).' : '.');
       showToast(msg, (res.queued_emails || 0) > 0 ? 'success' : 'info');
-      await Promise.all([loadProspects(), loadCampaigns(), loadOutbox(), loadStats()]);
+      await Promise.all([loadProspects(), loadCampaigns(), loadOutbox(), loadFunnel()]);
     } else {
       showToast(failMsg(res, 'Could not enroll contacts in campaign.'), 'error');
     }
@@ -6032,6 +6045,8 @@ async function deleteCdNote(noteId) {
   if (res && res.success && _editingContactId) {
     await openContactDetailModal(_editingContactId);
     setContactDetailTab('notes');
+  } else {
+    showToast(failMsg(res, 'Could not delete note.'), 'error');
   }
 }
 
@@ -6087,6 +6102,9 @@ async function toggleCdTask(taskId, done) {
   if (res && res.success) {
     if (_editingContactId) { await openContactDetailModal(_editingContactId); setContactDetailTab('tasks'); }
     loadProspects();
+  } else {
+    showToast(failMsg(res, 'Could not update task.'), 'error');
+    if (_editingContactId) { await openContactDetailModal(_editingContactId); setContactDetailTab('tasks'); }
   }
 }
 
@@ -6095,6 +6113,8 @@ async function deleteCdTask(taskId) {
   if (res && res.success) {
     if (_editingContactId) { await openContactDetailModal(_editingContactId); setContactDetailTab('tasks'); }
     loadProspects();
+  } else {
+    showToast(failMsg(res, 'Could not delete task.'), 'error');
   }
 }
 
@@ -6108,6 +6128,9 @@ async function toggleCdListMember(listId, add) {
   if (res && res.success) {
     await Promise.all([openContactDetailModal(_editingContactId), loadProspects()]);
     setContactDetailTab('lists');
+  } else {
+    showToast(failMsg(res, 'Could not update list membership.'), 'error');
+    if (_editingContactId) { await openContactDetailModal(_editingContactId); setContactDetailTab('lists'); }
   }
 }
 
@@ -6397,12 +6420,21 @@ async function toggleLmsMainTask(taskId, done) {
   const res = await api('/api/lms/tasks/' + encodeURIComponent(taskId), {
     method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({status: done ? 'done' : 'open'}),
   });
-  if (res && res.success) await Promise.all([loadLmsTasksView(), loadProspects()]);
+  if (res && res.success) {
+    await Promise.all([loadLmsTasksView(), loadProspects()]);
+  } else {
+    showToast(failMsg(res, 'Could not update task.'), 'error');
+    await loadLmsTasksView();
+  }
 }
 
 async function deleteLmsMainTask(taskId) {
   const res = await api('/api/lms/tasks/' + encodeURIComponent(taskId), { method: 'DELETE' });
-  if (res && res.success) await Promise.all([loadLmsTasksView(), loadProspects()]);
+  if (res && res.success) {
+    await Promise.all([loadLmsTasksView(), loadProspects()]);
+  } else {
+    showToast(failMsg(res, 'Could not delete task.'), 'error');
+  }
 }
 
 async function loadLmsListsAndDedupView() {
@@ -7593,13 +7625,18 @@ async function submitCampaignBuilder(alsoLaunch, btn) {
       return;
     }
     const cid = res.id || _campaignBuilder.id;
+    let poolWarning = '';
     if (cid && inboxBoxes.length) {
-      await api('/api/campaigns/' + encodeURIComponent(cid) + '/inboxes', {
+      const poolRes = await api('/api/campaigns/' + encodeURIComponent(cid) + '/inboxes', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({ inboxes: selectedInboxes }),
       });
+      if (!poolRes || poolRes.success === false) {
+        poolWarning = ' ' + failMsg(poolRes, 'Sender inbox assignment failed.');
+      }
     }
+    if (poolWarning) showToast('Campaign saved with warning:' + poolWarning, 'error');
     if (alsoLaunch && cid) {
       const lres = await api('/api/campaigns/' + encodeURIComponent(cid) + '/launch', {
         method: 'POST',
@@ -8690,7 +8727,7 @@ async function loadInboxes() {
       : '';
     const sub = [ib.name, ib.main ? 'Main mailbox' : (INBOX_KINDS[ib.provider === 'google' ? 'gmail' : ib.provider] || [ib.provider])[0]]
       .filter(Boolean).join(' · ');
-    const toggleBtn = (ib.state === 'sending' || ib.state === 'paused')
+    const toggleBtn = (!ib.main && (ib.state === 'sending' || ib.state === 'paused'))
       ? '<button type="button" class="btn btn-ghost btn-sm" onclick="event.stopPropagation();toggleInboxQuick(' + jsq(ib.id) + ',' + jsq(ib.state) + ',this)">' + (ib.state === 'paused' ? 'Resume' : 'Pause') + '</button>'
       : '';
     html += '<div class="inbox-row-shell">' +
@@ -9078,13 +9115,22 @@ function renderActivity() {
 
 async function initCloudSession() {
   try {
-    const r = await authFetch('/api/auth/status', { credentials: 'same-origin' });
+    let r = await authFetch('/api/auth/status', { credentials: 'same-origin' });
     if (!r || !r.ok) {
       if (r && !r.bodyUsed && typeof r.text === 'function') await r.text().catch(() => {});
       return true;
     }
-    const st = await r.json().catch(() => null);
+    let st = await r.json().catch(() => null);
     if (!st || st.mode !== 'cloud') return true;
+    // Clear stale/revoked Bearer token if browser still holds a valid HttpOnly cookie session.
+    if (!st.authenticated && typeof authToken === 'function' && authToken()) {
+      if (typeof clearAuthToken === 'function') clearAuthToken();
+      const r2 = await authFetch('/api/auth/status', { credentials: 'same-origin' });
+      if (r2 && r2.ok) {
+        const st2 = await r2.json().catch(() => null);
+        if (st2 && st2.mode === 'cloud') st = st2;
+      }
+    }
     _cloudAuthState = st;
     if (!st.authenticated) {
       showCloudAuthScreen(st);
@@ -9105,7 +9151,11 @@ async function loadAccountSettings() {
   const sum = document.getElementById('account-profile-summary');
   const teamCard = document.getElementById('settings-team-card');
   const me = await api('/api/auth/me');
-  if (!me || !me.user) return;
+  if (!me || !me.user) {
+    if (sum) sum.textContent = 'Could not load signed-in account details.';
+    if (teamCard) teamCard.style.display = 'none';
+    return;
+  }
   if (sum) sum.textContent = (me.user.name || '') + ' (' + (me.user.email || '') + ') · Role: ' + (me.user.role || 'member');
   if (teamCard) {
     teamCard.style.display = me.user.role === 'admin' ? '' : 'none';
@@ -9117,7 +9167,11 @@ async function loadTeamMembers() {
   const list = document.getElementById('team-members-list');
   if (!list) return;
   const data = await api('/api/auth/users');
-  const users = (data && data.users) || [];
+  if (!data || data.error || data.success === false) {
+    list.innerHTML = '<p class="hint">Could not load workspace members.</p>';
+    return;
+  }
+  const users = data.users || [];
   if (!users.length) {
     list.innerHTML = '<p class="hint">No workspace members found.</p>';
     return;
@@ -9138,21 +9192,26 @@ async function changeAccountPassword(event) {
   const newEl = document.getElementById('acc-new-pw');
   const current_password = curEl?.value || '';
   const new_password = newEl?.value || '';
-  const r = await authFetch('/api/auth/change-password', {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ current_password, new_password }),
-  });
-  const data = await r.json().catch(() => null);
-  if (!r.ok || !data || !data.success) {
-    showToast((data && data.message) || 'Password update failed.', 'error');
-    return;
+  try {
+    const r = await authFetch('/api/auth/change-password', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ current_password, new_password }),
+    });
+    if (await lockIfRefused(r)) return;
+    const data = await r.json().catch(() => null);
+    if (!r.ok || !data || !data.success) {
+      showToast((data && data.message) || 'Password update failed.', 'error');
+      return;
+    }
+    if (data.token && typeof setAuthToken === 'function') setAuthToken(data.token);
+    if (curEl) curEl.value = '';
+    if (newEl) newEl.value = '';
+    showToast('Password updated.', 'success');
+  } catch {
+    showToast('Could not reach the server to update password.', 'error');
   }
-  if (data.token && typeof setAuthToken === 'function') setAuthToken(data.token);
-  if (curEl) curEl.value = '';
-  if (newEl) newEl.value = '';
-  showToast('Password updated.', 'success');
 }
 
 async function createTeamMember(event) {
@@ -9829,7 +9888,15 @@ async function useProposedOffer() {
 }
 
 async function dismissProposedOffer() {
-  await api('/api/offer/propose', {method: 'DELETE'});
+  const res = await api('/api/offer/propose', {method: 'DELETE'});
+  if (res && res.success === false) {
+    showToast(failMsg(res, 'Could not dismiss proposed offer.'), 'error');
+    return;
+  }
+  if (res === null) {
+    showToast('Could not reach the server to dismiss the offer.', 'error');
+    return;
+  }
   loadCompany();
 }
 
@@ -9968,8 +10035,12 @@ async function fetchRowModels(btn, refresh) {
       menu.innerHTML = renderPickerMenuHtml(res.models || [], '');
       menu.classList.add('open');
     }
-    const label = res.source === 'live' ? (res.models || []).length + ' live models for ' + prov : (res.warning || 'Showing curated fallback for ' + prov);
-    showToast(label, res.ok ? 'success' : 'info');
+    if (res.error || (!res.ok && res.message && !res.warning && !(res.models || []).length)) {
+      showToast(res.error || res.message || ('Could not fetch models for ' + prov), 'error');
+    } else {
+      const label = res.source === 'live' ? (res.models || []).length + ' live models for ' + prov : (res.warning || 'Showing curated fallback for ' + prov);
+      showToast(label, res.ok ? 'success' : 'info');
+    }
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = 'Fetch'; }
   }
@@ -9985,6 +10056,7 @@ async function fetchAllBrainModels(btn) {
   if (btn) { btn.disabled = true; btn.textContent = 'Fetching…'; }
   try {
     let liveTotal = 0;
+    let errCount = 0;
     const seen = new Set();
     for (const t of targets) {
       const k = modelCacheKey(t.prov, t.url);
@@ -9992,8 +10064,15 @@ async function fetchAllBrainModels(btn) {
       seen.add(k);
       const res = await fetchModelsForProvider(t.prov, t.url, t.env, true);
       if (res && res.ok) liveTotal += (res.models || []).length;
+      else if (res && res.error) errCount++;
     }
-    showToast(liveTotal ? 'Fetched ' + liveTotal + ' live models across active chain providers.' : 'Refreshed curated provider catalogs (add API keys for live catalogs).', liveTotal ? 'success' : 'info');
+    if (liveTotal) {
+      showToast('Fetched ' + liveTotal + ' live models across active chain providers.', 'success');
+    } else if (errCount && errCount >= seen.size) {
+      showToast('Failed to fetch models — check provider connectivity.', 'error');
+    } else {
+      showToast('Refreshed curated provider catalogs (add API keys for live catalogs).', 'info');
+    }
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = 'Fetch All Active Models'; }
   }

@@ -1672,10 +1672,10 @@ async def start_sellbird():
 
     async with _sellbird_lock:
         if _check_sellbird_pid():
-            return {"success": False, "message": "Sellbird is already running."}
+            return {"success": False, "message": "LeadGen is already running."}
         if _sellbird_needs_setup():
             return {"success": False,
-                    "message": "Sellbird isn't set up yet. Run `sellbird setup` in a terminal first."}
+                    "message": "LeadGen isn't set up yet. Run `leadgen setup` (`sellbird setup`) in a terminal first."}
 
         data_dir = _data_dir()
         log_file = _log_file()
@@ -1723,8 +1723,8 @@ async def start_sellbird():
                 # Child holds its own copies of the fds; don't leak ours.
                 log_handle.close()
         except Exception as e:
-            logger.warning("Failed to start Sellbird: %s", e)
-            return {"success": False, "message": f"Failed to start Sellbird: {e}"}
+            logger.warning("Failed to start LeadGen: %s", e)
+            return {"success": False, "message": f"Failed to start LeadGen: {e}"}
 
         # Wait briefly and verify the child didn't exit immediately on startup.
         await asyncio.sleep(0.35)
@@ -1734,7 +1734,7 @@ async def start_sellbird():
             _sellbird_process_new_group = False
             _sellbird_started_at = None
             return {"success": False,
-                    "message": f"Sellbird exited immediately (code {rc}). Check the logs."}
+                    "message": f"LeadGen exited immediately (code {rc}). Check the logs."}
 
         try:
             setattr(proc, "_sellbird_new_group", new_group)
@@ -1757,7 +1757,7 @@ async def stop_sellbird():
 
     pid = _check_sellbird_pid()
     if not pid:
-        return {"success": False, "message": "Sellbird is not running."}
+        return {"success": False, "message": "LeadGen is not running."}
 
     own = _sellbird_process if _sellbird_process and _sellbird_process.pid == pid else None
 
@@ -1833,7 +1833,7 @@ async def stop_sellbird():
     if alive():
         # Started by another user, or from an elevated terminal on Windows.
         return {"success": False,
-                "message": f"Couldn't stop Sellbird (pid {pid}). Stop it where it was started."}
+                "message": f"Couldn't stop LeadGen (pid {pid}). Stop it where it was started."}
 
     _sellbird_process = None
     _sellbird_process_new_group = False
@@ -2267,8 +2267,16 @@ async def get_usage():
 
 
 @app.get("/api/prospects")
-async def get_prospects(prospect_id: str = ""):
-    rows = await query_db("SELECT * FROM prospects ORDER BY created_at DESC LIMIT 200")
+async def get_prospects(prospect_id: str = "", company_ids: str = ""):
+    cids = [c.strip() for c in (company_ids or "").split(",") if c.strip()][:200]
+    if cids:
+        placeholders = ", ".join("?" for _ in cids)
+        rows = await query_db(
+            f"SELECT * FROM prospects WHERE company_id IN ({placeholders}) ORDER BY created_at DESC",
+            tuple(cids),
+        )
+    else:
+        rows = await query_db("SELECT * FROM prospects ORDER BY created_at DESC LIMIT 200")
     pid = (prospect_id or "").strip()
     if pid and all(r.get("id") != pid for r in rows):
         extra = await query_db("SELECT * FROM prospects WHERE id = ?", (pid,))
@@ -2640,7 +2648,7 @@ async def create_prospect(request: Request):
     industry = str(body.get("industry") or "").strip()
     location = str(body.get("location") or "").strip()
     email_status = str(body.get("email_status") or "verified").strip().lower()
-    if email_status not in ("verified", "risky", "guess", "invalid"):
+    if email_status not in ("verified", "risky", "guess", "invalid", "unknown"):
         email_status = "verified"
     raw_tags = body.get("tags")
     if isinstance(raw_tags, list):
@@ -2870,7 +2878,7 @@ async def update_prospect_api(prospect_id: str, request: Request):
             return JSONResponse({"success": False, "message": f"{new_email} is on the suppression list."}, status_code=409)
 
     email_status = str(body.get("email_status") or existing.email_status or "verified").strip().lower()
-    if email_status not in ("verified", "risky", "guess", "invalid"):
+    if email_status not in ("verified", "risky", "guess", "invalid", "unknown"):
         email_status = existing.email_status or "verified"
 
     requested_status = str(body.get("status") or "").strip().lower() if "status" in body else ""
@@ -3505,11 +3513,36 @@ def _save_compliance_settings(body: dict) -> dict:
 
     target = _offer_config_file()
     if not target.exists():
-        raise ValueError(f"Config file {target.name} does not exist yet.")
-    raw = read_user_text(target)
-    doc = yaml.safe_load(raw) or {}
-    if not isinstance(doc, dict):
-        raise ValueError(f"{target.name} must contain a YAML mapping.")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        raw = ""
+        doc = {
+            "persona": {
+                "name": "",
+                "company": "",
+                "role": "",
+                "email": "",
+                "linkedin": "",
+                "tone": "direct",
+            },
+            "product": {
+                "name": "",
+                "description": "",
+                "pricing": "",
+                "key_benefits": [],
+                "objection_responses": {},
+            },
+            "icp": {
+                "industries": [],
+                "company_size": "",
+                "titles": [],
+                "geography": [],
+            },
+        }
+    else:
+        raw = read_user_text(target)
+        doc = yaml.safe_load(raw) or {}
+        if not isinstance(doc, dict):
+            raise ValueError(f"{target.name} must contain a YAML mapping.")
 
     comp_sec = dict(doc.get("compliance") or {})
     channels_sec = dict(doc.get("channels") or {})
@@ -3650,7 +3683,8 @@ def _save_compliance_settings(body: dict) -> dict:
         msg = err.get("msg", "Invalid configuration.")
         raise ValueError(f"{loc}: {msg}" if loc else msg) from exc
 
-    target.with_name(target.name + ".bak").write_text(raw, encoding="utf-8")
+    if raw:
+        target.with_name(target.name + ".bak").write_text(raw, encoding="utf-8")
     _write_yaml_atomic(target, doc)
     return _compliance_settings_payload(validated)
 
@@ -3662,6 +3696,9 @@ async def get_compliance_settings():
         cfg = _load_active_sellbird_config()
         return _compliance_settings_payload(cfg)
     except Exception as e:
+        from sellbird.config import ConfigFileNotFoundError
+        if isinstance(e, ConfigFileNotFoundError):
+            return _compliance_settings_payload(None)
         return JSONResponse({"error": f"Couldn't read your config: {e}"}, status_code=500)
 
 
@@ -4321,7 +4358,7 @@ async def mark_prospect_sent(prospect_id: str, request: Request):
             await state.set_setting(key, current)
             if prospect_id in await _sellbird_committed_ids():
                 await state.delete_setting(key)
-                return _refuse("Sellbird has already approved or sent an email to this person. "
+                return _refuse("LeadGen has already approved or sent an email to this person. "
                                "Check the Outbox.")
             await state.update_prospect_status(prospect_id, "contacted")
             # Anything Sellbird had queued for them must not go out as well.
@@ -6618,13 +6655,13 @@ async def get_today():
             prov = brain.get("provider")
             who = ("Codex" if prov == "codex"
                    else "AI Router" if prov in ("openrouter", "openai_compat")
-                   else "Sellbird's model")
+                   else "LeadGen's model")
             items.append({
                 "key": "brain-paused", "tone": "bad",
-                "title": f"{who} is paused, so Sellbird is waiting",
+                "title": f"{who} is paused, so LeadGen is waiting",
                 "detail": (str(brain.get("reason") or "It can't be used right now.")[:300] +
-                           " Replies and queued emails are untouched; Sellbird resumes "
-                           "once it's fixed. sellbird status --check says what's wrong."),
+                           " Replies and queued emails are untouched; LeadGen resumes "
+                           "once it's fixed. leadgen status --check says what's wrong."),
                 "action": "Open the log", "tab": "controls",
             })
 
@@ -6633,9 +6670,9 @@ async def get_today():
         if rules_problem:
             items.append({
                 "key": "email-rules", "tone": "bad",
-                "title": "Sellbird isn't writing emails: your email rules can't be used",
+                "title": "LeadGen isn't writing emails: your email rules can't be used",
                 "detail": (f"{rules_problem}. Fix the file, or clear writer.email_rules "
-                           "to use Sellbird's built-in rules."),
+                           "to use LeadGen's built-in rules."),
                 "action": "Open the log", "tab": "controls",
             })
 

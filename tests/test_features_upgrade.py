@@ -322,6 +322,81 @@ def test_html_and_css_feature_upgrades():
     assert "justify-content: flex-start" in css
     assert "margin: 0 calc(-1 * var(--sp-4))" not in css
 
+    # Regression check: enrollment helpers use loadFunnel (no ReferenceError loadStats) & CSV uses same-origin cookies
+    app_js = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+    assert "loadStats(" not in app_js
+    assert "loadFunnel()" in app_js
+    assert "company_ids=" in app_js
+
+
+def test_prospect_unknown_status_company_ids_filter_and_uninitialized_compliance(tmp_path, monkeypatch):
+    (tmp_path / "data").mkdir()
+    db = tmp_path / "data" / "sellbird.db"
+    env_file = tmp_path / ".env"
+    missing_cfg = tmp_path / "sellbird.yaml"  # Intentionally absent (fresh workspace)
+
+    monkeypatch.setattr(dash, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(dash, "ENV_FILE", env_file)
+    monkeypatch.setattr(dash, "CONFIG_FILE", missing_cfg)
+    monkeypatch.setattr(dash, "DB_PATH", db)
+    monkeypatch.setattr(dash, "PID_FILE", tmp_path / "data" / "sellbird.pid")
+    monkeypatch.setattr(dash, "LOG_FILE", tmp_path / "data" / "sellbird.log")
+    monkeypatch.setattr(dash, "_resolve_config_file", lambda: missing_cfg)
+    dash.token_store.configure(tmp_path / "data" / "dashboard-token")
+    asyncio.run(StateManager(db_path=str(db)).init_db())
+
+    client = TestClient(dash.app, base_url=ORIGIN, headers={"Authorization": f"Bearer {dash.token_store.get()}"})
+
+    # 1. Compliance GET/POST works even before sellbird.yaml exists
+    g0 = client.get("/api/settings/compliance")
+    assert g0.status_code == 200, g0.text
+    p0 = client.post("/api/settings/compliance", json={"daily_limit": 42, "require_approval": False})
+    assert p0.status_code == 200, p0.text
+    assert p0.json()["daily_limit"] == 42
+    assert (tmp_path / "sellbird.local.yaml").exists()
+    assert client.get("/api/settings/compliance").json()["daily_limit"] == 42
+
+    # 2. email_status='unknown' persists on POST create & PATCH update
+    created = client.post(
+        "/api/prospects",
+        json={
+            "first_name": "Alex",
+            "last_name": "Rivera",
+            "email": "alex@rivera.example",
+            "email_status": "unknown",
+            "company": "Rivera Co",
+        },
+    )
+    assert created.status_code == 200, created.text
+    pid = created.json()["prospect"]["id"]
+    assert created.json()["prospect"]["email_status"] == "unknown"
+
+    patched = client.patch(f"/api/prospects/{pid}", json={"email_status": "unknown", "title": "VP Growth"})
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["prospect"]["email_status"] == "unknown"
+
+    # 3. GET /api/prospects?company_ids=... returns contacts beyond newest 200 rows
+    with sqlite3.connect(db) as conn:
+        conn.execute("INSERT INTO companies (id, name, domain) VALUES ('c_target', 'TargetCo', 'target.example')")
+        conn.execute("INSERT INTO companies (id, name, domain) VALUES ('c_other', 'OtherCo', 'other.example')")
+        conn.execute(
+            "INSERT INTO prospects (id, company_id, first_name, email, email_status, status, created_at) "
+            "VALUES ('p_old_target', 'c_target', 'OldTarget', 'old@target.example', 'verified', 'new', datetime('2020-01-01'))"
+        )
+        for i in range(210):
+            conn.execute(
+                "INSERT INTO prospects (id, company_id, first_name, email, email_status, status, created_at) "
+                "VALUES (?, 'c_other', ?, ?, 'verified', 'new', datetime('2026-06-01', ?))",
+                (f"p_other_{i}", f"Other{i}", f"o{i}@other.example", f"+{i} minutes"),
+            )
+        conn.commit()
+
+    filtered = client.get("/api/prospects?company_ids=c_target")
+    assert filtered.status_code == 200
+    ids = [r["id"] for r in filtered.json()]
+    assert "p_old_target" in ids
+    assert all(r["company_id"] == "c_target" for r in filtered.json())
+
 
 def test_upgrade_js_runtime_in_node():
     node = shutil.which("node")

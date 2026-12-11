@@ -33,6 +33,15 @@ router = APIRouter()
 MAIN_PATH = "main"
 
 
+def _is_cloud_or_hosted() -> bool:
+    """True when running in headless Cloud SaaS or hosted mode without a local browser."""
+    from sellbird import dashboard
+    from sellbird.workspace_home import current_home
+    if hasattr(dashboard, "is_cloud_env") and dashboard.is_cloud_env():
+        return True
+    return bool(getattr(current_home(), "hosted", False))
+
+
 def _refuse(message: str, code: int = 400):
     return JSONResponse({"success": False, "message": message}, status_code=code)
 
@@ -289,7 +298,7 @@ def _connect_problem(kind: str, env) -> str:
     if kind == "gmail":
         client_id = (getattr(env, "gmail_client_id", "") or "").strip()
         if not client_id or not (getattr(env, "gmail_client_secret", "") or "").strip():
-            return ("Google sign-in isn't set up yet. Sellbird signs in to Gmail through "
+            return ("Google sign-in isn't set up yet. LeadGen signs in to Gmail through "
                     "your own Google OAuth client, so it needs its Client ID and secret first.")
         if not _GOOGLE_CLIENT_ID.match(client_id):
             return ("The Google Client ID in Settings isn't a real one. It looks like "
@@ -298,7 +307,7 @@ def _connect_problem(kind: str, env) -> str:
     if kind == "microsoft":
         client_id = (getattr(env, "m365_client_id", "") or "").strip()
         if not client_id:
-            return ("Microsoft sign-in isn't set up yet. Sellbird signs in through your own "
+            return ("Microsoft sign-in isn't set up yet. LeadGen signs in through your own "
                     "Microsoft app registration, so it needs its Application (client) ID first.")
         if not _GUID.match(client_id):
             return ("The Microsoft Application (client) ID in Settings isn't a real one. It "
@@ -413,10 +422,16 @@ async def connect_main_mailbox():
     global _connect_task
     from pydantic import ValidationError
     from sellbird.config import ConfigError
+    if _is_cloud_or_hosted():
+        return _refuse(
+            "Browser OAuth sign-in requires running LeadGen locally on your computer. "
+            "Configure Resend or SMTP in Settings on a cloud server.",
+            400,
+        )
     try:
         config, env = _config_env()
     except (ConfigError, ValidationError) as e:
-        return _refuse(f"Fix your Sellbird configuration first: {e}", 400)
+        return _refuse(f"Fix your LeadGen configuration first: {e}", 400)
     provider = (config.channels.email.provider or "").strip().lower()
     if provider not in ("gmail", "microsoft"):
         return _refuse("The main mailbox signs in with a browser only for Gmail or "
@@ -441,11 +456,17 @@ async def connect_inbox(kind: str, request: Request):
     from sellbird.config import ConfigError
     if kind not in ("gmail", "microsoft", "smtp"):
         return _refuse("Connect gmail, microsoft or smtp.", 404)
+    if kind in ("gmail", "microsoft") and _is_cloud_or_hosted():
+        return _refuse(
+            "Browser OAuth sign-in requires running LeadGen locally on your computer. "
+            "Use SMTP to connect an inbox from a cloud deployment.",
+            400,
+        )
     body = await _body(request)
     try:
         config, env = _config_env()
     except (ConfigError, ValidationError) as e:
-        return _refuse(f"Fix your Sellbird configuration first: {e}", 400)
+        return _refuse(f"Fix your LeadGen configuration first: {e}", 400)
     try:
         check_provider_allows_inboxes(config)
         address, name, warmup = _connect_fields(body)

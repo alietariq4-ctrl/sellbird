@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import os
@@ -572,7 +573,55 @@ class CloudGuard:
         )
         if not webhook:
             origins = headers.get("origin", [])
-            allowed_origins = {f"http://{host_header}", f"https://{host_header}"}
+            allowed_origins: set[str] = set()
+            if host_header:
+                allowed_origins.update((f"http://{host_header}", f"https://{host_header}"))
+            configured_hosts: set[str] = set(self.allowed_hosts)
+            for env_key in (
+                "PUBLIC_URL",
+                "LEADGEN_PUBLIC_URL",
+                "SELLBIRD_PUBLIC_URL",
+                "COOLIFY_FQDN",
+                "RAILWAY_PUBLIC_DOMAIN",
+                "RENDER_EXTERNAL_HOSTNAME",
+            ):
+                raw_val = (os.getenv(env_key) or "").strip()
+                if not raw_val:
+                    continue
+                for item in raw_val.split(","):
+                    item = item.strip()
+                    if not item:
+                        continue
+                    parsed = urlparse(item if "://" in item else f"https://{item}")
+                    h = (parsed.netloc or "").strip().lower()
+                    if h:
+                        configured_hosts.add(h)
+                        configured_hosts.add(h.split(":", 1)[0])
+            fly_app = (os.getenv("FLY_APP_NAME") or "").strip().lower()
+            if fly_app:
+                configured_hosts.add(f"{fly_app}.fly.dev")
+            for h in configured_hosts:
+                allowed_origins.update((f"http://{h}", f"https://{h}"))
+
+            # Accept X-Forwarded-Host when it matches a configured public host OR
+            # when the direct peer connection came through a private/loopback reverse proxy.
+            xf_raw = (headers.get("x-forwarded-host", [""])[0] or "").split(",", 1)[0].strip().lower()
+            if xf_raw and re.fullmatch(r"[a-z0-9.\-:\[\]]+", xf_raw):
+                xf_name = xf_raw.split(":", 1)[0]
+                trusted_proxy = False
+                if xf_raw in configured_hosts or xf_name in configured_hosts:
+                    trusted_proxy = True
+                elif self.allow_any_host:
+                    client = scope.get("client")
+                    peer_ip = str(client[0]) if isinstance(client, (tuple, list)) and client else ""
+                    try:
+                        addr = ipaddress.ip_address(peer_ip)
+                        trusted_proxy = addr.is_loopback or addr.is_private
+                    except ValueError:
+                        trusted_proxy = False
+                if trusted_proxy:
+                    allowed_origins.update((f"http://{xf_raw}", f"https://{xf_raw}"))
+
             if origins and (len(origins) != 1 or origins[0].lower() not in allowed_origins):
                 if not navigation:
                     return await deny(403, "cross_origin", "Cross-origin requests are refused.")

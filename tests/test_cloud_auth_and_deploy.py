@@ -279,3 +279,115 @@ def test_dockerfile_dockerignore_and_cloud_env_detection(monkeypatch):
     monkeypatch.delenv("LEADGEN_CLOUD", raising=False)
     monkeypatch.setenv("RAILWAY_ENVIRONMENT", "production")
     assert dash.is_cloud_env() is True
+
+
+def test_cloud_reverse_proxy_origin_and_cloud_oauth_guard(tmp_path, monkeypatch):
+    (tmp_path / "data").mkdir(parents=True, exist_ok=True)
+    db = tmp_path / "data" / "sellbird.db"
+    env_file = tmp_path / ".env"
+    env_file.write_text("GEMINI_API_KEY=AIza-cloud-test\n", encoding="utf-8")
+    cfg_file = tmp_path / "sellbird.yaml"
+    cfg_file.write_text(
+        "persona:\n  name: Ali\n  company: Acme\n  role: Founder\n  email: ali@acme.example\n"
+        "  linkedin: https://linkedin.com/in/ali\n  tone: direct\n"
+        "product:\n  name: Widget\n  description: Desc\n  pricing: $99\n"
+        "  key_benefits: [Fast]\n  objection_responses: {}\n"
+        "icp:\n  industries: [SaaS]\n  company_size: 10-50\n  titles: [CEO]\n  geography: [US]\n"
+        "channels:\n  email:\n    provider: smtp\n",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(dash, "ENV_FILE", env_file)
+    monkeypatch.setattr(dash, "CONFIG_FILE", cfg_file)
+    monkeypatch.setattr(dash, "_resolve_config_file", lambda: cfg_file)
+    monkeypatch.setattr(dash, "DB_PATH", db)
+    monkeypatch.setattr(dash, "PID_FILE", tmp_path / "data" / "sellbird.pid")
+    monkeypatch.setattr(dash, "LOG_FILE", tmp_path / "data" / "sellbird.log")
+    dash.token_store.configure(tmp_path / "data" / "dashboard-token")
+    dash.agent_token_store.configure(tmp_path / "data" / "agent-token")
+    cloud_auth._auth_attempts.clear()
+
+    monkeypatch.setenv("LEADGEN_CLOUD", "1")
+    monkeypatch.setenv("PUBLIC_URL", "https://leadgen.inspiretechnology.org")
+
+    cloud_app = dash.build_cloud_app(allow_any_host=True)
+    with TestClient(cloud_app, base_url="http://leadgen-internal:5555") as client:
+        # 1. PUBLIC_URL Origin allowed even when proxy rewrites Host to internal name
+        reg = client.post(
+            "/api/auth/register",
+            json={"name": "Admin", "email": "admin@inspiretechnology.org", "password": "StrongPassword123!"},
+            headers={"Origin": "https://leadgen.inspiretechnology.org", "X-Forwarded-Proto": "https"},
+        )
+        assert reg.status_code == 201, reg.text
+
+        # 2. Untrusted spoofed X-Forwarded-Host must NOT bypass Origin check
+        spoofed = client.get(
+            "/api/companies",
+            headers={"Origin": "https://evil.example", "X-Forwarded-Host": "evil.example"},
+        )
+        assert spoofed.status_code == 403
+
+        # 3. Cloud/headless mode refuses local browser OAuth connects cleanly
+        tok = reg.json()["token"]
+        headers = {"Authorization": f"Bearer {tok}", "Origin": "https://leadgen.inspiretechnology.org"}
+        r_main = client.post("/api/inboxes/main/connect", headers=headers)
+        assert r_main.status_code == 400
+        assert "Browser OAuth sign-in requires running LeadGen locally" in r_main.json()["message"]
+
+        r_gmail = client.post(
+            "/api/inboxes/connect/gmail",
+            json={"address": "sales@inspiretechnology.org"},
+            headers=headers,
+        )
+        assert r_gmail.status_code == 400
+        assert "Browser OAuth sign-in requires running LeadGen locally" in r_gmail.json()["message"]
+
+        r_ms = client.post(
+            "/api/inboxes/connect/microsoft",
+            json={"address": "sales@inspiretechnology.org"},
+            headers=headers,
+        )
+        assert r_ms.status_code == 400
+        assert "Browser OAuth sign-in requires running LeadGen locally" in r_ms.json()["message"]
+
+    # 4. Private reverse-proxy peer IP (Docker bridge) forwarding X-Forwarded-Host + matching Origin is accepted
+    reached = {"ok": False}
+
+    async def inner(scope, receive, send):
+        reached["ok"] = True
+        body = b'{"ok":true}'
+        await send({
+            "type": "http.response.start",
+            "status": 200,
+            "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())],
+        })
+        await send({"type": "http.response.body", "body": body})
+
+    guard = cloud_auth.CloudGuard(
+        inner,
+        store=dash.token_store,
+        db_path_getter=lambda: db,
+        allow_any_host=True,
+    )
+    sent = []
+
+    async def capture_send(msg):
+        sent.append(msg)
+
+    async def empty_receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/health",
+        "client": ("172.18.0.5", 43210),
+        "headers": [
+            (b"host", b"app:5555"),
+            (b"x-forwarded-host", b"proxy.example"),
+            (b"origin", b"https://proxy.example"),
+        ],
+    }
+    asyncio.run(guard(scope, empty_receive, capture_send))
+    assert reached["ok"] is True
+    assert sent[0]["status"] == 200
