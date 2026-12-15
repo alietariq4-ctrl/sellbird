@@ -9,6 +9,8 @@ services:
         value: "5555"
       - key: LEADGEN_CLOUD
         value: "1"
+      - key: LEADGEN_CLOUD_DATA_STATE
+        value: "1"
       - key: LEADGEN_ALLOW_SIGNUP
         value: "false"
       - key: LEADGEN_ADMIN_EMAIL

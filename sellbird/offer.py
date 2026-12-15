@@ -145,22 +145,27 @@ async def preview_email(brain, state, config, entry: str) -> dict:
             "subject": draft["subject"], "body": draft["body"]}
 
 
+import threading
+_YAML_WRITE_LOCK = threading.Lock()
+
+
 def save_offer(config_file: Path, entry: str, ideas: list[str] | None = None) -> Path:
     """Write ``entry`` (and the ideas, when given) to product.offer in the
     config file. Keeps a .bak of the file as it was."""
     entry = " ".join(str(entry or "").split())[:MAX_OFFER_CHARS]
-    raw = read_user_text(config_file)
-    data = yaml.safe_load(raw) or {}
-    product = data.setdefault("product", {})
-    offer = product.setdefault("offer", {})
-    if not isinstance(offer, dict):
-        offer = product["offer"] = {}
-    offer["entry"] = entry
-    if ideas is not None:
-        offer["entry_ideas"] = [" ".join(str(i).split())[:MAX_OFFER_CHARS] for i in ideas if str(i).strip()][:8]
-    config_file.with_name(config_file.name + ".bak").write_text(raw, encoding="utf-8")
-    config_file.write_text(yaml.safe_dump(data, default_flow_style=False, sort_keys=False,
-                                          allow_unicode=True), encoding="utf-8")
+    with _YAML_WRITE_LOCK:
+        raw = read_user_text(config_file)
+        data = yaml.safe_load(raw) or {}
+        product = data.setdefault("product", {})
+        offer = product.setdefault("offer", {})
+        if not isinstance(offer, dict):
+            offer = product["offer"] = {}
+        offer["entry"] = entry
+        if ideas is not None:
+            offer["entry_ideas"] = [" ".join(str(i).split())[:MAX_OFFER_CHARS] for i in ideas if str(i).strip()][:8]
+        config_file.with_name(config_file.name + ".bak").write_text(raw, encoding="utf-8")
+        config_file.write_text(yaml.safe_dump(data, default_flow_style=False, sort_keys=False,
+                                              allow_unicode=True), encoding="utf-8")
     return config_file
 
 
@@ -234,16 +239,17 @@ def save_company(config_file: Path, section: str, fields: dict) -> dict:
     for key in ("name", "description"):
         if section == "product" and key in cleaned and not cleaned[key]:
             raise ValueError(f"the product {key} can't be empty")
-    raw = read_user_text(config_file)
-    data = yaml.safe_load(raw) or {}
-    if section == "offer":
-        target = data.setdefault("product", {}).setdefault("offer", {})
-    else:
-        target = data.setdefault(section, {})
-    if not isinstance(target, dict):
-        raise ValueError(f"{section} in {config_file.name} isn't a section LeadGen can edit")
-    target.update(cleaned)
-    config_file.with_name(config_file.name + ".bak").write_text(raw, encoding="utf-8")
-    config_file.write_text(yaml.safe_dump(data, default_flow_style=False, sort_keys=False,
-                                          allow_unicode=True), encoding="utf-8")
+    with _YAML_WRITE_LOCK:
+        raw = read_user_text(config_file)
+        data = yaml.safe_load(raw) or {}
+        if section == "offer":
+            target = data.setdefault("product", {}).setdefault("offer", {})
+        else:
+            target = data.setdefault(section, {})
+        if not isinstance(target, dict):
+            raise ValueError(f"{section} in {config_file.name} isn't a section LeadGen can edit")
+        target.update(cleaned)
+        config_file.with_name(config_file.name + ".bak").write_text(raw, encoding="utf-8")
+        config_file.write_text(yaml.safe_dump(data, default_flow_style=False, sort_keys=False,
+                                              allow_unicode=True), encoding="utf-8")
     return cleaned

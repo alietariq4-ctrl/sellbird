@@ -391,3 +391,156 @@ def test_cloud_reverse_proxy_origin_and_cloud_oauth_guard(tmp_path, monkeypatch)
     asyncio.run(guard(scope, empty_receive, capture_send))
     assert reached["ok"] is True
     assert sent[0]["status"] == 200
+
+
+def test_cloud_rbac_viewer_member_and_user_patch(cloud_client):
+    client, db, _ = cloud_client
+
+    # Unauthenticated direct /static/index.html bypass attempt must be blocked
+    static_bypass = client.get("/static/index.html", follow_redirects=False)
+    assert static_bypass.status_code in (401, 403)
+
+    # Register first user -> automatically admin
+    reg = client.post(
+        "/api/auth/register",
+        json={"name": "Admin", "email": "admin@inspiretechnology.org", "password": "StrongPassword123!"},
+        headers={"Origin": HTTPS_ORIGIN},
+    )
+    assert reg.status_code == 201, reg.text
+    admin_hdr = {"Authorization": f"Bearer {reg.json()['token']}", "Origin": HTTPS_ORIGIN}
+
+    # Admin creates member and read-only viewer users
+    mem_res = client.post(
+        "/api/auth/users",
+        json={"name": "Rep", "email": "rep@inspiretechnology.org", "password": "MemberPass123!", "role": "member"},
+        headers=admin_hdr,
+    )
+    assert mem_res.status_code == 201, mem_res.text
+
+    view_res = client.post(
+        "/api/auth/users",
+        json={"name": "Auditor", "email": "viewer@inspiretechnology.org", "password": "ViewerPass123!", "role": "viewer"},
+        headers=admin_hdr,
+    )
+    assert view_res.status_code == 201, view_res.text
+    viewer_id = view_res.json()["user"]["id"]
+
+    # Login as member & viewer without letting cookies bleed across identities
+    client.cookies.clear()
+    mem_login = client.post(
+        "/api/auth/login",
+        json={"email": "rep@inspiretechnology.org", "password": "MemberPass123!"},
+        headers={"Origin": HTTPS_ORIGIN},
+    )
+    assert mem_login.status_code == 200
+    mem_hdr = {"Authorization": f"Bearer {mem_login.json()['token']}", "Origin": HTTPS_ORIGIN}
+
+    client.cookies.clear()
+    view_login = client.post(
+        "/api/auth/login",
+        json={"email": "viewer@inspiretechnology.org", "password": "ViewerPass123!"},
+        headers={"Origin": HTTPS_ORIGIN},
+    )
+    assert view_login.status_code == 200
+    view_hdr = {"Authorization": f"Bearer {view_login.json()['token']}", "Origin": HTTPS_ORIGIN}
+    client.cookies.clear()
+
+    # Permissions flags on /api/auth/me
+    assert client.get("/api/auth/me", headers=admin_hdr).json()["permissions"] == {"can_admin": True, "can_edit": True}
+    assert client.get("/api/auth/me", headers=mem_hdr).json()["permissions"] == {"can_admin": False, "can_edit": True}
+    assert client.get("/api/auth/me", headers=view_hdr).json()["permissions"] == {"can_admin": False, "can_edit": False}
+
+    # Viewer can GET workspace routes, cannot mutate
+    assert client.get("/api/companies", headers=view_hdr).status_code == 200
+    assert client.post(
+        "/api/enrichment/columns",
+        json={"name": "X", "key": "x", "prompt": "p"},
+        headers=view_hdr,
+    ).status_code == 403
+
+    # Member can mutate CRM/workspace objects, cannot hit admin infra/team routes
+    assert client.post(
+        "/api/enrichment/columns",
+        json={"name": "Fit", "key": "fit_check", "prompt": "Check fit"},
+        headers=mem_hdr,
+    ).status_code in (200, 201)
+    assert client.post("/api/settings/env", json={"OPENAI_API_KEY": "sk-bad"}, headers=mem_hdr).status_code == 403
+    assert client.get("/api/auth/users", headers=mem_hdr).status_code == 403
+
+    # Admin can PATCH viewer -> inactive (revokes sessions), change role, reset password
+    patch_res = client.patch(
+        f"/api/auth/users/{viewer_id}",
+        json={"role": "member", "is_active": False, "new_password": "ResetViewerPass123!"},
+        headers=admin_hdr,
+    )
+    assert patch_res.status_code == 200, patch_res.text
+    assert patch_res.json()["user"]["role"] == "member"
+    assert patch_res.json()["user"]["is_active"] is False
+
+    # Viewer's old session token must now be invalid (401)
+    assert client.get("/api/auth/me", headers=view_hdr).status_code == 401
+
+    # Re-activating allows logging in with the reset password
+    react = client.patch(f"/api/auth/users/{viewer_id}", json={"is_active": True}, headers=admin_hdr)
+    assert react.status_code == 200
+    relogin = client.post(
+        "/api/auth/login",
+        json={"email": "viewer@inspiretechnology.org", "password": "ResetViewerPass123!"},
+        headers={"Origin": HTTPS_ORIGIN},
+    )
+    assert relogin.status_code == 200
+
+    # Last-admin protection on PATCH role demotion & DELETE
+    admin_id = reg.json()["user"]["id"]
+    demote_self = client.patch(f"/api/auth/users/{admin_id}", json={"role": "member"}, headers=admin_hdr)
+    assert demote_self.status_code == 400
+    del_self = client.delete(f"/api/auth/users/{admin_id}", headers=admin_hdr)
+    assert del_self.status_code == 400
+
+
+def test_cloud_vault_fallback_and_ssrf_guards(cloud_client, monkeypatch):
+    from types import SimpleNamespace
+    import sellbird.secrets as sb_secrets
+
+    client, _, tmp_path = cloud_client
+    reg = client.post(
+        "/api/auth/register",
+        json={"name": "Admin", "email": "sec@inspiretechnology.org", "password": "StrongPassword123!"},
+        headers={"Origin": HTTPS_ORIGIN},
+    )
+    admin_hdr = {"Authorization": f"Bearer {reg.json()['token']}", "Origin": HTTPS_ORIGIN}
+
+    # 1. Reacher / SearXNG URLs pointing to loopback or cloud metadata must be rejected in cloud mode
+    bad_reacher = client.post(
+        "/api/settings/test-reacher",
+        json={"reacher_url": "http://169.254.169.254/latest/meta-data"},
+        headers=admin_hdr,
+    )
+    assert bad_reacher.status_code == 200
+    assert bad_reacher.json()["success"] is False
+    assert "metadata" in bad_reacher.json()["message"].lower()
+    bad_searx = client.post(
+        "/api/settings/test-searxng",
+        json={"searxng_url": "http://127.0.0.1:8888"},
+        headers=admin_hdr,
+    )
+    assert bad_searx.status_code == 200
+    assert bad_searx.json()["success"] is False
+
+    # 2. Brain URL validator rejects metadata/private IPs
+    with pytest.raises(ValueError):
+        dash._validate_brain_base_url("http://169.254.169.254/v1", "custom")
+
+    # 3. CloudVaultBackend persists encrypted secrets under data/ when OS keyring unavailable
+    monkeypatch.setenv("LEADGEN_CLOUD", "1")
+    monkeypatch.setattr(
+        sb_secrets,
+        "current_home",
+        lambda: SimpleNamespace(data_dir=tmp_path / "data", hosted=False, secret_backend=None),
+    )
+    vault = sb_secrets._cloud_vault_fallback()
+    assert vault is not None
+    vault.set_password("leadgen", "smtp:sales@inspiretechnology.org", "secret-app-pw")
+    assert vault.get_password("leadgen", "smtp:sales@inspiretechnology.org") == "secret-app-pw"
+    vault.delete_password("leadgen", "smtp:sales@inspiretechnology.org")
+    assert vault.get_password("leadgen", "smtp:sales@inspiretechnology.org") is None

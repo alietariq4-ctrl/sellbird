@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Protocol, runtime_checkable
 
 BUSY_TIMEOUT_SECONDS = 30.0
-SQLITE_BUSY_TIMEOUT_MS = 5000
+SQLITE_BUSY_TIMEOUT_MS = int(BUSY_TIMEOUT_SECONDS * 1000)
 ENTRY_POINT_GROUP = "sellbird.storage"
 
 
@@ -144,6 +144,8 @@ async def connect(locator, *, timeout: float = BUSY_TIMEOUT_SECONDS) -> AsyncIte
                     await db.close()
             return
         db = await aiosqlite.connect(target, timeout=timeout, uri=is_uri)
+        if not is_uri:
+            await db.execute("PRAGMA journal_mode=WAL")
         await db.execute("PRAGMA synchronous=NORMAL")
         await db.execute(f"PRAGMA busy_timeout={SQLITE_BUSY_TIMEOUT_MS}")
     else:

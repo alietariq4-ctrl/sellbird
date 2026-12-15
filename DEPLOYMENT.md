@@ -1,6 +1,6 @@
 # LeadGen Cloud Deployment
 
-LeadGen is a **Python 3.12 + FastAPI + Uvicorn + SQLite** application (`python -m leadgen dashboard --cloud`).
+LeadGen is a **Python 3.12 + FastAPI + Uvicorn + SQLite** application (`python -m sellbird dashboard --cloud` or `leadgen dashboard --cloud`).
 
 ## Important Note on Hostinger Shared Hosting (`hpanel`)
 

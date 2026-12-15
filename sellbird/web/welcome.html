@@ -9,7 +9,7 @@
 <script>
 document.documentElement.classList.add('js-ready');
 try {
-  const t = localStorage.getItem('leadgen-showcase-theme');
+  const t = localStorage.getItem('leadgen-theme') || localStorage.getItem('leadgen-showcase-theme');
   if (t === 'light') document.documentElement.setAttribute('data-theme', 'light');
 } catch { /* ignore */ }
 </script>
@@ -2060,7 +2060,10 @@ function setShowcaseTheme(mode) {
   const chosen = mode === 'light' ? 'light' : 'dark';
   if (chosen === 'light') document.documentElement.setAttribute('data-theme', 'light');
   else document.documentElement.removeAttribute('data-theme');
-  try { localStorage.setItem('leadgen-showcase-theme', chosen); } catch { /* ignore */ }
+  try {
+    localStorage.setItem('leadgen-showcase-theme', chosen);
+    localStorage.setItem('leadgen-theme', chosen);
+  } catch { /* ignore */ }
   document.getElementById('theme-btn-dark').setAttribute('aria-pressed', chosen !== 'light' ? 'true' : 'false');
   document.getElementById('theme-btn-light').setAttribute('aria-pressed', chosen === 'light' ? 'true' : 'false');
 }

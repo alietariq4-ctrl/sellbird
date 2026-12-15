@@ -34,17 +34,40 @@ else
   git -C "$APP_DIR" pull --ff-only origin "$BRANCH"
 fi
 
+upsert_env() {
+  local file="$1" key="$2" val="$3"
+  if grep -q "^${key}=" "$file"; then
+    python3 -c '
+import sys, pathlib
+p = pathlib.Path(sys.argv[1])
+k, v = sys.argv[2], sys.argv[3]
+lines = p.read_text(encoding="utf-8").splitlines(keepends=True)
+out = []
+replaced = False
+for line in lines:
+    if line.startswith(k + "="):
+        if not replaced:
+            out.append(f"{k}={v}\n")
+            replaced = True
+    else:
+        out.append(line)
+if not replaced:
+    out.append(f"{k}={v}\n")
+p.write_text("".join(out), encoding="utf-8")
+' "$file" "$key" "$val"
+  else
+    printf '%s=%s\n' "$key" "$val" >> "$file"
+  fi
+}
+
 if [ ! -f "$APP_DIR/.env" ]; then
   cp "$APP_DIR/.env.example" "$APP_DIR/.env"
-  {
-    echo ""
-    echo "LEADGEN_CLOUD=1"
-    echo "PORT=${PORT}"
-    echo "PUBLIC_URL=${PUBLIC_URL}"
-    echo "LEADGEN_ALLOW_SIGNUP=${LEADGEN_ALLOW_SIGNUP:-false}"
-    if [ -n "${LEADGEN_ADMIN_EMAIL:-}" ]; then echo "LEADGEN_ADMIN_EMAIL=${LEADGEN_ADMIN_EMAIL}"; fi
-    if [ -n "${LEADGEN_ADMIN_PASSWORD:-}" ]; then echo "LEADGEN_ADMIN_PASSWORD=${LEADGEN_ADMIN_PASSWORD}"; fi
-  } >> "$APP_DIR/.env"
+  upsert_env "$APP_DIR/.env" "LEADGEN_CLOUD" "1"
+  upsert_env "$APP_DIR/.env" "PORT" "${PORT}"
+  upsert_env "$APP_DIR/.env" "PUBLIC_URL" "${PUBLIC_URL}"
+  upsert_env "$APP_DIR/.env" "LEADGEN_ALLOW_SIGNUP" "${LEADGEN_ALLOW_SIGNUP:-false}"
+  if [ -n "${LEADGEN_ADMIN_EMAIL:-}" ]; then upsert_env "$APP_DIR/.env" "LEADGEN_ADMIN_EMAIL" "${LEADGEN_ADMIN_EMAIL}"; fi
+  if [ -n "${LEADGEN_ADMIN_PASSWORD:-}" ]; then upsert_env "$APP_DIR/.env" "LEADGEN_ADMIN_PASSWORD" "${LEADGEN_ADMIN_PASSWORD}"; fi
 fi
 
 chmod +x "$APP_DIR/scripts/deploy_vps.sh"

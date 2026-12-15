@@ -676,12 +676,76 @@ class LeadManager:
             set_sql = ", ".join(f"{k} = ?" for k in updates)
             await db.execute(f"UPDATE prospects SET {set_sql} WHERE id = ?", (*updates.values(), pid))
 
-            # Reassign child records cleanly
-            for tbl in ("lead_notes", "lead_tasks", "outbox", "conversations", "linkedin_touches"):
+            # Reassign child records cleanly (deduplicating tables with UNIQUE constraints first)
+            for tbl in ("lead_notes", "lead_tasks", "conversations"):
                 await db.execute(
                     f"UPDATE {tbl} SET prospect_id = ? WHERE prospect_id IN ({marks})",
                     [pid, *secondaries],
                 )
+
+            # outbox has uq_outbox_campaign_step on (campaign_id, prospect_id, step) for sequence rows
+            all_ids = [pid, *secondaries]
+            all_marks = ", ".join("?" for _ in all_ids)
+            async with db.execute(
+                f"SELECT id, prospect_id, campaign_id, step, kind FROM outbox "
+                f"WHERE prospect_id IN ({all_marks}) ORDER BY "
+                f"CASE WHEN prospect_id = ? THEN 0 ELSE 1 END, created_at ASC",
+                [*all_ids, pid],
+            ) as ocur:
+                seen_seq_keys: set[tuple[str, int]] = set()
+                drop_outbox_ids: list[str] = []
+                for ob in await ocur.fetchall():
+                    if (ob["campaign_id"] or "") and (ob["kind"] or "sequence") == "sequence":
+                        key = (str(ob["campaign_id"]), int(ob["step"] or 1))
+                        if key in seen_seq_keys:
+                            drop_outbox_ids.append(str(ob["id"]))
+                            continue
+                        seen_seq_keys.add(key)
+                if drop_outbox_ids:
+                    d_marks = ", ".join("?" for _ in drop_outbox_ids)
+                    await db.execute(f"DELETE FROM outbox WHERE id IN ({d_marks})", drop_outbox_ids)
+            await db.execute(
+                f"UPDATE outbox SET prospect_id = ? WHERE prospect_id IN ({marks})",
+                [pid, *secondaries],
+            )
+
+            # linkedin_touches has UNIQUE index on prospect_id
+            async with db.execute(
+                f"SELECT id, prospect_id FROM linkedin_touches WHERE prospect_id IN ({all_marks}) "
+                f"ORDER BY CASE WHEN prospect_id = ? THEN 0 ELSE 1 END, created_at ASC",
+                [*all_ids, pid],
+            ) as ltcur:
+                lt_rows = await ltcur.fetchall()
+                if len(lt_rows) > 1:
+                    drop_lt = [str(r["id"]) for r in lt_rows[1:]]
+                    lt_marks = ", ".join("?" for _ in drop_lt)
+                    await db.execute(f"DELETE FROM linkedin_touches WHERE id IN ({lt_marks})", drop_lt)
+            await db.execute(
+                f"UPDATE linkedin_touches SET prospect_id = ? WHERE prospect_id IN ({marks})",
+                [pid, *secondaries],
+            )
+
+            # Replace secondary IDs inside campaigns.prospect_ids_json without dangling references
+            sec_set = set(secondaries)
+            async with db.execute("SELECT id, prospect_ids_json FROM campaigns WHERE prospect_ids_json IS NOT NULL") as ccur:
+                for crow in await ccur.fetchall():
+                    try:
+                        c_pids = json.loads(crow["prospect_ids_json"] or "[]")
+                    except Exception:
+                        continue
+                    if not isinstance(c_pids, list) or not any(x in sec_set for x in c_pids):
+                        continue
+                    merged_list: list[str] = []
+                    seen_c: set[str] = set()
+                    for x in c_pids:
+                        mapped = pid if x in sec_set else x
+                        if mapped and mapped not in seen_c:
+                            seen_c.add(mapped)
+                            merged_list.append(mapped)
+                    await db.execute(
+                        "UPDATE campaigns SET prospect_ids_json = ? WHERE id = ?",
+                        (json.dumps(merged_list), crow["id"]),
+                    )
             async with db.execute(
                 f"SELECT DISTINCT list_id FROM lead_list_members WHERE prospect_id IN ({marks})",
                 secondaries,

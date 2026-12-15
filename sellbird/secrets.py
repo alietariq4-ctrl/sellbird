@@ -17,9 +17,15 @@ credential.
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
+import json
 import os
 import re
+import secrets as _py_secrets
 from collections.abc import Mapping
+from pathlib import Path
 
 import keyring
 import keyring.errors
@@ -78,6 +84,105 @@ class MemorySecretBackend:
     __str__ = __repr__
 
 
+class CloudVaultBackend:
+    """File-backed authenticated secret vault for headless Docker/Cloud nodes without OS keyring."""
+
+    def __init__(self, data_dir: Path) -> None:
+        self._dir = Path(data_dir)
+        self._vault_path = self._dir / ".inbox_secrets.enc"
+        self._key_path = self._dir / ".vault_key"
+
+    def _master_key(self) -> bytes:
+        self._dir.mkdir(parents=True, exist_ok=True)
+        if self._key_path.is_file():
+            raw = self._key_path.read_text(encoding="utf-8").strip()
+            if len(raw) >= 32:
+                return bytes.fromhex(raw[:64])
+        key = _py_secrets.token_bytes(32)
+        self._key_path.write_text(key.hex(), encoding="utf-8")
+        try:
+            os.chmod(self._key_path, 0o600)
+        except OSError:
+            pass
+        return key
+
+    @staticmethod
+    def _xor_stream(key: bytes, nonce: bytes, data: bytes) -> bytes:
+        out = bytearray(len(data))
+        counter = 0
+        pos = 0
+        while pos < len(data):
+            block = hashlib.sha256(key + nonce + counter.to_bytes(4, "big")).digest()
+            take = min(len(block), len(data) - pos)
+            for i in range(take):
+                out[pos + i] = data[pos + i] ^ block[i]
+            pos += take
+            counter += 1
+        return bytes(out)
+
+    def _read_store(self) -> dict[str, str]:
+        if not self._vault_path.is_file():
+            return {}
+        try:
+            blob = json.loads(self._vault_path.read_text(encoding="utf-8"))
+            nonce = base64.b64decode(blob["n"])
+            ct = base64.b64decode(blob["c"])
+            tag = blob["t"]
+            key = self._master_key()
+            mac_key = hashlib.sha256(b"mac:" + key).digest()
+            enc_key = hashlib.sha256(b"enc:" + key).digest()
+            if not hmac.compare_digest(hmac.new(mac_key, nonce + ct, hashlib.sha256).hexdigest(), tag):
+                return {}
+            pt = self._xor_stream(enc_key, nonce, ct)
+            parsed = json.loads(pt.decode("utf-8"))
+            return parsed if isinstance(parsed, dict) else {}
+        except Exception:
+            return {}
+
+    def _write_store(self, data: dict[str, str]) -> None:
+        key = self._master_key()
+        mac_key = hashlib.sha256(b"mac:" + key).digest()
+        enc_key = hashlib.sha256(b"enc:" + key).digest()
+        nonce = _py_secrets.token_bytes(16)
+        pt = json.dumps(data).encode("utf-8")
+        ct = self._xor_stream(enc_key, nonce, pt)
+        tag = hmac.new(mac_key, nonce + ct, hashlib.sha256).hexdigest()
+        payload = json.dumps({"n": base64.b64encode(nonce).decode("ascii"), "c": base64.b64encode(ct).decode("ascii"), "t": tag})
+        tmp = self._vault_path.with_suffix(".tmp")
+        tmp.write_text(payload, encoding="utf-8")
+        os.replace(tmp, self._vault_path)
+        try:
+            os.chmod(self._vault_path, 0o600)
+        except OSError:
+            pass
+
+    def get_password(self, service: str, ref: str) -> str | None:
+        return self._read_store().get(f"{service}:{ref}")
+
+    def set_password(self, service: str, ref: str, value: str) -> None:
+        store = self._read_store()
+        store[f"{service}:{ref}"] = value
+        self._write_store(store)
+
+    def delete_password(self, service: str, ref: str) -> None:
+        store = self._read_store()
+        if store.pop(f"{service}:{ref}", None) is not None:
+            self._write_store(store)
+
+
+def _cloud_vault_fallback() -> CloudVaultBackend | None:
+    """Enable encrypted local vault only in explicit Cloud/Docker mode without desktop keyring."""
+    cloud_on = any(
+        (os.getenv(k) or "").strip().lower() in ("1", "true", "yes", "on")
+        for k in ("LEADGEN_CLOUD", "SELLBIRD_CLOUD", "LEADGEN_CLOUD_DATA_STATE")
+    )
+    if not cloud_on:
+        return None
+    home = current_home()
+    data_dir = Path(home.data_dir)
+    return CloudVaultBackend(data_dir)
+
+
 class SecretStore:
     """The backend and env resolve per call, from the current home, unless
     passed explicitly (an explicit one always wins)."""
@@ -109,6 +214,10 @@ class SecretStore:
             value = self._backend.get_password(SERVICE, ref)
         except (SecretStoreUnavailable, *_KEYRING_ERRORS):
             value = None
+        if not value and self._explicit_backend is None and current_home().secret_backend is None:
+            vault = _cloud_vault_fallback()
+            if vault is not None:
+                value = vault.get_password(SERVICE, ref)
         if value:
             return value
         if env_var:
@@ -121,6 +230,11 @@ class SecretStore:
         try:
             backend.set_password(SERVICE, ref, value)
         except (keyring.errors.NoKeyringError, keyring.errors.InitError):
+            if self._explicit_backend is None and current_home().secret_backend is None and not current_home().hosted:
+                vault = _cloud_vault_fallback()
+                if vault is not None:
+                    vault.set_password(SERVICE, ref, value)
+                    return
             # `from None`: the traceback never carries the value around.
             raise SecretStoreUnavailable(hosted=current_home().hosted) from None
         except keyring.errors.KeyringError:

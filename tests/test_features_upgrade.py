@@ -549,3 +549,293 @@ sandbox.loadSettings = async () => {};
     )
     assert proc.returncode == 0, proc.stderr + proc.stdout
     assert "UPGRADE_NODE_OK" in proc.stdout
+
+
+def test_backend_fixes_resend_merge_export_seq_and_enrichment_patch(env):
+    import json
+    from sellbird.export import export_prospects_csv
+    from sellbird.integrations.smtp_mail import SmtpImapProvider
+    from sellbird.lms import LeadManager
+
+    client, tmp_path, db, _, _ = env
+
+    # 1. Resend SMTP-only relay must skip IMAP reply polling instead of holding sends
+    from types import SimpleNamespace
+    resend_prov = SmtpImapProvider(
+        SimpleNamespace(sender=SimpleNamespace(from_name="Alex", from_email="a@example.com")),
+        SimpleNamespace(
+            smtp_host="smtp.resend.com",
+            smtp_port=587,
+            smtp_username="resend",
+            smtp_password="k",
+            imap_host="",
+        ),
+    )
+    assert asyncio.run(resend_prov.get_replies()) == []
+
+    # 2. Sequence step normalization preserves delay_days=0 on step 2+
+    steps = dash._normalize_sequence_steps([
+        {"step": 1, "delay_days": 5, "subject": "Hi", "body": "Body"},
+        {"step": 2, "delay_days": 0, "subject": "Follow", "body": "Same day bump"},
+    ])
+    assert steps[0].delay_days == 0
+    assert steps[1].delay_days == 0
+
+    # 3. Enrichment column PATCH updates name, prompt, output_type, and use_web_search
+    c_resp = client.post(
+        "/api/enrichment/columns",
+        json={"name": "Stack", "key": "stack", "prompt": "Old prompt", "output_type": "text", "use_web_search": False},
+    )
+    assert c_resp.status_code == 200
+    col_id = c_resp.json()["column"]["id"]
+    p_resp = client.patch(
+        f"/api/enrichment/columns/{col_id}",
+        json={"name": "Tech Stack", "prompt": "New prompt", "output_type": "list", "use_web_search": True},
+    )
+    assert p_resp.status_code == 200
+    updated_col = p_resp.json()["column"]
+    assert updated_col["name"] == "Tech Stack"
+    assert updated_col["prompt"] == "New prompt"
+    assert bool(updated_col["use_web_search"]) is True
+
+    # 4. Duplicate merge deduplicates conflicting outbox rows & linkedin_touches + updates campaign prospect_ids
+    async def _seed_and_merge():
+        sm = StateManager(db_path=str(db))
+        with sqlite3.connect(db) as conn:
+            conn.execute("INSERT INTO companies (id, name, domain, industry, location) VALUES ('co1', 'Acme', 'acme.example', 'SaaS', 'Austin')")
+            conn.execute("INSERT INTO companies (id, name, domain, industry, location) VALUES ('co2', ' =EVIL()', 'evil.example', 'Dental', 'Miami')")
+            conn.execute(
+                "INSERT INTO prospects (id, company_id, first_name, last_name, email, email_status, company, status, seniority, lead_quality, score, tags) "
+                "VALUES ('p1', 'co1', 'Maya', 'Patel', 'maya@acme.example', 'verified', 'Acme', 'replied', 'founder', 'A', 90, 'vip,saas')"
+            )
+            conn.execute(
+                "INSERT INTO prospects (id, company_id, first_name, last_name, email, email_status, company, status, seniority, lead_quality, score, tags) "
+                "VALUES ('p2', 'co1', 'M', 'Patel', 'maya.patel@acme.example', 'verified', 'Acme', 'new', 'founder', 'B', 70, 'saas')"
+            )
+            conn.execute(
+                "INSERT INTO prospects (id, company_id, first_name, last_name, email, email_status, company, status, seniority, lead_quality, score, tags) "
+                "VALUES ('p3', 'co2', 'Bob', 'Lee', 'bob@evil.example', 'verified', ' =EVIL()', 'contacted', 'vp', 'B', 80, 'dental')"
+            )
+            conn.execute(
+                "INSERT INTO campaigns (id, name, sequence_json, prospect_ids_json, status) "
+                "VALUES ('camp1', 'C1', '[]', '[\"p1\", \"p2\"]', 'active')"
+            )
+            conn.execute(
+                "INSERT INTO outbox (id, prospect_id, campaign_id, kind, step, subject, body, to_email, status) "
+                "VALUES ('ob1', 'p1', 'camp1', 'sequence', 1, 'S1', 'B1', 'maya@acme.example', 'pending_review')"
+            )
+            conn.execute(
+                "INSERT INTO outbox (id, prospect_id, campaign_id, kind, step, subject, body, to_email, status) "
+                "VALUES ('ob2', 'p2', 'camp1', 'sequence', 1, 'S2', 'B2', 'maya.patel@acme.example', 'pending_review')"
+            )
+            conn.execute(
+                "INSERT INTO linkedin_touches (id, prospect_id, linkedin_url, action, status) "
+                "VALUES ('lt1', 'p1', 'https://linkedin.com/in/maya', 'view', 'done')"
+            )
+            conn.execute(
+                "INSERT INTO linkedin_touches (id, prospect_id, linkedin_url, action, status) "
+                "VALUES ('lt2', 'p2', 'https://linkedin.com/in/maya', 'view', 'pending')"
+            )
+            conn.commit()
+        lms = LeadManager(str(db))
+        merged = await lms.merge_duplicates("p1", ["p2"])
+        assert merged["success"] is True
+        assert merged["merged_count"] == 1
+        with sqlite3.connect(db) as conn:
+            pids = json.loads(conn.execute("SELECT prospect_ids_json FROM campaigns WHERE id='camp1'").fetchone()[0])
+            assert pids == ["p1"]
+            assert conn.execute("SELECT COUNT(*) FROM prospects WHERE id='p2'").fetchone()[0] == 0
+
+    asyncio.run(_seed_and_merge())
+
+    # 5. Export prospects CSV filters by status/location/lead_quality AND neutralizes leading-space formula injection
+    csv_resp = client.get("/api/export/prospects.csv?status=contacted&lead_quality=B&location=Miami")
+    assert csv_resp.status_code == 200
+    csv_text = csv_resp.text
+    assert "bob@evil.example" in csv_text
+    assert "' =EVIL()" in csv_text
+    assert "maya@acme.example" not in csv_text
+    count_exported, direct_csv = asyncio.run(
+        export_prospects_csv(
+            StateManager(db_path=str(db)),
+            statuses=["contacted"],
+            lead_quality="B",
+            location="Miami",
+        )
+    )
+    assert count_exported == 1
+    assert "' =EVIL()" in direct_csv
+
+
+def test_frontend_p0_regressions_node():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node runtime unavailable")
+
+    script = r"""
+const fs = require('fs');
+const vm = require('vm');
+const code = fs.readFileSync(process.argv[1], 'utf8');
+
+function makeEl(id, initial = {}) {
+  return Object.assign({
+    id, value: '', checked: false, disabled: false, hidden: false,
+    innerHTML: '', textContent: '', dataset: {}, style: {},
+    attrs: {},
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    getAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null; },
+    removeAttribute(k) { delete this.attrs[k]; },
+    focus() {},
+    classList: {
+      _set: new Set(),
+      add(c) { this._set.add(c); },
+      remove(c) { this._set.delete(c); },
+      contains(c) { return this._set.has(c); },
+      toggle(c, f) { const on = typeof f === 'boolean' ? f : !this._set.has(c); if (on) this._set.add(c); else this._set.delete(c); },
+    },
+    showModal() { this.open = true; },
+    close() { this.open = false; },
+    addEventListener() {},
+    removeEventListener() {},
+    closest() { return null; },
+    contains() { return false; },
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+  }, initial);
+}
+
+const elements = {};
+for (const id of [
+  'co-p-name', 'co-p-pricing', 'co-p-desc', 'co-p-benefits',
+  'co-i-industries', 'co-i-titles', 'co-i-size', 'co-i-geo',
+  'co-s-name', 'co-s-role', 'co-s-company', 'co-s-email', 'co-s-linkedin', 'co-s-tone',
+  'offer-entry', 'offer-booking-url', 'co-objections',
+  'brain-max-usd', 'brain-chain-container', 'brain-roles-grid',
+  'cb-name', 'cb-tags', 'cb-framework', 'cohort-result',
+  'today-queue', 'today-renamed', 'today-kpis', 'today-facts', 'today-figures',
+  'today-runs', 'today-runs-block', 'today-activity', 'today-setup', 'today-insights',
+  'live-status', 'nav-today', 'nav-outbox', 'nav-signals', 'nav-conversations',
+  'header-dot', 'header-status-text',
+]) {
+  elements[id] = makeEl(id);
+}
+
+let objectionRows = [];
+let chainRows = [];
+let roleBoxes = [];
+let cdTabBtns = [
+  makeEl('tb-emails', { attrs: { 'data-cd-tab': 'emails' } }),
+  makeEl('tb-tasks', { attrs: { 'data-cd-tab': 'tasks' } }),
+];
+
+const apiCalls = [];
+const sandbox = {
+  console, URLSearchParams, setTimeout, clearTimeout, setInterval: () => 1, clearInterval: () => {},
+  confirm: () => true,
+  elements, apiCalls, objectionRows, chainRows, roleBoxes, cdTabBtns,
+  document: {
+    hidden: false, activeElement: null,
+    documentElement: { getAttribute() { return null; }, setAttribute() {}, removeAttribute() {} },
+    body: { dataset: {}, appendChild() {}, contains: () => true },
+    getElementById: (id) => (elements[id] || (elements[id] = makeEl(id))),
+    querySelector: () => null,
+    querySelectorAll(sel) {
+      if (sel === '.company-objection') return sandbox.objectionRows;
+      if (sel === '#brain-chain-container .chain-row') return sandbox.chainRows;
+      if (sel === '#brain-roles-grid .role-box') return sandbox.roleBoxes;
+      if (sel === '#cd-tabs .subtab-btn') return sandbox.cdTabBtns;
+      return [];
+    },
+    createElement: (tag) => makeEl(tag),
+    addEventListener: () => {},
+  },
+  localStorage: { store: {}, getItem(k) { return this.store[k] ?? null; }, setItem(k, v) { this.store[k] = v; }, removeItem() {} },
+  window: { location: { origin: 'http://127.0.0.1:5555', pathname: '/', hash: '' }, matchMedia: () => ({ matches: false }) },
+  authFetch: async () => ({ ok: true, json: async () => ({}) }),
+  lockIfRefused: async () => false,
+};
+sandbox.globalThis = sandbox;
+const ctx = vm.createContext(sandbox);
+vm.runInContext(code, ctx);
+
+vm.runInContext(`
+api = async (path, opts) => {
+  apiCalls.push({ path, opts });
+  if (path === '/api/cohort') return { size: 1, offset: 0, companies: [{ id: 'c1', name: 'Acme', domain: 'acme.io', industry: 'SaaS', location: 'NYC' }] };
+  return { success: true };
+};
+showToast = () => {};
+loadCompany = async () => {};
+loadToday = async () => {};
+loadBrainStudio = async () => {};
+
+(async () => {
+  _contactQuery = 'maya';
+  _contactTag = 'vip';
+  _contactFilter = 'replied';
+  _apolloFacets.seniority = 'founder';
+  const qs = buildApolloQueryParams();
+  if (!qs.includes('q=maya') || !qs.includes('tag=vip') || !qs.includes('status=replied')) {
+    throw new Error('Missing filter params in buildApolloQueryParams: ' + qs);
+  }
+
+  // 2. saveCompanyBlueprintAll collects objection_responses
+  elements['co-p-name'].value = 'LeadGen';
+  globalThis.objectionRows = [
+    {
+      querySelector(s) {
+        if (s === '.co-ok') return { value: 'Already use Apollo' };
+        if (s === '.co-ov') return { value: 'LeadGen writes & sends too.' };
+        return null;
+      }
+    }
+  ];
+  await saveCompanyBlueprintAll(null);
+  const prodSave = apiCalls.find(c => c.path === '/api/company' && JSON.parse(c.opts.body).section === 'product');
+  if (!prodSave || JSON.parse(prodSave.opts.body).fields.objection_responses['Already use Apollo'] !== 'LeadGen writes & sends too.') {
+    throw new Error('saveCompanyBlueprintAll dropped objection_responses');
+  }
+
+  // 3. saveBrainBudget preserves unsaved DOM chain rows
+  elements['brain-max-usd'].value = '12';
+  globalThis.chainRows = [
+    {
+      querySelector(s) {
+        if (s === '.chain-prov') return { value: 'groq' };
+        if (s === '.chain-model') return { value: 'llama-3.3-70b' };
+        if (s === '.chain-url') return { value: 'https://api.groq.com/openai/v1' };
+        if (s === '.chain-env') return { value: 'GROQ_API_KEY' };
+        return null;
+      }
+    }
+  ];
+  _brainConfig = { chain: [{ provider: 'old', model: 'old' }], profiles: {} };
+  await saveBrainBudget(null);
+  const brainCall = apiCalls.find(c => c.path === '/api/brain/config');
+  if (!brainCall || JSON.parse(brainCall.opts.body).chain[0].provider !== 'groq') {
+    throw new Error('saveBrainBudget overwrote DOM chain with stale _brainConfig');
+  }
+
+  // 4. setContactDetailTab sets aria-selected & runCohort allows exclusion-only
+  setContactDetailTab('tasks', cdTabBtns[1]);
+  if (cdTabBtns[1].attrs['aria-selected'] !== 'true' || cdTabBtns[0].attrs['aria-selected'] !== 'false') {
+    throw new Error('aria-selected not updated on #cd-tabs');
+  }
+  _cohort = { require: new Set(), exclude: new Set(['NO_WEBSITE']), ranges: {} };
+  await runCohort();
+  if (!apiCalls.find(c => c.path === '/api/cohort')) {
+    throw new Error('Exclusion-only cohort did not trigger /api/cohort');
+  }
+
+  console.log('P0_REGRESSIONS_NODE_OK');
+})();
+`, ctx);
+"""
+    proc = subprocess.run(
+        [node, "-e", script + "\n", str(WEB_DIR / "app.js")],
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    assert "P0_REGRESSIONS_NODE_OK" in proc.stdout

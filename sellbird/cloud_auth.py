@@ -119,8 +119,15 @@ def _check_rate_limit(client_ip: str, email: str) -> bool:
     key = (client_ip or "unknown", email or "")
     now = time.monotonic()
     cutoff = now - _AUTH_WINDOW_SECONDS
+    if len(_auth_attempts) > 500:
+        stale = [k for k, ts in _auth_attempts.items() if not ts or ts[-1] < cutoff]
+        for k in stale:
+            _auth_attempts.pop(k, None)
     recent = [t for t in _auth_attempts.get(key, []) if t >= cutoff]
-    _auth_attempts[key] = recent
+    if recent:
+        _auth_attempts[key] = recent
+    else:
+        _auth_attempts.pop(key, None)
     return len(recent) < _AUTH_MAX_ATTEMPTS
 
 
@@ -233,6 +240,19 @@ async def count_users(db_path: Path) -> int:
         return int(row[0]) if row else 0
 
 
+VALID_ROLES = ("admin", "member", "viewer")
+
+
+def _role_permissions(user: dict[str, Any] | None) -> dict[str, bool]:
+    if user is None:
+        return {"can_admin": True, "can_edit": True}
+    role = str(user.get("role") or "member").strip().lower()
+    return {
+        "can_admin": role == "admin",
+        "can_edit": role in ("admin", "member"),
+    }
+
+
 async def create_user(
     db_path: Path,
     *,
@@ -240,6 +260,8 @@ async def create_user(
     password: str,
     name: str = "",
     role: str = "member",
+    enforce_signup_policy: bool = False,
+    allow_signup: bool = True,
 ) -> dict[str, Any]:
     clean_email = _normalize_email(email)
     if not _EMAIL_RE.fullmatch(clean_email):
@@ -247,30 +269,38 @@ async def create_user(
     if len(password or "") < 8:
         raise ValueError("Password must be at least 8 characters.")
     clean_name = (name or clean_email.split("@", 1)[0]).strip()[:80]
-    clean_role = "admin" if role == "admin" else "member"
+    raw_role = str(role or "member").strip().lower()
+    clean_role = raw_role if raw_role in VALID_ROLES else "member"
 
     db_path.parent.mkdir(parents=True, exist_ok=True)
     async with storage.connect(str(db_path)) as db:
         db.row_factory = _dict_row_factory()
         await ensure_auth_tables(db)
-        cur = await db.execute("SELECT id FROM auth_users WHERE email = ?", (clean_email,))
-        if await cur.fetchone():
-            raise ValueError("An account with this email already exists.")
-        cur_cnt = await db.execute("SELECT COUNT(*) AS cnt FROM auth_users")
-        cnt_row = await cur_cnt.fetchone()
-        total = int(cnt_row["cnt"]) if cnt_row else 0
-        if total == 0:
-            clean_role = "admin"
-        uid = "usr_" + secrets.token_hex(8)
-        now = _iso_utc()
-        await db.execute(
-            """
-            INSERT INTO auth_users (id, email, name, role, password_hash, is_active, created_at, last_login_at)
-            VALUES (?, ?, ?, ?, ?, 1, ?, '')
-            """,
-            (uid, clean_email, clean_name, clean_role, hash_password(password), now),
-        )
-        await db.commit()
+        await db.execute("BEGIN IMMEDIATE")
+        try:
+            cur_cnt = await db.execute("SELECT COUNT(*) AS cnt FROM auth_users")
+            cnt_row = await cur_cnt.fetchone()
+            total = int(cnt_row["cnt"]) if cnt_row else 0
+            if enforce_signup_policy and total > 0 and not allow_signup:
+                raise PermissionError("Public sign-up is closed. Ask an admin to create your account.")
+            cur = await db.execute("SELECT id FROM auth_users WHERE email = ?", (clean_email,))
+            if await cur.fetchone():
+                raise ValueError("An account with this email already exists.")
+            if total == 0:
+                clean_role = "admin"
+            uid = "usr_" + secrets.token_hex(8)
+            now = _iso_utc()
+            await db.execute(
+                """
+                INSERT INTO auth_users (id, email, name, role, password_hash, is_active, created_at, last_login_at)
+                VALUES (?, ?, ?, ?, ?, 1, ?, '')
+                """,
+                (uid, clean_email, clean_name, clean_role, hash_password(password), now),
+            )
+            await db.commit()
+        except Exception:
+            await db.rollback()
+            raise
         return {
             "id": uid,
             "email": clean_email,
@@ -450,7 +480,54 @@ def is_cloud_public_path(method: str, path: str) -> bool:
         return True
     if not path.startswith("/static/"):
         return False
+    if path.rstrip("/").lower() == "/static/index.html":
+        return False
     return all(seg not in ("", ".", "..") for seg in path[len("/static/"):].split("/"))
+
+
+def _rbac_denial(user: dict[str, Any] | None, method: str, path: str) -> tuple[str, str] | None:
+    """Return (code, message) when an authenticated Cloud user lacks route permission."""
+    if user is None:
+        return None
+    role = str(user.get("role") or "member").strip().lower()
+    if role == "admin":
+        return None
+
+    # Everyone signed in can read their own session state and manage their own password/logout.
+    if path in ("/api/auth/me", "/api/auth/change-password", "/api/auth/logout", "/api/auth/exchange"):
+        return None
+    if path == "/api/auth/users" or path.startswith("/api/auth/users/"):
+        return ("admin_required", "Administrator access required to manage workspace team members.")
+    if path.startswith("/api/leadgen/logs") or path.startswith("/api/sellbird/logs"):
+        return ("admin_required", "Administrator access required to view process logs.")
+
+    is_write = method in auth._UNSAFE_METHODS
+    if role == "viewer":
+        if is_write:
+            return ("forbidden", "Read-only viewer accounts cannot modify workspace records or run actions.")
+        return None
+
+    # Member role: workspace operator; restrict sensitive infra/credential/daemon mutations to admins.
+    if not is_write:
+        return None
+    admin_write_paths = (
+        "/api/sending-mode",
+        "/api/settings/env",
+        "/api/settings/email-provider",
+        "/api/settings/compliance",
+        "/api/settings/test-reacher",
+        "/api/settings/test-searxng",
+        "/api/settings/test-lead-api",
+        "/api/integrations/test",
+        "/api/outbox/test-send",
+    )
+    admin_write_prefixes = ("/api/brain/", "/api/inboxes/", "/api/leadgen/", "/api/sellbird/")
+    if path in admin_write_paths or path.startswith(admin_write_prefixes):
+        return (
+            "admin_required",
+            "Administrator access required for workspace settings, credentials, inboxes, or engine control.",
+        )
+    return None
 
 
 class CloudGuard:
@@ -558,7 +635,7 @@ class CloudGuard:
         if host is None:
             return await deny(400, "bad_host", "Malformed Host header.")
         if not self.allow_any_host:
-            host_ok = auth.is_lan_host(host, self.allowed_hosts)
+            host_ok = host in self.allowed_hosts or auth.is_loopback(host)
             if not host_ok:
                 return await deny(400, "bad_host", "Host not permitted by LEADGEN_ALLOWED_HOSTS.")
         host_header = hosts[0].lower()
@@ -620,7 +697,10 @@ class CloudGuard:
                     except ValueError:
                         trusted_proxy = False
                 if trusted_proxy:
-                    allowed_origins.update((f"http://{xf_raw}", f"https://{xf_raw}"))
+                    if _is_https_request(headers, scope):
+                        allowed_origins.add(f"https://{xf_raw}")
+                    else:
+                        allowed_origins.update((f"http://{xf_raw}", f"https://{xf_raw}"))
 
             if origins and (len(origins) != 1 or origins[0].lower() not in allowed_origins):
                 if not navigation:
@@ -646,6 +726,10 @@ class CloudGuard:
                 extra=[(b"www-authenticate", b'Bearer realm="leadgen"')],
             )
 
+        rbac_err = _rbac_denial(user, method, path)
+        if rbac_err is not None:
+            return await deny(403, rbac_err[0], rbac_err[1])
+
         if method in auth._UNSAFE_METHODS:
             length = headers.get("content-length", ["0"])[0].strip()
             has_body = bool(headers.get("transfer-encoding")) or length not in ("", "0")
@@ -660,10 +744,17 @@ class CloudGuard:
 
 
 def _client_ip(request: Request) -> str:
-    fwd = request.headers.get("x-forwarded-for", "").split(",", 1)[0].strip()
-    if fwd:
-        return fwd
-    return request.client.host if request.client else "unknown"
+    peer = request.client.host if request.client else ""
+    try:
+        addr = ipaddress.ip_address(peer)
+        trusted = addr.is_loopback or addr.is_private
+    except ValueError:
+        trusted = False
+    if trusted:
+        fwd = request.headers.get("x-forwarded-for", "").split(",", 1)[0].strip()
+        if fwd:
+            return fwd
+    return peer or "unknown"
 
 
 def _render_html_asset(web_dir: Path, filename: str) -> HTMLResponse:
@@ -672,7 +763,7 @@ def _render_html_asset(web_dir: Path, filename: str) -> HTMLResponse:
         asset_path = web_dir / asset
         if asset_path.is_file():
             ver = int(asset_path.stat().st_mtime_ns)
-            html = html.replace(f'/static/{asset}"', f'/static/{asset}?v={ver}"')
+            html = re.sub(rf'/static/{re.escape(asset)}(?:\?v=[^"]*)?"', f'/static/{asset}?v={ver}"', html)
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
 
@@ -745,6 +836,7 @@ def build_cloud_router(
             "authenticated": bool(principal),
             "principal": principal or "",
             "user": user,
+            "permissions": _role_permissions(user) if principal else {"can_admin": False, "can_edit": False},
             "has_users": total > 0,
             "allow_signup": allow_signup,
         }
@@ -778,16 +870,18 @@ def build_cloud_router(
             )
 
         db_path = db_path_getter()
-        total = await count_users(db_path)
-        if total > 0 and not _allow_signup_flag():
-            _record_failed_attempt(ip, email)
-            return JSONResponse(
-                {"success": False, "message": "Public sign-up is closed. Ask an admin to create your account."},
-                status_code=403,
-            )
-
         try:
-            user = await create_user(db_path, email=email, password=password, name=name)
+            user = await create_user(
+                db_path,
+                email=email,
+                password=password,
+                name=name,
+                enforce_signup_policy=True,
+                allow_signup=_allow_signup_flag(),
+            )
+        except PermissionError as exc:
+            _record_failed_attempt(ip, email)
+            return JSONResponse({"success": False, "message": str(exc)}, status_code=403)
         except ValueError as exc:
             _record_failed_attempt(ip, email)
             status = 409 if "already exists" in str(exc).lower() else 400
@@ -849,7 +943,7 @@ def build_cloud_router(
         user = getattr(request.state, "user", None)
         if not user:
             return JSONResponse({"success": False, "message": "Session user unavailable."}, status_code=401)
-        return {"success": True, "user": user}
+        return {"success": True, "user": user, "permissions": _role_permissions(user)}
 
     @router.post("/api/auth/change-password")
     async def auth_change_password(request: Request):
@@ -925,6 +1019,100 @@ def build_cloud_router(
             return JSONResponse({"success": False, "message": str(exc)}, status_code=status)
         return JSONResponse({"success": True, "user": created}, status_code=201)
 
+    @router.patch("/api/auth/users/{target_user_id}")
+    async def auth_update_user(target_user_id: str, request: Request):
+        user = getattr(request.state, "user", None)
+        if not user or user.get("role") != "admin":
+            return JSONResponse({"success": False, "message": "Admin access required."}, status_code=403)
+        try:
+            body = await request.json()
+        except Exception:
+            return JSONResponse({"success": False, "message": "Invalid JSON body."}, status_code=400)
+        if not isinstance(body, dict) or not body:
+            return JSONResponse({"success": False, "message": "Update fields required."}, status_code=400)
+
+        db_path = db_path_getter()
+        if not db_path.exists():
+            return JSONResponse({"success": False, "message": "User not found."}, status_code=404)
+
+        async with storage.connect(str(db_path)) as db:
+            db.row_factory = _dict_row_factory()
+            await ensure_auth_tables(db)
+            await db.execute("BEGIN IMMEDIATE")
+            try:
+                cur = await db.execute("SELECT * FROM auth_users WHERE id = ?", (target_user_id,))
+                target = await cur.fetchone()
+                if not target:
+                    await db.rollback()
+                    return JSONResponse({"success": False, "message": "User not found."}, status_code=404)
+
+                updates: dict[str, Any] = {}
+                revoke_sessions = False
+
+                if "name" in body and body.get("name") is not None:
+                    nm = str(body.get("name") or "").strip()[:80]
+                    if nm:
+                        updates["name"] = nm
+
+                if "role" in body and body.get("role") is not None:
+                    new_role = str(body.get("role") or "").strip().lower()
+                    if new_role not in VALID_ROLES:
+                        await db.rollback()
+                        return JSONResponse({"success": False, "message": "Role must be admin, member, or viewer."}, status_code=400)
+                    if target_user_id == user["id"] and new_role != "admin":
+                        await db.rollback()
+                        return JSONResponse({"success": False, "message": "You cannot demote your own admin role."}, status_code=400)
+                    updates["role"] = new_role
+
+                if "is_active" in body and body.get("is_active") is not None:
+                    active_val = 1 if bool(body.get("is_active")) else 0
+                    if target_user_id == user["id"] and active_val == 0:
+                        await db.rollback()
+                        return JSONResponse({"success": False, "message": "You cannot deactivate your own active admin account."}, status_code=400)
+                    updates["is_active"] = active_val
+                    if active_val == 0:
+                        revoke_sessions = True
+
+                new_pw = body.get("new_password")
+                if new_pw is not None and str(new_pw) != "":
+                    pw_str = str(new_pw)
+                    if len(pw_str) < 8:
+                        await db.rollback()
+                        return JSONResponse({"success": False, "message": "Password must be at least 8 characters."}, status_code=400)
+                    updates["password_hash"] = hash_password(pw_str)
+                    revoke_sessions = True
+
+                # Ensure at least one active admin remains
+                final_role = updates.get("role", target["role"])
+                final_active = updates.get("is_active", target["is_active"])
+                if target["role"] == "admin" and target["is_active"] and (final_role != "admin" or not final_active):
+                    acur = await db.execute(
+                        "SELECT COUNT(*) AS cnt FROM auth_users WHERE role = 'admin' AND is_active = 1 AND id != ?",
+                        (target_user_id,),
+                    )
+                    if int((await acur.fetchone())["cnt"] or 0) == 0:
+                        await db.rollback()
+                        return JSONResponse({"success": False, "message": "Cannot remove or demote the last active admin."}, status_code=400)
+
+                if updates:
+                    set_sql = ", ".join(f"{k} = ?" for k in updates)
+                    await db.execute(f"UPDATE auth_users SET {set_sql} WHERE id = ?", (*updates.values(), target_user_id))
+                if revoke_sessions:
+                    await db.execute(
+                        "UPDATE auth_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at = ''",
+                        (_iso_utc(), target_user_id),
+                    )
+                cur2 = await db.execute(
+                    "SELECT id, email, name, role, is_active, created_at, last_login_at FROM auth_users WHERE id = ?",
+                    (target_user_id,),
+                )
+                updated_row = await cur2.fetchone()
+                await db.commit()
+            except Exception:
+                await db.rollback()
+                raise
+        return {"success": True, "user": _public_user(updated_row)}
+
     @router.delete("/api/auth/users/{target_user_id}")
     async def auth_delete_user(target_user_id: str, request: Request):
         user = getattr(request.state, "user", None)
@@ -936,7 +1124,19 @@ def build_cloud_router(
         if not db_path.exists():
             return JSONResponse({"success": False, "message": "User not found."}, status_code=404)
         async with storage.connect(str(db_path)) as db:
+            db.row_factory = _dict_row_factory()
             await ensure_auth_tables(db)
+            cur_t = await db.execute("SELECT role, is_active FROM auth_users WHERE id = ?", (target_user_id,))
+            target = await cur_t.fetchone()
+            if not target:
+                return JSONResponse({"success": False, "message": "User not found."}, status_code=404)
+            if target["role"] == "admin" and target["is_active"]:
+                acur = await db.execute(
+                    "SELECT COUNT(*) AS cnt FROM auth_users WHERE role = 'admin' AND is_active = 1 AND id != ?",
+                    (target_user_id,),
+                )
+                if int((await acur.fetchone())["cnt"] or 0) == 0:
+                    return JSONResponse({"success": False, "message": "Cannot delete the last active admin."}, status_code=400)
             cur = await db.execute("DELETE FROM auth_users WHERE id = ?", (target_user_id,))
             await db.execute(
                 "UPDATE auth_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at = ''",

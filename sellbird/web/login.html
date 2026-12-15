@@ -475,7 +475,7 @@ a { color: inherit; text-decoration: none; }
 <script>
 (function initThemeEarly() {
   try {
-    const saved = localStorage.getItem('leadgen-showcase-theme');
+    const saved = localStorage.getItem('leadgen-theme') || localStorage.getItem('leadgen-showcase-theme');
     if (saved === 'light' || saved === 'dark') {
       document.documentElement.setAttribute('data-theme', saved);
     }
@@ -567,7 +567,7 @@ a { color: inherit; text-decoration: none; }
         <form id="cloud-auth-form" onsubmit="submitAuth(event)">
           <div class="field" id="field-name" style="display:none">
             <label for="auth-name">Full name</label>
-            <input type="text" class="input" id="auth-name" placeholder="Ali Tariq" autocomplete="name">
+            <input type="text" class="input" id="auth-name" placeholder="Alex Morgan" autocomplete="name">
           </div>
           <div class="field">
             <label for="auth-email">Work email</label>
@@ -577,7 +577,7 @@ a { color: inherit; text-decoration: none; }
             <label for="auth-password">Password</label>
             <div class="input-wrap">
               <input type="password" class="input" id="auth-password" placeholder="Minimum 8 characters" autocomplete="current-password" required>
-              <button type="button" class="toggle-pw" id="pw-toggle" onclick="togglePassword()">Show</button>
+              <button type="button" class="toggle-pw" id="pw-toggle" aria-pressed="false" aria-label="Show password" onclick="togglePassword()">Show</button>
             </div>
           </div>
           <button type="submit" class="btn btn-primary submit-btn" id="submit-btn">Sign in</button>
@@ -605,7 +605,10 @@ let _status = { mode: 'cloud', has_users: true, allow_signup: false };
 function setAuthTheme(theme) {
   const chosen = theme === 'light' ? 'light' : 'dark';
   document.documentElement.setAttribute('data-theme', chosen);
-  try { localStorage.setItem('leadgen-showcase-theme', chosen); } catch { /* ignore */ }
+  try {
+    localStorage.setItem('leadgen-showcase-theme', chosen);
+    localStorage.setItem('leadgen-theme', chosen);
+  } catch { /* ignore */ }
   const darkBtn = document.getElementById('theme-btn-dark');
   const lightBtn = document.getElementById('theme-btn-light');
   if (darkBtn) darkBtn.setAttribute('aria-pressed', chosen === 'dark' ? 'true' : 'false');
@@ -624,6 +627,8 @@ function togglePassword() {
   const show = input.type === 'password';
   input.type = show ? 'text' : 'password';
   btn.textContent = show ? 'Hide' : 'Show';
+  btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+  btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
 }
 
 function setMode(mode) {

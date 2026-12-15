@@ -185,7 +185,18 @@ class SmtpImapProvider(MailProvider):
                               uncertain=not isinstance(e, _DEFINITE_SMTP_ERRORS))
         return SendResult(ok=True, message_id=message_id, thread_ref=message_id)
 
+    def _is_smtp_only_relay(self) -> bool:
+        """True when configured with an outbound-only SMTP relay and no explicit IMAP host."""
+        host_low = (self.smtp_host or "").strip().lower()
+        return bool(
+            not getattr(self, "_imap_explicit", True)
+            and host_low
+            and any(host_low.endswith(suf) for suf in _SMTP_ONLY_RELAY_SUFFIXES)
+        )
+
     async def get_replies(self, limit: int = 50) -> list[InboundMessage]:
+        if self._is_smtp_only_relay():
+            return []
         loop = asyncio.get_running_loop()
         try:
             return await loop.run_in_executor(None, self._fetch_unseen, limit)
@@ -336,10 +347,7 @@ class SmtpImapProvider(MailProvider):
         except Exception as e:
             return False, f"SMTP login failed: {str(e)[:200]}"
         # Outbound-only SMTP relays (Resend, SendGrid, Postmark, etc.) don't offer IMAP.
-        host_low = (self.smtp_host or "").strip().lower()
-        if not getattr(self, "_imap_explicit", True) and any(
-            host_low.endswith(suf) for suf in _SMTP_ONLY_RELAY_SUFFIXES
-        ):
+        if self._is_smtp_only_relay():
             return True, f"SMTP connected (outbound relay as {self.smtp_user}; no IMAP inbox on {self.smtp_host})"
         # IMAP handshake
         loop = asyncio.get_running_loop()

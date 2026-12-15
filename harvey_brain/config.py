@@ -147,6 +147,8 @@ def _search_roots() -> list[Path]:
 
     sellbird_home = os.environ.get("SELLBIRD_HOME", "").strip()
     if sellbird_home:
+        if os.environ.get("LEADGEN_CLOUD_DATA_STATE", "").strip() == "1":
+            roots.append(Path(sellbird_home) / "data")
         roots.append(Path(sellbird_home))
 
     try:

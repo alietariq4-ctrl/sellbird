@@ -21,7 +21,11 @@ function applyTheme(mode) {
 }
 
 function setTheme(mode) {
-  try { localStorage.setItem('leadgen-theme', mode); } catch { /* private mode */ }
+  try {
+    localStorage.setItem('leadgen-theme', mode);
+    if (mode === 'auto') localStorage.removeItem('leadgen-showcase-theme');
+    else localStorage.setItem('leadgen-showcase-theme', mode);
+  } catch { /* private mode */ }
   applyTheme(mode);
 }
 
@@ -34,14 +38,40 @@ function toggleOledTheme() {
 (function initTheme() {
   let saved = 'auto';
   try {
-    // Carry the choice over from Harvey, LeadGen's old name.
+    // Carry the choice over from Harvey or landing showcase theme.
     const legacy = localStorage.getItem('harvey-theme');
     if (legacy && !localStorage.getItem('leadgen-theme')) localStorage.setItem('leadgen-theme', legacy);
     if (legacy) localStorage.removeItem('harvey-theme');
-    saved = localStorage.getItem('leadgen-theme') || 'auto';
+    const showcase = localStorage.getItem('leadgen-showcase-theme');
+    saved = localStorage.getItem('leadgen-theme') || showcase || 'auto';
   } catch { /* ignore */ }
   applyTheme(THEMES.includes(saved) ? saved : 'auto');
 })();
+
+function debounceFn(fn, waitMs) {
+  let timer = null;
+  return function debounced(...args) {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => { timer = null; fn.apply(this, args); }, waitMs || 220);
+  };
+}
+
+async function withBtnLock(btn, fn, busyLabel) {
+  if (btn && btn.disabled) return;
+  const orig = btn ? btn.textContent : '';
+  if (btn) {
+    btn.disabled = true;
+    if (busyLabel) btn.textContent = busyLabel;
+  }
+  try {
+    return await fn();
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      if (busyLabel) btn.textContent = orig;
+    }
+  }
+}
 
 // ── Utilities ──
 
@@ -323,6 +353,20 @@ function actionText(a) {
     case 'manual_send': return 'You marked a contact as emailed by hand';
     case 'manual_send_undone': return 'You undid a hand-sent mark';
     case 'outbox_edited': return 'You edited a draft';
+    case 'outbox_test_sent': return 'Sent test email to ' + escHtml(d.to_email || 'recipient');
+    case 'campaign_created': return 'Created campaign “' + escHtml(d.name || camp || 'sequence') + '” (' + Number(d.steps || 1) + ' step' + (Number(d.steps || 1) === 1 ? '' : 's') + ')';
+    case 'campaign_updated': return 'Updated campaign settings';
+    case 'campaign_status': return 'Marked campaign “' + escHtml(d.status || 'updated') + '”';
+    case 'campaign_cloned': return 'Cloned campaign';
+    case 'campaign_deleted': return 'Deleted campaign';
+    case 'prospects_bulk': return 'Bulk action (' + escHtml(d.action || 'update') + ') on ' + n(d.count, 'contact', 'contacts');
+    case 'prospect_updated': return 'Updated contact ' + escHtml(d.email || '');
+    case 'conversation_reply_drafted': return 'Drafted conversation reply';
+    case 'competitor_watch_saved': return 'Added competitor monitor';
+    case 'segment_saved': return 'Saved smart list “' + escHtml(d.name || '') + '”';
+    case 'sending_mode': return 'Updated sending mode (' + escHtml(d.mode || 'review') + ')';
+    case 'scout_run': return 'Scouted ' + n(d.added, 'new lead', 'new leads');
+    case 'agent_cycle': return 'Completed agent cycle';
     case 'conversation_status':
       return d.to === 'closed' ? 'You closed a conversation'
         : d.from === 'needs_human' ? 'You handed a conversation back to LeadGen' : 'You reopened a conversation';
@@ -532,17 +576,29 @@ async function submitCloudAuth(event) {
   }
 }
 
-function applyCloudUserUi(user) {
+function applyCloudUserUi(user, perms) {
   const bar = document.getElementById('cloud-user-bar');
   const accTab = document.getElementById('settings-account-tab');
+  const role = (user && user.role) || 'member';
+  const canAdmin = perms ? !!perms.can_admin : (role === 'admin');
+  const canEdit = perms ? !!perms.can_edit : (role !== 'viewer');
   if (bar && user) {
     bar.style.display = 'flex';
     const nameEl = document.getElementById('cloud-user-name');
     const roleEl = document.getElementById('cloud-user-role');
     if (nameEl) nameEl.textContent = user.name || user.email || 'Account';
-    if (roleEl) roleEl.textContent = user.role || 'member';
+    if (roleEl) roleEl.textContent = role;
   }
   if (accTab && user) accTab.style.display = '';
+  if (typeof document !== 'undefined' && document.body && document.body.dataset) {
+    document.body.dataset.cloudRole = role;
+    document.body.dataset.canAdmin = canAdmin ? '1' : '0';
+    document.body.dataset.canEdit = canEdit ? '1' : '0';
+  }
+  const teamCard = document.getElementById('settings-team-card');
+  if (teamCard && _cloudAuthState && _cloudAuthState.mode === 'cloud') {
+    teamCard.style.display = canAdmin ? '' : 'none';
+  }
 }
 
 async function logoutCloudSession() {
@@ -631,9 +687,17 @@ function showToast(msg, type = 'info') {
   setTimeout(() => { if (typeof t.remove === 'function') t.remove(); }, 3200);
 }
 
-function toggleVisibility(inputId) {
+function toggleVisibility(inputId, btn) {
   const el = document.getElementById(inputId);
-  el.type = el.type === 'password' ? 'text' : 'password';
+  if (!el) return;
+  const show = el.type === 'password';
+  el.type = show ? 'text' : 'password';
+  const tog = btn || (el.parentElement && el.parentElement.querySelector('button[onclick*="toggleVisibility"]'));
+  if (tog) {
+    tog.textContent = show ? 'Hide' : 'Show';
+    tog.setAttribute('aria-pressed', show ? 'true' : 'false');
+    tog.setAttribute('aria-label', show ? 'Hide secret' : 'Show secret');
+  }
 }
 
 // ── Tabs ──
@@ -654,14 +718,12 @@ function syncTopbar(id) {
 
 function topbarQuickSearch(q) {
   const query = (q || '').trim();
+  _contactQuery = query;
+  _prospectsView = 'table';
+  if (_apolloFacets) _apolloFacets.page = 1;
   goTab('prospects');
-  setTimeout(() => {
-    const inp = document.querySelector('#prospects input[type="search"], #prospects .search input');
-    if (inp) {
-      inp.value = query;
-      inp.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-  }, 120);
+  const inp = document.getElementById('contact-search');
+  if (inp && inp.value !== query) inp.value = query;
 }
 
 function toggleMobileNav(force) {
@@ -743,17 +805,25 @@ function toggleNavGroup(btn) {
 
 function showTab(id, btn, skipLoad) {
   currentTab = id;
+  if (id !== 'discover' && typeof _discoverPoll !== 'undefined' && _discoverPoll) {
+    clearInterval(_discoverPoll);
+    _discoverPoll = null;
+  }
   const apply = () => {
     currentTab = id;
     if (id === 'companies') companyDrill = false;
     document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
-    document.querySelectorAll('nav .nav-items button').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('nav .nav-items button').forEach(b => {
+      b.classList.remove('active');
+      b.removeAttribute('aria-current');
+    });
     const sec = document.getElementById(id);
     if (sec) sec.classList.add('active');
     const activeBtn = btn || Array.from(document.querySelectorAll('nav .nav-items button'))
-      .find(b => (b.getAttribute('onclick') || '').includes("'" + id + "'"));
+      .find(b => (b.dataset && b.dataset.tab === id) || (b.getAttribute('onclick') || '').includes("'" + id + "'"));
     if (activeBtn) {
       activeBtn.classList.add('active');
+      activeBtn.setAttribute('aria-current', 'page');
       const grp = typeof activeBtn.closest === 'function' ? activeBtn.closest('.nav-group') : null;
       if (grp && grp.classList && grp.classList.contains('collapsed')) {
         grp.classList.remove('collapsed');
@@ -762,6 +832,10 @@ function showTab(id, btn, skipLoad) {
       }
     }
     syncTopbar(id);
+    if (!skipLoad && typeof history !== 'undefined' && history.replaceState &&
+        (!window.location.hash || !window.location.hash.startsWith('#token='))) {
+      try { history.replaceState(null, '', '#' + id); } catch { /* ignore */ }
+    }
     if (typeof toggleMobileNav === 'function') toggleMobileNav(false);
     if (!skipLoad && typeof window.scrollTo === 'function') window.scrollTo(0, 0);
   };
@@ -1632,18 +1706,12 @@ function renderSignalsCatalog() {
   const q = _signalsQuery.trim().toLowerCase();
   const sigSearch = s => !q || (String(s.label || '') + ' ' + String(s.code || '') + ' ' + String(s.description || '')).toLowerCase().includes(q);
   const allSigs = (data.groups || []).flatMap(g => g.signals || []);
-  const filterBar =
-    '<div class="toolbar">' +
-      '<div class="search"><svg class="icon" aria-hidden="true"><use href="#i-discover"/></svg>' +
-        '<input type="search" class="form-input" value="' + escHtml(_signalsQuery) + '" placeholder="Search signals…" aria-label="Search signals" oninput="_signalsQuery=this.value;renderSignalsCatalog()"></div>' +
-      '<div class="segmented" role="group" aria-label="Filter signals">' +
-        [['all', 'All'], ['proposed', 'Waiting'], ['confirmed', 'Confirmed'], ['free', 'Free only'], ['rejected', 'Off']].map(([k, lbl]) => {
-          const n = allSigs.filter(s => sigMatches(s, k) && sigSearch(s)).length;
-          return '<button type="button" class="' + (k === _signalsFilter ? 'on' : '') + '" aria-pressed="' + (k === _signalsFilter) +
-            '" onclick="setSignalsFilter(' + jsq(k) + ')">' + lbl + ' <span class="n">' + n + '</span></button>';
-        }).join('') +
-      '</div>' +
-    '</div>';
+  const segHtml =
+    [['all', 'All'], ['proposed', 'Waiting'], ['confirmed', 'Confirmed'], ['free', 'Free only'], ['rejected', 'Off']].map(([k, lbl]) => {
+      const n = allSigs.filter(s => sigMatches(s, k) && sigSearch(s)).length;
+      return '<button type="button" class="' + (k === _signalsFilter ? 'on' : '') + '" aria-pressed="' + (k === _signalsFilter) +
+        '" onclick="setSignalsFilter(' + jsq(k) + ')">' + lbl + ' <span class="n">' + n + '</span></button>';
+    }).join('');
 
   const groupsHtml = (data.groups || []).map(g => {
     const visible = g.signals.filter(x => sigMatches(x, _signalsFilter) && sigSearch(x));
@@ -1667,7 +1735,34 @@ function renderSignalsCatalog() {
     '</div>';
   }).join('');
 
-  grpEl.innerHTML = filterBar + (groupsHtml || '<div class="card">' + emptyState(icon('signals'), 'No matching signals', 'Try clearing your search or filter.') + '</div>');
+  const bodyHtml = groupsHtml || '<div class="card">' + emptyState(icon('signals'), 'No matching signals', 'Try clearing your search or filter.') + '</div>';
+  if (grpEl.nodeType === 1) {
+    if (!document.getElementById('signals-toolbar') || !document.getElementById('signals-body')) {
+      grpEl.innerHTML =
+        '<div id="signals-toolbar" class="toolbar">' +
+          '<div class="search"><svg class="icon" aria-hidden="true"><use href="#i-discover"/></svg>' +
+            '<input type="search" id="signals-search" class="form-input" value="' + escHtml(_signalsQuery) + '" placeholder="Search signals…" aria-label="Search signals" oninput="_signalsQuery=this.value;renderSignalsCatalog()"></div>' +
+          '<div class="segmented" id="signals-segments" role="group" aria-label="Filter signals"></div>' +
+        '</div>' +
+        '<div id="signals-body"></div>';
+    }
+    const sigSearchEl = document.getElementById('signals-search');
+    if (sigSearchEl && document.activeElement !== sigSearchEl && sigSearchEl.value !== _signalsQuery) {
+      sigSearchEl.value = _signalsQuery;
+    }
+    const sigSegEl = document.getElementById('signals-segments');
+    if (sigSegEl) sigSegEl.innerHTML = segHtml;
+    const sigBodyEl = document.getElementById('signals-body');
+    if (sigBodyEl) sigBodyEl.innerHTML = bodyHtml;
+  } else {
+    grpEl.innerHTML =
+      '<div id="signals-toolbar" class="toolbar">' +
+        '<div class="search"><svg class="icon" aria-hidden="true"><use href="#i-discover"/></svg>' +
+          '<input type="search" id="signals-search" class="form-input" value="' + escHtml(_signalsQuery) + '" placeholder="Search signals…" aria-label="Search signals" oninput="_signalsQuery=this.value;renderSignalsCatalog()"></div>' +
+        '<div class="segmented" id="signals-segments" role="group" aria-label="Filter signals">' + segHtml + '</div>' +
+      '</div>' +
+      '<div id="signals-body">' + bodyHtml + '</div>';
+  }
 }
 
 function sigRow(sig) {
@@ -2107,7 +2202,7 @@ async function runCohort() {
   if (!el) return;
   const require = [..._cohort.require], exclude = [..._cohort.exclude];
   const ranges = _cohortRanges();
-  if (!require.length && !ranges.length) { el.innerHTML = ''; return; }
+  if (!require.length && !exclude.length && !ranges.length) { el.innerHTML = ''; return; }
   // Remove the prior export button as soon as its criteria become stale.
   el.innerHTML = '<p class="muted">Loading cohort…</p>';
 
@@ -2133,7 +2228,7 @@ async function runCohort() {
       '<th>Company</th><th>Domain</th><th>Industry</th><th>Location</th>' +
       '</tr></thead><tbody>' +
       data.companies.map(c =>
-        '<tr><td>' + escHtml(c.name) + '</td><td class="muted">' + escHtml(c.domain) + '</td>' +
+        '<tr><td><button type="button" class="co-row-btn" onclick="openCohortCompany(' + escHtml(JSON.stringify(String(c.id || ''))) + ',' + escHtml(JSON.stringify(String(c.domain || c.name || ''))) + ')">' + escHtml(c.name) + '</button></td><td class="muted">' + escHtml(c.domain) + '</td>' +
         '<td class="muted">' + escHtml(c.industry) + '</td>' +
         '<td class="muted">' + escHtml(c.location) + '</td></tr>'
       ).join('') + '</tbody></table></div>';
@@ -2161,6 +2256,21 @@ async function runCohort() {
     return runCohort();
   }
   el.innerHTML = html + '</div>';
+}
+
+async function openCohortCompany(id, fallbackQuery) {
+  _companiesQuery = '';
+  goTab('companies');
+  if (!Array.isArray(_companies) || !_companies.length) {
+    await loadCompanies();
+  }
+  const idx = (_companies || []).findIndex(c => (id && c.id === id) || (fallbackQuery && (c.domain === fallbackQuery || c.name === fallbackQuery)));
+  if (idx >= 0) {
+    showCompanyContacts(idx);
+  } else if (fallbackQuery) {
+    _companiesQuery = fallbackQuery;
+    renderCompaniesPage(0);
+  }
 }
 
 function _cohortRanges() {
@@ -3870,6 +3980,13 @@ function renderDesk(items, i) {
   const draft = editing
     ? '<input id="desk-subject" class="desk-edit-subject" value="' + escHtml(unsaved.subject) + '"' +
         fixedSubject + ' oninput="deskKeep()">' +
+      '<div class="chip-row" style="margin:6px 0">' +
+        '<span class="muted" style="font-size:12px">Insert field:</span>' +
+        '{{first_name}},{{company}},{{title}}'.split(',').map(tok =>
+          '<button type="button" class="chip-btn" onclick="deskInsertVar(' + jsq(tok) + ')">' + escHtml(tok) + '</button>'
+        ).join('') +
+        '<span id="desk-live-tag-warn" class="mini t-waiting"></span>' +
+      '</div>' +
       '<textarea id="desk-body" class="desk-edit-body" rows="14" oninput="deskKeep()">' +
         escHtml(unsaved.body) + '</textarea>'
     : '<div class="subject">' + escHtml(cur.subject || '(no subject)') + '</div>' +
@@ -3919,14 +4036,14 @@ function renderDesk(items, i) {
 
   const wordCount = String(cur.body || '').trim().split(/\s+/).filter(Boolean).length;
   const tagSafety = unrendered.length
-    ? '<span class="mini bad" title="Resolve merge tags before sending">Tag leak</span>'
-    : '<span class="mini good" title="All merge tags resolved">Tags clean</span>';
+    ? '<span class="mini t-bad" title="Resolve merge tags before sending">Tag leak</span>'
+    : '<span class="mini t-good" title="All merge tags resolved">Tags clean</span>';
   return '<div class="desk">' +
     '<div class="desk-list">' + rail + '</div>' +
     '<div class="desk-pane">' +
       '<div class="to-line">To <b>' + escHtml(cur.to_email) + '</b>' +
         '<span class="tag">' + (cur.kind === 'reply' ? 'Reply' : 'Email ' + escHtml(String(cur.step))) + '</span>' +
-        (cur.variant === 'B' ? '<span class="mini accent">Variant B</span>' : '') +
+        (cur.variant === 'B' ? '<span class="mini t-accent">Variant B</span>' : '') +
         tagSafety +
         '<span class="muted">' + wordCount + ' words · sends ' + formatDate(cur.send_at) + '</span></div>' +
       tagWarn +
@@ -3959,10 +4076,27 @@ function deskEdit(id) {
 
 // What's typed survives a re-render (switching tabs and back reloads the desk).
 function deskKeep() {
-  _desk.unsaved = {
-    subject: document.getElementById('desk-subject').value,
-    body: document.getElementById('desk-body').value,
-  };
+  const sEl = document.getElementById('desk-subject');
+  const bEl = document.getElementById('desk-body');
+  const s = sEl ? sEl.value : '';
+  const b = bEl ? bEl.value : '';
+  _desk.unsaved = { subject: s, body: b };
+  const warn = document.getElementById('desk-live-tag-warn');
+  if (warn) {
+    const left = ((s + ' ' + b).match(/\{\{[^}]+\}\}/g) || []).slice(0, 3);
+    warn.textContent = left.length ? 'Unresolved: ' + left.join(', ') : '';
+  }
+}
+
+function deskInsertVar(tok) {
+  const el = document.getElementById('desk-body') || document.getElementById('desk-subject');
+  if (!el) return;
+  const start = typeof el.selectionStart === 'number' ? el.selectionStart : el.value.length;
+  const end = typeof el.selectionEnd === 'number' ? el.selectionEnd : el.value.length;
+  el.value = el.value.slice(0, start) + tok + el.value.slice(end);
+  el.focus();
+  if (typeof el.setSelectionRange === 'function') el.setSelectionRange(start + tok.length, start + tok.length);
+  deskKeep();
 }
 
 // While a draft is being edited, nothing else on the desk may act on the
@@ -4012,9 +4146,11 @@ function deskGo(n) {
   document.getElementById('outbox-desk').innerHTML = renderDesk(_desk.items, n);
 }
 
-// Keyboard review. Ignored while typing into a field, so Settings still works.
+// Keyboard review. Ignored while typing into a field or inside another modal/subtab.
 document.addEventListener('keydown', e => {
   if (currentTab !== 'outbox' || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (typeof _outboxSubtab !== 'undefined' && _outboxSubtab !== 'review') return;
+  if (document.querySelector('dialog[open]') || document.querySelector('#copilot-drawer.open')) return;
   // Mid-edit, A would approve the stored draft, not what's typed. Only
   // Escape (cancel) works until the edit is saved or cancelled.
   if (_desk.editing) {
@@ -4169,10 +4305,30 @@ async function outboxBulk(action, btn) {
 let _testSendItemId = null;
 let _testSendCampaignId = null;
 
+function _syncTestSendStandaloneUi() {
+  const wrap = document.getElementById('ts-standalone-fields');
+  if (wrap) wrap.classList.toggle('subview-hidden', !!(_testSendItemId || _testSendCampaignId));
+}
+
 function openTestSendModal(itemId) {
   _testSendItemId = itemId || null;
   _testSendCampaignId = null;
+  _syncTestSendStandaloneUi();
   const p = document.getElementById('ts-preview');
+  if (!itemId) {
+    const subjEl = document.getElementById('ts-subject');
+    const bodyEl = document.getElementById('ts-body');
+    if (subjEl && !subjEl.value.trim()) subjEl.value = 'LeadGen deliverability & rendering check';
+    if (bodyEl && !bodyEl.value.trim()) {
+      bodyEl.value = 'Quick test email from your LeadGen workspace to verify SMTP/Resend delivery and reply routing.';
+    }
+    if (p) {
+      p.innerHTML = '<div class="hint muted">Customize the subject/message or recipient above, then click <b>Send Test Email</b> to preview or deliver.</div>';
+    }
+    const d = document.getElementById('test-send-dialog');
+    if (d && d.showModal) d.showModal();
+    return Promise.resolve();
+  }
   if (p) p.innerHTML = '<div class="hint muted">Rendering preview…</div>';
   const d = document.getElementById('test-send-dialog');
   if (d && d.showModal) d.showModal();
@@ -4181,6 +4337,7 @@ function openTestSendModal(itemId) {
 function openCampaignTestSend(campaignId) {
   _testSendItemId = null;
   _testSendCampaignId = campaignId || null;
+  _syncTestSendStandaloneUi();
   const p = document.getElementById('ts-preview');
   if (p) p.innerHTML = '<div class="hint muted">Rendering campaign preview…</div>';
   const d = document.getElementById('test-send-dialog');
@@ -4207,21 +4364,31 @@ async function runTestSendPreview(btn) {
   const toEl = document.getElementById('ts-email');
   const prevEl = document.getElementById('ts-preview');
   const to_email = (toEl?.value || '').trim();
+  const payload = {
+    item_id: _testSendItemId,
+    campaign_id: _testSendCampaignId,
+    to_email,
+  };
+  if (!_testSendItemId && !_testSendCampaignId) {
+    const subj = (document.getElementById('ts-subject')?.value || '').trim();
+    const body = (document.getElementById('ts-body')?.value || '').trim();
+    if (subj) payload.subject = subj;
+    if (body) payload.body = body;
+  }
   if (btn) btn.disabled = true;
   try {
     const res = await api('/api/outbox/test-send', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({
-        item_id: _testSendItemId,
-        campaign_id: _testSendCampaignId,
-        to_email,
-      }),
+      body: JSON.stringify(payload),
     });
     if (res && res.success && prevEl) {
       const pr = res.preview || {};
       const fromAddr = pr.from || res.from_email || '';
       const provName = res.provider_name || '';
+      const previewContent = pr.html
+        ? '<iframe class="ts-frame-iframe" sandbox="" title="Rendered email preview" srcdoc="' + escHtml(pr.html) + '"></iframe>'
+        : '<pre>' + escHtml(pr.text || '') + '</pre>';
       prevEl.innerHTML =
         '<div class="banner ' + (res.sent ? 'good' : '') + '" style="margin:8px 0">' +
           icon(res.sent ? 'check' : 'mail') +
@@ -4234,7 +4401,7 @@ async function runTestSendPreview(btn) {
             (provName ? ' &middot; <b>Via:</b> ' + escHtml(provName) : '') +
             '<br><b>Subject:</b> ' + escHtml(pr.subject || res.subject || '') +
           '</div>' +
-          '<div class="ts-frame-body">' + (pr.html || '<pre>' + escHtml(pr.text || '') + '</pre>') + '</div>' +
+          '<div class="ts-frame-body">' + previewContent + '</div>' +
         '</div>';
     } else if (prevEl) {
       prevEl.innerHTML = '<div class="banner bad">' + escHtml(failMsg(res, 'Could not render preview.')) + '</div>';
@@ -4311,28 +4478,55 @@ function renderCompaniesPage(page) {
   const pages = Math.max(1, Math.ceil(data.length / COMPANIES_PER_PAGE));
   _companiesPage = Math.min(Math.max(0, page), pages - 1);
   const start = _companiesPage * COMPANIES_PER_PAGE;
-  const toolbar =
-    '<div class="toolbar">' +
+  const segHtml =
+    [['all', 'All'], ['ready', 'Ready'], ['in_progress', 'Active'], ['unprocessed', 'Pending'], ['excluded', 'Excluded']].map(([k, lbl]) => {
+      const n = all.filter(c => statusMatch(c, k)).length;
+      return '<button type="button" class="' + (k === _companiesStatus ? 'on' : '') + '" aria-pressed="' + (k === _companiesStatus) +
+        '" onclick="setCompaniesStatusFilter(' + jsq(k) + ')">' + lbl + ' <span class="n">' + n + '</span></button>';
+    }).join('');
+  let bodyEl = el;
+  if (el.nodeType === 1) {
+    if (!document.getElementById('companies-toolbar') || !document.getElementById('companies-body')) {
+      el.innerHTML =
+        '<div id="companies-toolbar" class="toolbar">' +
+          '<div class="search"><svg class="icon" aria-hidden="true"><use href="#i-discover"/></svg>' +
+            '<input type="search" id="companies-search" class="form-input" value="' + escHtml(_companiesQuery) + '" placeholder="Filter companies, domains, cities…" aria-label="Filter companies" oninput="_companiesQuery=this.value;_companiesPage=0;renderCompaniesPage(0)"></div>' +
+          '<div class="segmented" id="companies-segments" role="group" aria-label="Filter companies by status"></div>' +
+          '<select class="form-input toolbar-select" id="companies-sort" aria-label="Sort companies" onchange="_companiesSort=this.value;renderCompaniesPage(0)">' +
+            '<option value="fit">Sort: Highest Fit</option>' +
+            '<option value="contacts">Sort: Most Contacts</option>' +
+            '<option value="newest">Sort: Newest</option>' +
+          '</select>' +
+        '</div>' +
+        '<div id="companies-body"></div>';
+    }
+    const coSearchEl = document.getElementById('companies-search');
+    if (coSearchEl && document.activeElement !== coSearchEl && coSearchEl.value !== _companiesQuery) {
+      coSearchEl.value = _companiesQuery;
+    }
+    const coSegEl = document.getElementById('companies-segments');
+    if (coSegEl) coSegEl.innerHTML = segHtml;
+    const coSortEl = document.getElementById('companies-sort');
+    if (coSortEl) coSortEl.value = _companiesSort || 'fit';
+    bodyEl = document.getElementById('companies-body') || el;
+  }
+  const tbPrefix = el.nodeType === 1 ? '' : (
+    '<div id="companies-toolbar" class="toolbar">' +
       '<div class="search"><svg class="icon" aria-hidden="true"><use href="#i-discover"/></svg>' +
-        '<input type="search" class="form-input" value="' + escHtml(_companiesQuery) + '" placeholder="Filter companies, domains, cities…" aria-label="Filter companies" oninput="_companiesQuery=this.value;_companiesPage=0;renderCompaniesPage(0)"></div>' +
-      '<div class="segmented" role="group" aria-label="Filter companies by status">' +
-        [['all', 'All'], ['ready', 'Ready'], ['in_progress', 'Active'], ['unprocessed', 'Pending'], ['excluded', 'Excluded']].map(([k, lbl]) => {
-          const n = all.filter(c => statusMatch(c, k)).length;
-          return '<button type="button" class="' + (k === _companiesStatus ? 'on' : '') + '" aria-pressed="' + (k === _companiesStatus) +
-            '" onclick="setCompaniesStatusFilter(' + jsq(k) + ')">' + lbl + ' <span class="n">' + n + '</span></button>';
-        }).join('') +
-      '</div>' +
-      '<select class="form-input toolbar-select" aria-label="Sort companies" onchange="_companiesSort=this.value;renderCompaniesPage(0)">' +
+        '<input type="search" id="companies-search" class="form-input" value="' + escHtml(_companiesQuery) + '" placeholder="Filter companies, domains, cities…" aria-label="Filter companies" oninput="_companiesQuery=this.value;_companiesPage=0;renderCompaniesPage(0)"></div>' +
+      '<div class="segmented" id="companies-segments" role="group" aria-label="Filter companies by status">' + segHtml + '</div>' +
+      '<select class="form-input toolbar-select" id="companies-sort" aria-label="Sort companies" onchange="_companiesSort=this.value;renderCompaniesPage(0)">' +
         '<option value="fit"' + (_companiesSort === 'fit' ? ' selected' : '') + '>Sort: Highest Fit</option>' +
         '<option value="contacts"' + (_companiesSort === 'contacts' ? ' selected' : '') + '>Sort: Most Contacts</option>' +
         '<option value="newest"' + (_companiesSort === 'newest' ? ' selected' : '') + '>Sort: Newest</option>' +
       '</select>' +
-    '</div>';
+    '</div>'
+  );
   if (!data.length) {
-    el.innerHTML = toolbar + '<div class="table-card">' + emptyState(icon('companies'), 'No matching companies', 'Try clearing the search or status filter.') + '</div>';
+    bodyEl.innerHTML = tbPrefix + '<div class="table-card">' + emptyState(icon('companies'), 'No matching companies', 'Try clearing the search or status filter.') + '</div>';
     return;
   }
-  let html = toolbar + '<div class="table-card"><table><thead><tr><th>Company</th>' +
+  let html = tbPrefix + '<div class="table-card"><table><thead><tr><th>Company</th>' +
     '<th title="Company fit, 0-100: sector, decision maker, reachability, buying signal. Hover a score for why.">Fit</th>' +
     '<th title="Hover a status for why the company was or wasn\'t contacted">Status</th>' +
     '<th>Industry</th><th>Location</th><th class="num">Contacts</th><th>Added</th></tr></thead><tbody>';
@@ -4362,10 +4556,10 @@ function renderCompaniesPage(page) {
       ' <button class="btn btn-ghost btn-sm" ' + (_companiesPage >= pages - 1 ? 'disabled ' : '') +
         'onclick="renderCompaniesPage(' + (_companiesPage + 1) + ')">Next</button>'
     : '';
-  el.innerHTML = html + '</tbody></table></div>' +
+  bodyEl.innerHTML = html + '</tbody></table></div>' +
     '<div class="table-foot">' + (start + 1) + '–' + Math.min(start + COMPANIES_PER_PAGE, data.length) +
     ' of ' + data.length + ' compan' + (data.length === 1 ? 'y' : 'ies') + pager + '</div>';
-  const tb = el.querySelector && el.querySelector('tbody');
+  const tb = bodyEl.querySelector && bodyEl.querySelector('tbody');
   if (tb && tb.addEventListener) {
     tb.addEventListener('click', (e) => {
       if (e.target && e.target.closest && e.target.closest('a, button, input, select')) return;
@@ -4716,6 +4910,12 @@ const CONTACT_FILTERS = [
   ['replied', 'Replied', ['replied', 'accepted_offer', 'interested', 'meeting']],
   ['closed', 'Closed out', null],
 ];
+const CONTACT_FILTER_STATUS = {
+  todo: 'new,queued',
+  contacted: 'contacted',
+  replied: 'replied,accepted_offer,interested,meeting',
+  closed: 'lost,no_tip,write_failed,bounced,closed,opted_out',
+};
 
 let _suppressions = [];
 let _suppressionsOpen = false;
@@ -4747,6 +4947,7 @@ function hasApolloServerFilters() {
   return Boolean(
     _apolloFacets.seniority ||
     _apolloFacets.email_status ||
+    CONTACT_FILTER_STATUS[_contactFilter] ||
     Number(_apolloFacets.min_score || 0) > 0 ||
     (_apolloFacets.tech || '').trim() ||
     (_apolloFacets.location || '').trim() ||
@@ -4762,6 +4963,7 @@ function buildApolloQueryParams() {
   const params = new URLSearchParams();
   if (_contactQuery.trim()) params.set('q', _contactQuery.trim());
   if (_contactTag) params.set('tag', _contactTag);
+  if (CONTACT_FILTER_STATUS[_contactFilter]) params.set('status', CONTACT_FILTER_STATUS[_contactFilter]);
   if (_apolloFacets.seniority) params.set('seniority', _apolloFacets.seniority);
   if (_apolloFacets.email_status) params.set('email_status', _apolloFacets.email_status);
   if (Number(_apolloFacets.min_score || 0) > 0) params.set('min_score', String(_apolloFacets.min_score));
@@ -5078,6 +5280,22 @@ async function recomputeLmsScores(btn) {
   }
 }
 
+const _reloadContactsDebounced = debounceFn(() => loadProspects(), 220);
+
+function onContactSearchInput(val) {
+  _contactQuery = val || '';
+  if (_apolloFacets) _apolloFacets.page = 1;
+  renderContacts();
+  _reloadContactsDebounced();
+}
+
+function onContactTagChange(val) {
+  _contactTag = val || '';
+  if (_apolloFacets) _apolloFacets.page = 1;
+  renderContacts();
+  loadProspects();
+}
+
 async function loadProspects(ensureId) {
   _armedDeleteContactId = null;
   _armedBulkDelete = false;
@@ -5121,9 +5339,7 @@ async function loadProspects(ensureId) {
     _apolloMeta = { total: rowsList.length, page: 1, per_page: rowsList.length || 50, pages: 1, active: false };
   }
   _prospects = rowsList;
-  const validIds = new Set(rowsList.map(p => p.id));
-  _contactSelected = new Set([..._contactSelected].filter(id => validIds.has(id)));
-  if (!rowsList.length && !useApollo && !_contactQuery.trim() && !_contactTag) {
+  if (!rowsList.length && !useApollo && !_contactQuery.trim() && !_contactTag && _contactFilter === 'all') {
     el.innerHTML = emptyState(icon('contacts'), 'No contacts yet',
       'Add a contact manually with <b>+ Add Contact</b>, upload a list with <b>+ Import CSV</b>, or run <b>Scout</b> from Today.');
     return;
@@ -5137,9 +5353,9 @@ async function loadProspects(ensureId) {
           '<div class="toolbar">' +
             '<label class="search">' + icon('discover') +
               '<input class="form-input" id="contact-search" type="search" placeholder="Search name, company, email, tags" ' +
-              'aria-label="Search contacts" oninput="_contactQuery=this.value;renderContacts()"></label>' +
+              'aria-label="Search contacts" oninput="onContactSearchInput(this.value)"></label>' +
             '<select class="form-input toolbar-select" id="contact-tag-filter" aria-label="Filter by tag" ' +
-              'onchange="_contactTag=this.value;renderContacts()"><option value="">All tags</option></select>' +
+              'onchange="onContactTagChange(this.value)"><option value="">All tags</option></select>' +
             '<select class="form-input toolbar-select" id="apollo-sort" aria-label="Sort contacts" onchange="updateApolloFacet(\'sort\', this.value)">' +
               '<option value="score">Sort: Best Score</option><option value="deal_value">Sort: Deal Value ($)</option><option value="newest">Sort: Newest</option><option value="company">Sort: Company</option><option value="name">Sort: Name</option>' +
             '</select>' +
@@ -5150,6 +5366,9 @@ async function loadProspects(ensureId) {
         '</div>' +
       '</div>';
     syncApolloInputs();
+  } else {
+    const cs = document.getElementById('contact-search');
+    if (cs && document.activeElement !== cs && cs.value !== _contactQuery) cs.value = _contactQuery;
   }
   renderApolloSegmentsBar();
   renderApolloFacetRail();
@@ -5422,14 +5641,18 @@ function contactMatches(p, f) {
   return !!(hit && hit[2] && hit[2].includes(p.status));
 }
 
-function setContactFilter(f) { _contactFilter = f; renderContacts(); }
+function setContactFilter(f) {
+  _contactFilter = f;
+  if (_apolloFacets) _apolloFacets.page = 1;
+  renderContacts();
+  loadProspects();
+}
 
 function exportFilteredProspectsCsv(btn) {
-  const params = new URLSearchParams();
-  params.set('min_score', String(Number(_apolloFacets.min_score || 0)));
-  if ((_apolloFacets.email_status || '').trim()) {
-    params.set('email_status', _apolloFacets.email_status.trim());
-  }
+  const params = new URLSearchParams(buildApolloQueryParams());
+  params.delete('page');
+  params.delete('per_page');
+  params.delete('sort');
   return downloadCsv('/api/export/prospects.csv?' + params.toString(), 'prospects-filtered.csv', btn);
 }
 
@@ -5657,7 +5880,9 @@ async function bulkContactAction(action, btn) {
 
 function filterByContactTag(tag) {
   _contactTag = (_contactTag === tag ? '' : tag);
+  if (_apolloFacets) _apolloFacets.page = 1;
   renderContacts();
+  loadProspects();
 }
 
 function onKanbanDragStart(ev, prospectId) {
@@ -5732,17 +5957,31 @@ function renderContacts() {
   const tagSel = document.getElementById('contact-tag-filter');
   if (!rowsEl) return;
   if (tagSel) {
-    const allTags = [...new Set(_prospects.flatMap(p => parseTags(p.tags)))].sort();
-    if (_contactTag && !allTags.includes(_contactTag)) _contactTag = '';
+    const facetTags = (_apolloFacetsData && _apolloFacetsData.tags) ? Object.keys(_apolloFacetsData.tags) : [];
+    const allTags = [...new Set([..._prospects.flatMap(p => parseTags(p.tags)), ...facetTags])].sort();
+    if (_contactTag && !allTags.includes(_contactTag)) allTags.push(_contactTag);
     tagSel.innerHTML = '<option value="">All tags</option>' +
       allTags.map(t => '<option value="' + escHtml(t) + '"' + (t === _contactTag ? ' selected' : '') + '>' + escHtml(t) + '</option>').join('');
   }
   const q = _contactQuery.trim().toLowerCase();
   const tagOk = p => !_contactTag || parseTags(p.tags).includes(_contactTag);
   const found = p => !q || [p.first_name, p.last_name, p.company, p.email, p.title, p.tags].join(' ').toLowerCase().includes(q);
+  const stCounts = (_apolloFacetsData && _apolloFacetsData.status) ? _apolloFacetsData.status : null;
+  const countStatusBucket = fKey => {
+    if (stCounts && !q && !_contactTag && _contactFilter !== 'all') {
+      if (fKey === 'all') return Number(_apolloFacetsData.total || 0);
+      if (fKey === 'closed') {
+        const known = new Set(['new', 'queued', 'contacted', 'replied', 'accepted_offer', 'interested', 'meeting']);
+        return Object.entries(stCounts).filter(([st]) => !known.has(st)).reduce((a, [, v]) => a + Number(v || 0), 0);
+      }
+      const hit = CONTACT_FILTERS.find(x => x[0] === fKey);
+      return hit && hit[2] ? hit[2].reduce((a, st) => a + Number(stCounts[st] || 0), 0) : 0;
+    }
+    return _prospects.filter(p => contactMatches(p, fKey) && tagOk(p) && found(p)).length;
+  };
   filtersEl.innerHTML = CONTACT_FILTERS.map(f =>
     '<button class="' + (f[0] === _contactFilter ? 'on' : '') + '" aria-pressed="' + (f[0] === _contactFilter) + '" onclick="setContactFilter(\'' + f[0] + '\')">' +
-      f[1] + ' <span class="n">' + _prospects.filter(p => contactMatches(p, f[0]) && tagOk(p) && found(p)).length + '</span></button>'
+      f[1] + ' <span class="n">' + countStatusBucket(f[0]) + '</span></button>'
   ).join('');
 
   renderContactsBulkBar();
@@ -5902,6 +6141,7 @@ function setContactDetailTab(tab, btn) {
   document.querySelectorAll('#cd-tabs .subtab-btn').forEach(b => {
     const active = (typeof b.getAttribute === 'function' ? b.getAttribute('data-cd-tab') : '') === _cdTab || b === btn;
     b.classList.toggle('active', active);
+    if (typeof b.setAttribute === 'function') b.setAttribute('aria-selected', active ? 'true' : 'false');
   });
   const map = {
     emails: 'cd-history',
@@ -5988,7 +6228,7 @@ function renderCdTasksPane(tasks) {
           (t.due_at ? ' · Due ' + escHtml(t.due_at) : '') +
           (t.assigned_to ? ' · Assigned: ' + escHtml(t.assigned_to) : '') +
           (t.overdue ? ' · OVERDUE' : '') + '</div></div>' +
-      '<button type="button" class="btn btn-ghost btn-sm" onclick="_editingCdTaskId=' + (editing ? 'null' : jsq(t.id)) + ';openContactDetailModal(' + jsq(_editingContactId) + ').then(()=>setContactDetailTab(\'tasks\'))">' + (editing ? 'Cancel' : 'Edit') + '</button>' +
+      '<button type="button" class="btn btn-ghost btn-sm" onclick="_editingCdTaskId=' + (editing ? 'null' : jsq(t.id)) + ';refreshContactDetailPanes(' + jsq(_editingContactId) + ',\'tasks\')">' + (editing ? 'Cancel' : 'Edit') + '</button>' +
       '<button type="button" class="btn btn-ghost btn-sm" onclick="deleteCdTask(' + jsq(t.id) + ')">Delete</button>' +
       (editing
         ? '<div class="lms-task-edit">' +
@@ -6034,8 +6274,7 @@ async function submitCdNote(btn) {
     });
     if (res && res.success) {
       showToast('Note logged.', 'success');
-      await openContactDetailModal(_editingContactId);
-      setContactDetailTab('notes');
+      await refreshContactDetailPanes(_editingContactId, 'notes');
     } else showToast(failMsg(res, 'Could not add note.'), 'error');
   } finally { if (btn) btn.disabled = false; }
 }
@@ -6043,8 +6282,7 @@ async function submitCdNote(btn) {
 async function deleteCdNote(noteId) {
   const res = await api('/api/lms/notes/' + encodeURIComponent(noteId), { method: 'DELETE' });
   if (res && res.success && _editingContactId) {
-    await openContactDetailModal(_editingContactId);
-    setContactDetailTab('notes');
+    await refreshContactDetailPanes(_editingContactId, 'notes');
   } else {
     showToast(failMsg(res, 'Could not delete note.'), 'error');
   }
@@ -6063,8 +6301,7 @@ async function submitCdTask(btn) {
     });
     if (res && res.success) {
       showToast('Task added.', 'success');
-      await Promise.all([openContactDetailModal(_editingContactId), loadProspects()]);
-      setContactDetailTab('tasks');
+      await Promise.all([refreshContactDetailPanes(_editingContactId, 'tasks'), loadProspects()]);
     } else showToast(failMsg(res, 'Could not add task.'), 'error');
   } finally { if (btn) btn.disabled = false; }
 }
@@ -6084,10 +6321,7 @@ async function saveCdTaskEdit(taskId, btn) {
     if (res && res.success) {
       _editingCdTaskId = null;
       showToast('Task updated.', 'success');
-      if (_editingContactId) {
-        await openContactDetailModal(_editingContactId);
-        setContactDetailTab('tasks');
-      }
+      if (_editingContactId) await refreshContactDetailPanes(_editingContactId, 'tasks');
       loadProspects();
     } else {
       showToast(failMsg(res, 'Could not update task.'), 'error');
@@ -6100,18 +6334,18 @@ async function toggleCdTask(taskId, done) {
     method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({status: done ? 'done' : 'open'}),
   });
   if (res && res.success) {
-    if (_editingContactId) { await openContactDetailModal(_editingContactId); setContactDetailTab('tasks'); }
+    if (_editingContactId) await refreshContactDetailPanes(_editingContactId, 'tasks');
     loadProspects();
   } else {
     showToast(failMsg(res, 'Could not update task.'), 'error');
-    if (_editingContactId) { await openContactDetailModal(_editingContactId); setContactDetailTab('tasks'); }
+    if (_editingContactId) await refreshContactDetailPanes(_editingContactId, 'tasks');
   }
 }
 
 async function deleteCdTask(taskId) {
   const res = await api('/api/lms/tasks/' + encodeURIComponent(taskId), { method: 'DELETE' });
   if (res && res.success) {
-    if (_editingContactId) { await openContactDetailModal(_editingContactId); setContactDetailTab('tasks'); }
+    if (_editingContactId) await refreshContactDetailPanes(_editingContactId, 'tasks');
     loadProspects();
   } else {
     showToast(failMsg(res, 'Could not delete task.'), 'error');
@@ -6126,16 +6360,53 @@ async function toggleCdListMember(listId, add) {
     body: JSON.stringify({prospect_ids: [_editingContactId], action: add ? 'add' : 'remove'}),
   });
   if (res && res.success) {
-    await Promise.all([openContactDetailModal(_editingContactId), loadProspects()]);
-    setContactDetailTab('lists');
+    await Promise.all([refreshContactDetailPanes(_editingContactId, 'lists'), loadProspects()]);
   } else {
     showToast(failMsg(res, 'Could not update list membership.'), 'error');
-    if (_editingContactId) { await openContactDetailModal(_editingContactId); setContactDetailTab('lists'); }
+    if (_editingContactId) await refreshContactDetailPanes(_editingContactId, 'lists');
   }
+}
+
+function renderContactDetailPanes(data, prospectId) {
+  const p = data.prospect || {};
+  const metaEl = document.getElementById('cd-meta-note');
+  if (metaEl) {
+    const sb = data.score_breakdown || {};
+    metaEl.textContent = 'Score: ' + (p.score ?? 0) + (sb.grade ? ' (Grade ' + sb.grade + ')' : '') +
+      (p.status === 'opted_out' ? ' · Opted out (use Undo Opt-Out to reactivate)' : '') +
+      (p.personalization_notes ? ' · Notes: ' + String(p.personalization_notes).slice(0, 140) : '');
+  }
+  const histEl = document.getElementById('cd-history');
+  if (histEl) {
+    const out = (data.outbox || []).map(o =>
+      '<div class="cd-hist-item"><div class="cd-hist-head"><b>' + escHtml(o.subject || '(no subject)') + '</b>' +
+        '<span>' + badge(o.status) + (o.variant === 'B' ? ' <span class="mini">Var B</span>' : '') + '</span></div>' +
+        '<div class="muted">' + escHtml(String(o.body || '').slice(0, 140)) + '</div></div>'
+    );
+    const convs = (data.conversations || []).map(c =>
+      '<div class="cd-hist-item"><div class="cd-hist-head"><b>Reply thread (' + escHtml(c.stage || c.status) + ')</b>' +
+        badge(c.status) + '</div><div class="muted">' + (c.messages || []).length + ' message(s)</div></div>'
+    );
+    histEl.innerHTML = (out.length || convs.length)
+      ? out.concat(convs).join('')
+      : '<div class="hint muted">No emails or replies recorded for this contact yet.</div>';
+  }
+  renderCdNotesPane(data.notes || []);
+  renderCdTasksPane(data.tasks || []);
+  renderCdListsPane(data.lists || []);
+  loadEntityFeedback('contact', prospectId, 'cd-feedback-box');
+}
+
+async function refreshContactDetailPanes(prospectId, targetTab) {
+  if (!prospectId) return;
+  const data = await api('/api/prospects/' + encodeURIComponent(prospectId));
+  if (data && data.prospect) renderContactDetailPanes(data, prospectId);
+  if (targetTab) setContactDetailTab(targetTab);
 }
 
 async function openContactDetailModal(prospectId) {
   _editingContactId = prospectId;
+  _editingCdTaskId = null;
   setContactDetailTab('emails');
   const histEl = document.getElementById('cd-history');
   if (histEl) histEl.innerHTML = '<div class="hint muted">Loading profile &amp; activity…</div>';
@@ -6167,31 +6438,7 @@ async function openContactDetailModal(prospectId) {
   if (stEl) stEl.disabled = (p.status === 'opted_out');
   const undoBtn = document.getElementById('cd-undo-optout-btn');
   if (undoBtn) undoBtn.style.display = p.status === 'opted_out' ? 'inline-flex' : 'none';
-  const metaEl = document.getElementById('cd-meta-note');
-  if (metaEl) {
-    const sb = data.score_breakdown || {};
-    metaEl.textContent = 'Score: ' + (p.score ?? 0) + (sb.grade ? ' (Grade ' + sb.grade + ')' : '') +
-      (p.status === 'opted_out' ? ' · Opted out (use Undo Opt-Out to reactivate)' : '') +
-      (p.personalization_notes ? ' · Notes: ' + String(p.personalization_notes).slice(0, 140) : '');
-  }
-  if (histEl) {
-    const out = (data.outbox || []).map(o =>
-      '<div class="cd-hist-item"><div class="cd-hist-head"><b>' + escHtml(o.subject || '(no subject)') + '</b>' +
-        '<span>' + badge(o.status) + (o.variant === 'B' ? ' <span class="mini">Var B</span>' : '') + '</span></div>' +
-        '<div class="muted">' + escHtml(String(o.body || '').slice(0, 140)) + '</div></div>'
-    );
-    const convs = (data.conversations || []).map(c =>
-      '<div class="cd-hist-item"><div class="cd-hist-head"><b>Reply thread (' + escHtml(c.stage || c.status) + ')</b>' +
-        badge(c.status) + '</div><div class="muted">' + (c.messages || []).length + ' message(s)</div></div>'
-    );
-    histEl.innerHTML = (out.length || convs.length)
-      ? out.concat(convs).join('')
-      : '<div class="hint muted">No emails or replies recorded for this contact yet.</div>';
-  }
-  renderCdNotesPane(data.notes || []);
-  renderCdTasksPane(data.tasks || []);
-  renderCdListsPane(data.lists || []);
-  loadEntityFeedback('contact', prospectId, 'cd-feedback-box');
+  renderContactDetailPanes(data, prospectId);
 }
 
 async function undoOptOutFromDetail(btn) {
@@ -7175,13 +7422,22 @@ function insertTemplateIntoConvo(convoId, selectEl) {
   if (!id) return;
   const tpl = _templates.find(x => x.id === id);
   const convo = (_convos || []).find(x => x.id === convoId) || {};
-  const firstName = (convo.first_name || '').trim() || 'there';
-  const company = (convo.company || '').trim() || 'your team';
+  const ctx = {
+    first_name: (convo.first_name || '').trim() || 'there',
+    last_name: (convo.last_name || '').trim(),
+    title: (convo.title || '').trim(),
+    email: (convo.prospect_email || '').trim(),
+    company: (convo.company || '').trim() || 'your team',
+  };
   const ta = document.getElementById('convo-reply-text-' + convoId);
   if (tpl && ta) {
-    ta.value = String(tpl.body || '')
-      .replace(/\{\{\s*first_name\s*\}\}/gi, firstName)
-      .replace(/\{\{\s*company\s*\}\}/gi, company);
+    let text = String(tpl.body || '')
+      .replace(/\{\{\s*([a-z0-9_]+)(?:\|([^}]+))?\s*\}\}/gi, (_, key, fallback) => {
+        const k = String(key).toLowerCase();
+        return ctx[k] || (fallback != null ? fallback.trim() : '');
+      })
+      .replace(/\{([^{}|]+\|[^{}]+)\}/g, (_, alts) => String(alts).split('|')[0].trim());
+    ta.value = text;
     ta.focus();
   }
   if (selectEl) selectEl.value = '';
@@ -7394,9 +7650,11 @@ function renderBuilderSteps() {
           '<button type="button" class="btn btn-ghost btn-sm" onclick="previewBuilderStep(' + idx + ', this)">Preview</button>' +
           '<button type="button" class="btn btn-ghost btn-sm" onclick="toggleStepAbFields(' + idx + ')">' +
             (s._showB ? 'Hide A/B' : '+ A/B Test') + '</button>' +
-          '<label class="hint muted" style="font-size:12px">Delay (days): ' +
-            '<input type="number" min="0" class="form-input cb-delay-input" value="' + escHtml(String(s.delay_days ?? 0)) + '" ' +
-              'onchange="updateBuilderStepField(' + idx + ',\'delay_days\',Number(this.value||0))"></label>' +
+          (idx === 0
+            ? '<span class="tag" title="Initial step sends at Day 0">Day 0</span>'
+            : '<label class="hint muted" style="font-size:12px">Delay (days): ' +
+                '<input type="number" min="0" class="form-input cb-delay-input" value="' + escHtml(String(s.delay_days ?? 0)) + '" ' +
+                  'onchange="updateBuilderStepField(' + idx + ',\'delay_days\',Math.max(0,Number(this.value||0)))"></label>') +
           (total > 1 && idx > 0
             ? '<button type="button" class="btn btn-ghost btn-sm" aria-label="Move step ' + (idx + 1) + ' up" onclick="moveBuilderStep(' + idx + ',-1)">&#8593;</button>'
             : '') +
@@ -7440,18 +7698,23 @@ let _lastBuilderInput = null;
 let _lastBuilderMeta = { idx: 0, field: 'body' };
 let _cbPreviewSeed = 1;
 let _cbPreviewIdx = 0;
+let _cbPreviewVariant = 'A';
 
 function trackBuilderField(el, idx, field) {
   _lastBuilderInput = el;
   _lastBuilderMeta = { idx, field };
 }
 
-async function previewBuilderStep(idx, btn) {
+async function previewBuilderStep(idx, btn, variant) {
   const steps = _campaignBuilder.steps || [];
   const s = steps[idx] || steps[0];
   const box = document.getElementById('cb-preview-box');
   if (!s || !box) return;
   _cbPreviewIdx = steps.indexOf(s);
+  const hasB = !!(String(s.subject_b || '').trim() || String(s.body_b || '').trim());
+  _cbPreviewVariant = (variant === 'B' && hasB) ? 'B' : 'A';
+  const subj = _cbPreviewVariant === 'B' ? (s.subject_b || s.subject || '') : (s.subject || '');
+  const body = _cbPreviewVariant === 'B' ? (s.body_b || s.body || '') : (s.body || '');
   const orig = btn ? btn.textContent : '';
   if (btn) { btn.disabled = true; btn.textContent = 'Rendering…'; }
   try {
@@ -7459,8 +7722,8 @@ async function previewBuilderStep(idx, btn) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        subject: s.subject || '',
-        body: s.body || '',
+        subject: subj,
+        body: body,
         step: Number(s.step || (_cbPreviewIdx + 1)),
         seed: String(_cbPreviewSeed),
       }),
@@ -7473,9 +7736,13 @@ async function previewBuilderStep(idx, btn) {
     const statusTxt = res.passed ? 'Passes style gate' : (res.issues.length + ' style alert(s)');
     box.innerHTML = '<div class="cb-preview-box">' +
       '<div class="cb-preview-head">' +
-        '<span><b>Step ' + (_cbPreviewIdx + 1) + ' Preview</b> · ' + escHtml(res.prospect_label || '') +
+        '<span><b>Step ' + (_cbPreviewIdx + 1) + ' (' + _cbPreviewVariant + ') Preview</b> · ' + escHtml(res.prospect_label || '') +
           ' · <span class="mono">' + Number(res.word_count || 0) + ' words</span></span>' +
         '<span class="inline-action-row">' +
+          (hasB
+            ? '<button type="button" class="btn btn-ghost btn-sm" onclick="previewBuilderStep(' + _cbPreviewIdx + ',this,\'' +
+                (_cbPreviewVariant === 'A' ? 'B' : 'A') + '\')">Switch to Variant ' + (_cbPreviewVariant === 'A' ? 'B' : 'A') + '</button>'
+            : '') +
           '<span class="badge ' + badgeCls + '">' + escHtml(statusTxt) + '</span>' +
           '<button type="button" class="btn btn-ghost btn-sm" onclick="cycleBuilderPreviewSeed()">Rotate Seed (#' + _cbPreviewSeed + ')</button>' +
           '<button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById(\'cb-preview-box\').innerHTML=\'\'">Close</button>' +
@@ -7494,7 +7761,7 @@ async function previewBuilderStep(idx, btn) {
 
 function cycleBuilderPreviewSeed() {
   _cbPreviewSeed = (_cbPreviewSeed % 3) + 1;
-  previewBuilderStep(_cbPreviewIdx);
+  previewBuilderStep(_cbPreviewIdx, null, _cbPreviewVariant);
 }
 
 function insertBuilderToken(token) {
@@ -7548,21 +7815,30 @@ function removeBuilderStep(idx) {
 }
 
 async function aiDraftCampaignSteps(btn) {
+  const hasVarB = (_campaignBuilder.steps || []).some(s => (s.subject_b || '').trim() || (s.body_b || '').trim());
+  if (hasVarB && typeof window.confirm === 'function' &&
+      !window.confirm('Replacing sequence steps with AI drafts will clear existing Variant B copy. Continue?')) {
+    return;
+  }
   const name = (document.getElementById('cb-name')?.value || '').trim();
   const target_tags = (document.getElementById('cb-tags')?.value || '').trim();
   const goal = (document.getElementById('cb-goal')?.value || '').trim();
+  const fwSel = (document.getElementById('cb-framework')?.value || '').trim();
+  const framework = fwSel === '__custom__'
+    ? ((document.getElementById('cb-framework-custom')?.value || '').trim())
+    : fwSel;
   const orig = btn ? btn.textContent : '';
   if (btn) { btn.disabled = true; btn.textContent = 'Drafting…'; }
   try {
     const res = await api('/api/campaigns/draft-steps', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({name, target_tags, goal}),
+      body: JSON.stringify({name, target_tags, goal, framework}),
     });
     if (res && res.success && Array.isArray(res.sequence) && res.sequence.length) {
       _campaignBuilder.steps = res.sequence.map((s, idx) => ({
         step: idx + 1,
-        delay_days: Number(s.delay_days ?? (idx === 0 ? 0 : 3)),
+        delay_days: idx === 0 ? 0 : Math.max(0, Number(s.delay_days ?? 3)),
         subject: s.subject || '',
         body: s.body || '',
       }));
@@ -7597,16 +7873,20 @@ async function submitCampaignBuilder(alsoLaunch, btn) {
     stop_on_reply: document.getElementById('cb-sched-stop-reply')?.checked !== false,
     text_only: !!document.getElementById('cb-sched-text-only')?.checked,
   };
-  const cleanSteps = _campaignBuilder.steps
-    .map((s, idx) => ({
-      step: idx + 1,
-      delay_days: Math.max(0, Number(s.delay_days || 0)),
-      subject: (s.subject || '').trim(),
-      body: (s.body || '').trim(),
-      subject_b: (s.subject_b || '').trim(),
-      body_b: (s.body_b || '').trim(),
-    }))
-    .filter(s => s.subject && s.body);
+  const mappedSteps = _campaignBuilder.steps.map((s, idx) => ({
+    step: idx + 1,
+    delay_days: idx === 0 ? 0 : Math.max(0, Number(s.delay_days || 0)),
+    subject: (s.subject || '').trim(),
+    body: (s.body || '').trim(),
+    subject_b: (s.subject_b || '').trim(),
+    body_b: (s.body_b || '').trim(),
+  }));
+  const incomplete = mappedSteps.find(s => (s.subject && !s.body) || (!s.subject && s.body));
+  if (incomplete) {
+    showToast('Step ' + incomplete.step + ' needs both a subject and a body.', 'error');
+    return;
+  }
+  const cleanSteps = mappedSteps.filter(s => s.subject && s.body);
   if (!cleanSteps.length) {
     showToast('Add at least one step with both subject and body.', 'error');
     return;
@@ -7746,7 +8026,7 @@ function renderCampaignAnalyticsPanel(c) {
   const steps = Array.isArray(an.steps) ? an.steps : [];
   const va = (an.variants && an.variants.A) || {sent: 0, pending: 0, replies: 0, reply_rate_pct: 0};
   const vb = (an.variants && an.variants.B) || {sent: 0, pending: 0, replies: 0, reply_rate_pct: 0};
-  const win = an.winning_variant ? '<span class="mini good">Winner: Variant ' + escHtml(an.winning_variant) + '</span>' : '';
+  const win = an.winning_variant ? '<span class="mini t-good">Winner: Variant ' + escHtml(an.winning_variant) + '</span>' : '';
   const hint = !an.sent
     ? '<div class="muted" style="margin-top:8px">No emails sent yet — stage drafts with <b>Launch to Outbox</b> and approve in <b>Outbox</b> to collect live reply &amp; A/B winner stats.</div>'
     : '';
@@ -8058,22 +8338,49 @@ function renderConversations() {
     return;
   }
   const filter = CONVO_FILTERS.find(f => f[0] === _convoFilter) || CONVO_FILTERS[CONVO_FILTERS.length - 1];
-  const bar = '<div class="toolbar">' +
-    '<div class="search"><svg class="icon" aria-hidden="true"><use href="#i-discover"/></svg>' +
-      '<input type="search" class="form-input" value="' + escHtml(_convoQuery) + '" placeholder="Search conversations…" aria-label="Search conversations" oninput="_convoQuery=this.value;renderConversations()"></div>' +
-    '<div class="segmented" role="group" aria-label="Filter conversations">' +
-      CONVO_FILTERS.map(f => '<button class="' + (f[0] === filter[0] ? 'on' : '') + '" aria-pressed="' + (f[0] === filter[0]) +
-        '" onclick="setConvoFilter(\'' + f[0] + '\')">' + f[1] + ' <span class="n">' +
-        _convos.filter(f[2]).length + '</span></button>').join('') + '</div>' +
-    offersPill +
-  '</div>' + renderAcceptedOffersDrawer();
+  const segHtml = CONVO_FILTERS.map(f => '<button type="button" class="' + (f[0] === filter[0] ? 'on' : '') + '" aria-pressed="' + (f[0] === filter[0]) +
+    '" onclick="setConvoFilter(\'' + f[0] + '\')">' + f[1] + ' <span class="n">' +
+    _convos.filter(f[2]).length + '</span></button>').join('');
+  let cBodyEl = el;
+  const barPrefix = el.nodeType === 1 ? '' : (
+    '<div id="conversations-toolbar" class="toolbar">' +
+      '<div class="search"><svg class="icon" aria-hidden="true"><use href="#i-discover"/></svg>' +
+        '<input type="search" id="convo-search" class="form-input" value="' + escHtml(_convoQuery) + '" placeholder="Search conversations…" aria-label="Search conversations" oninput="_convoQuery=this.value;renderConversations()"></div>' +
+      '<div class="segmented" id="conversations-segments" role="group" aria-label="Filter conversations">' + segHtml + '</div>' +
+      offersPill +
+    '</div>' + renderAcceptedOffersDrawer()
+  );
+  if (el.nodeType === 1) {
+    if (!document.getElementById('conversations-toolbar') || !document.getElementById('conversations-body')) {
+      el.innerHTML =
+        '<div id="conversations-toolbar" class="toolbar">' +
+          '<div class="search"><svg class="icon" aria-hidden="true"><use href="#i-discover"/></svg>' +
+            '<input type="search" id="convo-search" class="form-input" value="' + escHtml(_convoQuery) + '" placeholder="Search conversations…" aria-label="Search conversations" oninput="_convoQuery=this.value;renderConversations()"></div>' +
+          '<div class="segmented" id="conversations-segments" role="group" aria-label="Filter conversations"></div>' +
+          '<span id="conversations-offers-wrap"></span>' +
+        '</div>' +
+        '<div id="conversations-offers-drawer"></div>' +
+        '<div id="conversations-body"></div>';
+    }
+    const cSearchEl = document.getElementById('convo-search');
+    if (cSearchEl && document.activeElement !== cSearchEl && cSearchEl.value !== _convoQuery) {
+      cSearchEl.value = _convoQuery;
+    }
+    const cSegEl = document.getElementById('conversations-segments');
+    if (cSegEl) cSegEl.innerHTML = segHtml;
+    const cPillWrap = document.getElementById('conversations-offers-wrap');
+    if (cPillWrap) cPillWrap.innerHTML = offersPill;
+    const cOffersEl = document.getElementById('conversations-offers-drawer');
+    if (cOffersEl) cOffersEl.innerHTML = renderAcceptedOffersDrawer();
+    cBodyEl = document.getElementById('conversations-body') || el;
+  }
   const rank = c => c.status === 'needs_human' ? 0 : c.draft ? 1 : 2;
   const q = _convoQuery.trim().toLowerCase();
   const matchQ = c => !q || [c.first_name, c.last_name, c.company, c.prospect_email, c.status, c.intent].join(' ').toLowerCase().includes(q);
   const shown = _convos.filter(c => filter[2](c) && matchQ(c)).map((c, i) => [c, i])
     .sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
   if (!shown.length) {
-    el.innerHTML = bar + '<div class="card">' + emptyState(icon('check'), 'Nothing here',
+    cBodyEl.innerHTML = barPrefix + '<div class="card">' + emptyState(icon('check'), 'Nothing here',
       'No conversation matches this filter.') + '</div>';
     return;
   }
@@ -8093,7 +8400,7 @@ function renderConversations() {
         '<div class="unibox-row-tags">' + badge(c.status) + (c.draft ? '<span class="tag accent">Draft ready</span>' : '') + '</div>' +
       '</div></button>';
   }).join('');
-  el.innerHTML = bar + '<div class="unibox unibox-3pane">' +
+  cBodyEl.innerHTML = barPrefix + '<div class="unibox unibox-3pane">' +
     '<div class="unibox-rail"><div class="unibox-list">' + railHtml + '</div></div>' +
     '<div class="unibox-main">' + convoCard(active) + '</div>' +
     renderConvoContext(active) +
@@ -9140,7 +9447,7 @@ async function initCloudSession() {
       const ex = await authFetch('/api/auth/exchange', { method: 'POST', credentials: 'same-origin' }).then(x => x.ok ? x.json() : null).catch(() => null);
       if (ex && ex.token && typeof setAuthToken === 'function') setAuthToken(ex.token);
     }
-    applyCloudUserUi(st.user);
+    applyCloudUserUi(st.user, st.permissions);
     return true;
   } catch {
     return true;
@@ -9156,6 +9463,11 @@ async function loadAccountSettings() {
     if (teamCard) teamCard.style.display = 'none';
     return;
   }
+  if (_cloudAuthState) {
+    _cloudAuthState.user = me.user;
+    if (me.permissions) _cloudAuthState.permissions = me.permissions;
+  }
+  applyCloudUserUi(me.user, me.permissions);
   if (sum) sum.textContent = (me.user.name || '') + ' (' + (me.user.email || '') + ') · Role: ' + (me.user.role || 'member');
   if (teamCard) {
     teamCard.style.display = me.user.role === 'admin' ? '' : 'none';
@@ -9178,12 +9490,54 @@ async function loadTeamMembers() {
   }
   const meId = _cloudAuthState?.user?.id || '';
   list.innerHTML = users.map(u => {
-    const canDel = u.id !== meId;
+    const isSelf = u.id === meId;
+    const isActive = u.is_active !== false && u.is_active !== 0;
+    const curRole = String(u.role || 'member').toLowerCase();
     return '<div class="team-user-row">' +
-      '<div class="team-user-info"><b>' + escHtml(u.name || u.email) + '</b><span>' + escHtml(u.email) + ' · ' + escHtml(u.role || 'member') + '</span></div>' +
-      (canDel ? '<button type="button" class="btn btn-ghost btn-sm" onclick="deleteTeamMember(\'' + escHtml(u.id) + '\')">Remove</button>' : '<span class="tag">You</span>') +
+      '<div class="team-user-info"><b>' + escHtml(u.name || u.email) + (isActive ? '' : ' <span class="badge t-bad">Disabled</span>') + '</b>' +
+        '<span>' + escHtml(u.email) + ' · Role: ' + escHtml(curRole) + '</span></div>' +
+      (isSelf
+        ? '<span class="tag">You</span>'
+        : '<div class="inline-action-row">' +
+            '<select class="form-input team-role-select" aria-label="Role for ' + escHtml(u.email) + '" onchange="updateTeamMember(' + jsq(u.id) + ', {role:this.value})">' +
+              '<option value="admin"' + (curRole === 'admin' ? ' selected' : '') + '>Admin</option>' +
+              '<option value="member"' + (curRole === 'member' ? ' selected' : '') + '>Member</option>' +
+              '<option value="viewer"' + (curRole === 'viewer' ? ' selected' : '') + '>Viewer</option>' +
+            '</select>' +
+            '<button type="button" class="btn btn-secondary btn-sm" onclick="updateTeamMember(' + jsq(u.id) + ', {is_active:' + (!isActive ? 'true' : 'false') + '})">' +
+              (isActive ? 'Disable' : 'Activate') + '</button>' +
+            '<button type="button" class="btn btn-ghost btn-sm" onclick="resetTeamMemberPassword(' + jsq(u.id) + ',' + jsq(u.email) + ')">Reset PW</button>' +
+            '<button type="button" class="btn btn-ghost btn-sm" onclick="deleteTeamMember(' + jsq(u.id) + ')">Remove</button>' +
+          '</div>') +
       '</div>';
   }).join('');
+}
+
+async function updateTeamMember(userId, fields) {
+  const res = await api('/api/auth/users/' + encodeURIComponent(userId), {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(fields || {}),
+  });
+  if (!res || !res.success) {
+    showToast(failMsg(res, 'Could not update member.'), 'error');
+    loadTeamMembers();
+    return;
+  }
+  showToast('Workspace member updated.', 'success');
+  loadTeamMembers();
+}
+
+async function resetTeamMemberPassword(userId, email) {
+  const pw = typeof window.prompt === 'function'
+    ? window.prompt('Set new password for ' + (email || 'member') + ' (min 8 characters):', '')
+    : '';
+  if (!pw) return;
+  if (pw.length < 8) {
+    showToast('Password must be at least 8 characters.', 'error');
+    return;
+  }
+  return updateTeamMember(userId, { new_password: pw });
 }
 
 async function changeAccountPassword(event) {
@@ -9216,24 +9570,27 @@ async function changeAccountPassword(event) {
 
 async function createTeamMember(event) {
   event.preventDefault();
+  const btn = event && event.submitter ? event.submitter : null;
   const name = (document.getElementById('team-add-name')?.value || '').trim();
   const email = (document.getElementById('team-add-email')?.value || '').trim();
   const password = document.getElementById('team-add-password')?.value || '';
   const role = document.getElementById('team-add-role')?.value || 'member';
-  const res = await api('/api/auth/users', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name, email, password, role }),
+  return withBtnLock(btn, async () => {
+    const res = await api('/api/auth/users', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, email, password, role }),
+    });
+    if (!res || !res.success) {
+      showToast((res && res.message) || 'Could not add user.', 'error');
+      return;
+    }
+    document.getElementById('team-add-name').value = '';
+    document.getElementById('team-add-email').value = '';
+    document.getElementById('team-add-password').value = '';
+    showToast('Member added: ' + email, 'success');
+    loadTeamMembers();
   });
-  if (!res || !res.success) {
-    showToast((res && res.message) || 'Could not add user.', 'error');
-    return;
-  }
-  document.getElementById('team-add-name').value = '';
-  document.getElementById('team-add-email').value = '';
-  document.getElementById('team-add-password').value = '';
-  showToast('Member added: ' + email, 'success');
-  loadTeamMembers();
 }
 
 async function deleteTeamMember(userId) {
@@ -9249,6 +9606,13 @@ async function deleteTeamMember(userId) {
 async function bootWorkspaceData() {
   await loadLeadGenStatus();
   if (_locked) return;
+  const hashTab = (typeof window !== 'undefined' && window.location && window.location.hash || '').replace(/^#/, '');
+  if (hashTab && hashTab !== 'today' && !hashTab.startsWith('token=') && own(TAB_TITLES, hashTab) && document.getElementById(hashTab)) {
+    loadRenameNotice();
+    loadToday();
+    showTab(hashTab, null, false);
+    return;
+  }
   loadRenameNotice();
   loadToday();
   loadTrend();
@@ -9307,11 +9671,21 @@ setInterval(async () => {
 // under someone mid-decision loses their place, and settings may be mid-edit.
 setInterval(() => {
   if (document.hidden || _locked) return;
+  if (document.querySelector('dialog[open]')) return;
+  const active = document.activeElement;
+  if (active && active.closest && active.closest('.section.active') &&
+      (/^(input|textarea|select)$/i.test(active.tagName || '') || active.isContentEditable)) {
+    return;
+  }
   switch (currentTab) {
     case 'today': if (!_todayCycleBusy) { loadToday(); loadTrend(); loadFunnel(); loadRuns(); loadTodayActivity(); } break;
     case 'companies': if (!companyDrill) loadCompanies(); break;
     case 'prospects':
-      if (!_armedDeleteContactId && !_armedBulkDelete && !document.querySelector('#prospects-table details.more-wrap[open]')) loadProspects();
+      if ((_prospectsView === 'table' || _prospectsView === 'board') &&
+          !_armedDeleteContactId && !_armedBulkDelete &&
+          !document.querySelector('#prospects-table details.more-wrap[open]')) {
+        loadProspects();
+      }
       break;
     case 'campaigns':
       if (!_armedDeleteCampaignId && !document.querySelector('#campaigns-list details.more-wrap[open]')) loadCampaigns();
@@ -9322,7 +9696,7 @@ setInterval(() => {
       break;
     }
     case 'activity': loadActivity(); break;
-    case 'enrichment': loadEnrichment(); break;
+    case 'enrichment': if (!_armedDeleteEnrichColId) loadEnrichment(); break;
     case 'inboxes': loadInboxes(); break;
     case 'usage': loadUsage(); break;
     case 'controls': loadLogs(); break;
@@ -9433,20 +9807,37 @@ function applyCompanyPreset(key) {
   showToast('Applied "' + preset.label + '" template — customize fields below and click Save on each card (or Save All Blueprint).', 'info');
 }
 
+function readObjectionResponsesFromDom() {
+  const out = {};
+  if (!document.querySelectorAll) return out;
+  document.querySelectorAll('.company-objection').forEach(row => {
+    const kEl = row.querySelector('.co-ok');
+    const aEl = row.querySelector('.co-ov');
+    const k = (kEl && kEl.value || '').trim();
+    const a = (aEl && aEl.value || '').trim();
+    if (k && a) out[k] = a;
+  });
+  return out;
+}
+
 async function saveCompanyBlueprintAll(btn) {
   const v = id => (document.getElementById(id)?.value || '');
   const orig = btn ? btn.textContent : '';
   if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
   try {
+    const productFields = {
+      name: v('co-p-name'), pricing: v('co-p-pricing'),
+      description: v('co-p-desc'), key_benefits: splitLines(v('co-p-benefits')),
+    };
+    if (document.getElementById('co-objections')) {
+      productFields.objection_responses = readObjectionResponsesFromDom();
+    }
     const calls = [
       api('/api/company', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({
           section: 'product',
-          fields: {
-            name: v('co-p-name'), pricing: v('co-p-pricing'),
-            description: v('co-p-desc'), key_benefits: splitLines(v('co-p-benefits')),
-          },
+          fields: productFields,
         }),
       }),
       api('/api/company', {
@@ -9799,12 +10190,7 @@ async function saveCompanySection(section, objectionsOnly) {
   const v = id => document.getElementById(id).value;
   let fields;
   if (section === 'product' && objectionsOnly) {
-    const out = {};
-    document.querySelectorAll('.company-objection').forEach(row => {
-      const k = row.querySelector('.co-ok').value.trim(), a = row.querySelector('.co-ov').value.trim();
-      if (k && a) out[k] = a;
-    });
-    fields = {objection_responses: out};
+    fields = {objection_responses: readObjectionResponsesFromDom()};
   } else if (section === 'product') {
     fields = {name: v('co-p-name'), pricing: v('co-p-pricing'), description: v('co-p-desc'),
               key_benefits: splitLines(v('co-p-benefits'))};
@@ -9844,32 +10230,53 @@ function useOfferIdea(i) {
 
 async function suggestOffers() {
   const btn = document.getElementById('offer-suggest-btn');
-  btn.disabled = true; btn.textContent = 'Thinking...';
-  document.getElementById('offer-ideas').innerHTML =
-    '<p class="desc">LeadGen is reading your product and coming up with offers that fit it...</p>';
-  const r = await api('/api/offer/suggest', {method: 'POST'});
-  btn.disabled = false; btn.textContent = 'Suggest ideas';
-  if (!r || r.error || !r.ideas) { renderOfferIdeas(); showToast((r && r.error) || 'LeadGen couldn\'t come up with offers just now. Try again.', 'error'); return; }
-  _offerIdeas = r.ideas;
-  renderOfferIdeas();
+  const ideasEl = document.getElementById('offer-ideas');
+  if (btn) { btn.disabled = true; btn.textContent = 'Thinking...'; }
+  if (ideasEl) ideasEl.innerHTML = '<p class="desc">LeadGen is reading your product and coming up with offers that fit it...</p>';
+  try {
+    const r = await api('/api/offer/suggest', {method: 'POST'});
+    if (!r || r.error || !r.ideas) {
+      renderOfferIdeas();
+      showToast((r && r.error) || 'LeadGen couldn\'t come up with offers just now. Try again.', 'error');
+      return;
+    }
+    _offerIdeas = r.ideas;
+    renderOfferIdeas();
+  } finally {
+    const curBtn = document.getElementById('offer-suggest-btn');
+    if (curBtn) { curBtn.disabled = false; curBtn.textContent = 'Suggest ideas'; }
+  }
 }
 
 async function previewOffer() {
-  const entry = document.getElementById('offer-entry').value.trim();
+  const entry = (document.getElementById('offer-entry')?.value || '').trim();
   if (!entry) { showToast('Write an offer first.', 'error'); return; }
   const btn = document.getElementById('offer-preview-btn');
   const box = document.getElementById('offer-preview');
-  btn.disabled = true; btn.textContent = 'Writing...';
-  box.hidden = false;
-  box.innerHTML = '<p class="desc">Writing a sample first email for one of your prospects. Nothing is saved or sent.</p>';
-  box.scrollIntoView({block: 'nearest', behavior: 'smooth'});
-  const r = await api('/api/offer/preview', {method: 'POST', headers: {'Content-Type': 'application/json'},
-                                            body: JSON.stringify({entry})});
-  btn.disabled = false; btn.textContent = 'Preview an email';
-  if (!r || !r.ok) { box.innerHTML = `<p class="desc">${ce((r && r.message) || 'The preview failed. Try again.')}</p>`; return; }
-  box.innerHTML = `<div class="form-label">Sample for ${ce(r.to)} (not saved, not sent)</div>
-    <div class="offer-mail"><div class="offer-mail-subject">${ce(r.subject)}</div><pre>${ce(r.body)}</pre></div>`;
-  box.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+  if (btn) { btn.disabled = true; btn.textContent = 'Writing...'; }
+  if (box) {
+    box.hidden = false;
+    box.innerHTML = '<p class="desc">Writing a sample first email for one of your prospects. Nothing is saved or sent.</p>';
+    box.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+  }
+  try {
+    const r = await api('/api/offer/preview', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({entry}),
+    });
+    const curBox = document.getElementById('offer-preview');
+    if (!curBox) return;
+    if (!r || !r.ok) {
+      curBox.innerHTML = `<p class="desc">${ce((r && r.message) || 'The preview failed. Try again.')}</p>`;
+      return;
+    }
+    curBox.innerHTML = `<div class="form-label">Sample for ${ce(r.to)} (not saved, not sent)</div>
+      <div class="offer-mail"><div class="offer-mail-subject">${ce(r.subject)}</div><pre>${ce(r.body)}</pre></div>`;
+    curBox.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+  } finally {
+    const curBtn = document.getElementById('offer-preview-btn');
+    if (curBtn) { curBtn.disabled = false; curBtn.textContent = 'Preview an email'; }
+  }
 }
 
 async function saveOffer(entryOverride) {
@@ -9973,6 +10380,13 @@ function pickPickerModel(optBtn, modelId) {
   if (menu) menu.classList.remove('open');
 }
 
+function _findBrainChainEntry(prov) {
+  const chain = readBrainChainFromDom();
+  const list = chain.length ? chain : ((_brainConfig && Array.isArray(_brainConfig.chain)) ? _brainConfig.chain : []);
+  const target = String(prov || '').toLowerCase();
+  return list.find(c => String(c.provider || '').toLowerCase() === target) || list[0] || {};
+}
+
 function filterPickerMenu(inp) {
   const picker = inp && typeof inp.closest === 'function' ? inp.closest('.model-picker') : null;
   if (!picker) return;
@@ -9985,9 +10399,10 @@ function filterPickerMenu(inp) {
     prov = (row.querySelector('.chain-prov') || {}).value || prov;
     baseUrl = ((row.querySelector('.chain-url') || {}).value || '').trim();
   } else if (row && row.classList.contains('role-box')) {
-    const chainTop = (_brainConfig && Array.isArray(_brainConfig.chain) && _brainConfig.chain[0]) || {};
-    prov = ((row.querySelector('.role-prov') || {}).value || '').trim() || chainTop.provider || prov;
-    baseUrl = prov === chainTop.provider ? (chainTop.base_url || '') : '';
+    const rawRoleProv = ((row.querySelector('.role-prov') || {}).value || '').trim();
+    const match = _findBrainChainEntry(rawRoleProv);
+    prov = rawRoleProv || match.provider || prov;
+    baseUrl = String(match.provider || '').toLowerCase() === String(prov || '').toLowerCase() ? (match.base_url || '') : '';
   }
   const entry = _liveModelsCache[modelCacheKey(prov, baseUrl)];
   if (!entry || !Array.isArray(entry.models) || !entry.models.length) return;
@@ -10020,9 +10435,10 @@ async function fetchRowModels(btn, refresh) {
     baseUrl = ((row.querySelector('.chain-url') || {}).value || '').trim();
     apiKeyEnv = ((row.querySelector('.chain-env') || {}).value || '').trim();
   } else if (row && row.classList.contains('role-box')) {
-    const chainTop = (_brainConfig && Array.isArray(_brainConfig.chain) && _brainConfig.chain[0]) || {};
-    prov = ((row.querySelector('.role-prov') || {}).value || '').trim() || chainTop.provider || 'openrouter';
-    baseUrl = prov === chainTop.provider ? (chainTop.base_url || '') : '';
+    const rawRoleProv = ((row.querySelector('.role-prov') || {}).value || '').trim();
+    const match = _findBrainChainEntry(rawRoleProv);
+    prov = rawRoleProv || match.provider || 'openrouter';
+    baseUrl = String(match.provider || '').toLowerCase() === String(prov || '').toLowerCase() ? (match.base_url || '') : '';
   }
   picker.setAttribute('data-provider', prov);
   picker.setAttribute('data-base-url', baseUrl);
@@ -10299,16 +10715,31 @@ function renderBrainChain(chain) {
         </div>
         <input type="text" class="form-input chain-url" aria-label="Chain step ${idx + 1} base URL" placeholder="Base URL (optional)" value="${escHtml(item.base_url || '')}">
         <input type="text" class="form-input chain-env" aria-label="Chain step ${idx + 1} API key variable" placeholder="API Key Env (e.g. DEEPSEEK_API_KEY)" value="${escHtml(item.api_key_env || '')}">
-        <button class="btn btn-ghost" title="Remove" aria-label="Remove chain step ${idx + 1}" onclick="removeChainRow(this)"><svg class="icon"><use href="#i-close"/></svg></button>
+        <span class="chain-order-btns">
+          <button type="button" class="btn btn-ghost btn-sm" title="Move up" aria-label="Move chain step up" onclick="moveChainRow(this, -1)">&#8593;</button>
+          <button type="button" class="btn btn-ghost btn-sm" title="Move down" aria-label="Move chain step down" onclick="moveChainRow(this, 1)">&#8595;</button>
+          <button type="button" class="btn btn-ghost" title="Remove" aria-label="Remove chain step ${idx + 1}" onclick="removeChainRow(this)"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+        </span>
       </div>
     `;
   }).join('');
+}
+
+function _reindexChainRows() {
+  if (!document.querySelectorAll) return;
+  const rows = document.querySelectorAll('#brain-chain-container .chain-row');
+  rows.forEach((r, i) => {
+    r.dataset.idx = i;
+    const idxEl = r.querySelector('.chain-idx');
+    if (idxEl) idxEl.textContent = i + 1;
+  });
 }
 
 function addChainRow() {
   const container = document.getElementById('brain-chain-container');
   if (!container) return;
   const idx = container.querySelectorAll('.chain-row').length;
+  if (idx === 0) container.innerHTML = '';
   const defProv = 'deepseek';
   const def = PROVIDER_DEFAULTS[defProv];
   const provList = _brainProviders.length ? _brainProviders.map(p => p.id) : KNOWN_PROVIDERS;
@@ -10329,28 +10760,78 @@ function addChainRow() {
     </div>
     <input type="text" class="form-input chain-url" aria-label="Chain step ${idx + 1} base URL" placeholder="Base URL (optional)" value="${escHtml(def.url)}">
     <input type="text" class="form-input chain-env" aria-label="Chain step ${idx + 1} API key variable" placeholder="API Key Env (e.g. DEEPSEEK_API_KEY)" value="${escHtml(def.env)}">
-    <button class="btn btn-ghost" title="Remove" aria-label="Remove chain step ${idx + 1}" onclick="removeChainRow(this)"><svg class="icon"><use href="#i-close"/></svg></button>
+    <span class="chain-order-btns">
+      <button type="button" class="btn btn-ghost btn-sm" title="Move up" aria-label="Move chain step up" onclick="moveChainRow(this, -1)">&#8593;</button>
+      <button type="button" class="btn btn-ghost btn-sm" title="Move down" aria-label="Move chain step down" onclick="moveChainRow(this, 1)">&#8595;</button>
+      <button type="button" class="btn btn-ghost" title="Remove" aria-label="Remove chain step ${idx + 1}" onclick="removeChainRow(this)"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </span>
   `;
   container.appendChild(div);
+}
+
+function moveChainRow(btn, dir) {
+  const row = btn && typeof btn.closest === 'function' ? btn.closest('.chain-row') : null;
+  const container = document.getElementById('brain-chain-container');
+  if (!row || !container) return;
+  if (dir < 0 && row.previousElementSibling && row.previousElementSibling.classList.contains('chain-row')) {
+    container.insertBefore(row, row.previousElementSibling);
+  } else if (dir > 0 && row.nextElementSibling && row.nextElementSibling.classList.contains('chain-row')) {
+    container.insertBefore(row.nextElementSibling, row);
+  }
+  _reindexChainRows();
 }
 
 function removeChainRow(btn) {
   const row = btn.closest('.chain-row');
   if (row) row.remove();
+  _reindexChainRows();
+}
+
+function readBrainBudgetUsd() {
+  const el = document.getElementById('brain-max-usd');
+  if (el && el.value !== '') {
+    const n = parseFloat(el.value);
+    if (Number.isFinite(n) && n >= 0) return n;
+  }
+  return (_brainConfig && _brainConfig.budget && Number(_brainConfig.budget.max_usd_per_day)) || 5;
+}
+
+function readBrainChainFromDom() {
+  if (!document.querySelectorAll) return [];
   const rows = document.querySelectorAll('#brain-chain-container .chain-row');
-  rows.forEach((r, i) => {
-    const idxEl = r.querySelector('.chain-idx');
-    if (idxEl) idxEl.textContent = i + 1;
+  const chain = [];
+  rows.forEach(r => {
+    const prov = (r.querySelector('.chain-prov') || {}).value || 'openai_compat';
+    const model = ((r.querySelector('.chain-model') || {}).value || '').trim();
+    const url = ((r.querySelector('.chain-url') || {}).value || '').trim();
+    const env = ((r.querySelector('.chain-env') || {}).value || '').trim();
+    chain.push({ provider: prov, model, base_url: url, api_key_env: env });
   });
+  return chain;
+}
+
+function readBrainRolesFromDom() {
+  if (!document.querySelectorAll) return (_brainConfig && _brainConfig.profiles) || {};
+  const boxes = document.querySelectorAll('#brain-roles-grid .role-box');
+  if (!boxes.length) return (_brainConfig && _brainConfig.profiles) || {};
+  const profiles = {};
+  boxes.forEach(b => {
+    const roleId = b.dataset.role;
+    const model = ((b.querySelector('.role-model') || {}).value || '').trim();
+    const prov = ((b.querySelector('.role-prov') || {}).value || '').trim();
+    profiles[roleId] = { model, provider: prov };
+  });
+  return profiles;
 }
 
 async function toggleActivateRouter(enabled) {
   const toggle = document.getElementById('brain-activate-router');
+  const domChain = readBrainChainFromDom();
   const payload = {
     activate_router: !!enabled,
-    chain: (_brainConfig && Array.isArray(_brainConfig.chain) && _brainConfig.chain.length)
-      ? _brainConfig.chain : undefined,
-    profiles: (_brainConfig && _brainConfig.profiles) ? _brainConfig.profiles : undefined,
+    budget: { max_usd_per_day: readBrainBudgetUsd() },
+    chain: domChain.length ? domChain : ((_brainConfig && Array.isArray(_brainConfig.chain) && _brainConfig.chain.length) ? _brainConfig.chain : undefined),
+    profiles: readBrainRolesFromDom(),
   };
   const res = await api('/api/brain/config', {
     method: 'POST',
@@ -10366,54 +10847,44 @@ async function toggleActivateRouter(enabled) {
   }
 }
 
-async function saveBrainBudget() {
-  const val = parseFloat((document.getElementById('brain-max-usd') || {}).value || '5');
+async function saveBrainBudget(btn) {
+  const val = readBrainBudgetUsd();
+  const domChain = readBrainChainFromDom();
   const payload = {
     budget: { max_usd_per_day: val },
     max_usd_per_day: val,
-    profiles: _brainConfig ? (_brainConfig.profiles || {}) : {}
+    profiles: readBrainRolesFromDom(),
   };
-  if (_brainConfig && Array.isArray(_brainConfig.chain) && _brainConfig.chain.length) {
-    payload.chain = _brainConfig.chain;
-  }
-  const res = await api('/api/brain/config', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
+  const effectiveChain = domChain.length ? domChain : (_brainConfig && Array.isArray(_brainConfig.chain) ? _brainConfig.chain : []);
+  if (effectiveChain.length) payload.chain = effectiveChain;
+  return withBtnLock(btn, async () => {
+    const res = await api('/api/brain/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (res && res.success) { showToast('Daily budget updated.', 'success'); loadBrainStudio(); }
+    else showToast((res && res.message) || 'Failed to update budget.', 'error');
   });
-  if (res && res.success) { showToast('Daily budget updated.', 'success'); loadBrainStudio(); }
-  else showToast((res && res.message) || 'Failed to update budget.', 'error');
 }
 
-async function saveBrainChain() {
-  const rows = document.querySelectorAll('#brain-chain-container .chain-row');
-  const chain = [];
-  rows.forEach(r => {
-    const prov = (r.querySelector('.chain-prov') || {}).value || 'openai_compat';
-    const model = ((r.querySelector('.chain-model') || {}).value || '').trim();
-    const url = ((r.querySelector('.chain-url') || {}).value || '').trim();
-    const env = ((r.querySelector('.chain-env') || {}).value || '').trim();
-    chain.push({
-      provider: prov,
-      model: model,
-      base_url: url,
-      api_key_env: env
-    });
-  });
+async function saveBrainChain(btn) {
+  const chain = readBrainChainFromDom();
   if (!chain.length) { showToast('Add at least one provider in the chain.', 'error'); return; }
-
   const payload = {
-    budget: { max_usd_per_day: parseFloat((document.getElementById('brain-max-usd') || {}).value || '5') },
-    chain: chain,
-    profiles: _brainConfig ? _brainConfig.profiles : {}
+    budget: { max_usd_per_day: readBrainBudgetUsd() },
+    chain,
+    profiles: readBrainRolesFromDom(),
   };
-  const res = await api('/api/brain/config', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
+  return withBtnLock(btn, async () => {
+    const res = await api('/api/brain/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (res && res.success) { showToast('Fallback chain saved.', 'success'); loadBrainStudio(); }
+    else showToast((res && res.message) || 'Failed to save chain.', 'error');
   });
-  if (res && res.success) { showToast('Fallback chain saved.', 'success'); loadBrainStudio(); }
-  else showToast((res && res.message) || 'Failed to save chain.', 'error');
 }
 
 function renderBrainRoles(profiles) {
@@ -10448,31 +10919,24 @@ function renderBrainRoles(profiles) {
   }).join('');
 }
 
-async function saveBrainRoles() {
-  const boxes = document.querySelectorAll('#brain-roles-grid .role-box');
-  const profiles = {};
-  boxes.forEach(b => {
-    const roleId = b.dataset.role;
-    const model = ((b.querySelector('.role-model') || {}).value || '').trim();
-    const prov = ((b.querySelector('.role-prov') || {}).value || '').trim();
-    profiles[roleId] = {
-      model: model,
-      provider: prov
-    };
-  });
-  const chain = (_brainConfig && _brainConfig.chain) ? _brainConfig.chain : [];
+async function saveBrainRoles(btn) {
+  const profiles = readBrainRolesFromDom();
+  const domChain = readBrainChainFromDom();
+  const chain = domChain.length ? domChain : ((_brainConfig && _brainConfig.chain) ? _brainConfig.chain : []);
   const payload = {
-    budget: { max_usd_per_day: parseFloat((document.getElementById('brain-max-usd') || {}).value || '5') },
+    budget: { max_usd_per_day: readBrainBudgetUsd() },
     chain: chain,
     profiles: profiles
   };
-  const res = await api('/api/brain/config', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
+  return withBtnLock(btn, async () => {
+    const res = await api('/api/brain/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (res && res.success) { showToast('Role routing saved.', 'success'); loadBrainStudio(); }
+    else showToast((res && res.message) || 'Failed to save roles.', 'error');
   });
-  if (res && res.success) { showToast('Role routing saved.', 'success'); loadBrainStudio(); }
-  else showToast((res && res.message) || 'Failed to save roles.', 'error');
 }
 
 async function runBrainDoctor() {
@@ -10672,9 +11136,10 @@ async function loadEnrichment() {
             <h4>${escHtml(col.name)} <span class="tag" style="text-transform:none;font-weight:normal">${escHtml(colKey)}</span> <span class="tag accent">${escHtml(colType)}</span>${col.use_web_search ? ' <span class="tag">Web Search</span>' : ''}</h4>
             <p>${escHtml(col.prompt || 'No instruction prompt.')}</p>
           </div>
-          <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
-            <button class="btn btn-secondary btn-sm" onclick="runEnrichmentColumn(${jsq(colId)}, this)">Run Column</button>
-            <button class="btn btn-ghost btn-sm" title="Delete Column" onclick="deleteEnrichmentCol(${jsq(colId)})">${delArmed ? 'Confirm?' : '<svg class="icon"><use href="#i-close"/></svg>'}</button>
+          <div class="clay-col-actions">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="runEnrichmentColumn(${jsq(colId)}, this)">Run Column</button>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="openEditColumnModal(${jsq(colId)})">Edit</button>
+            <button type="button" class="btn btn-ghost btn-sm" title="Delete Column" onclick="deleteEnrichmentCol(${jsq(colId)})">${delArmed ? 'Confirm?' : '<svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>'}</button>
           </div>
         </div>
       `;
@@ -10738,7 +11203,14 @@ function renderEnrichmentMatrix() {
     mHtml += '<tr><td class="cell-main">' + escHtml(comp.name || cid) + '</td><td>' + domainCell + '</td>';
     for (const col of cols) {
       const cell = compVals[col.id] || (col.key ? compVals[col.key] : null);
-      const valText = cell && cell.value ? escHtml(cell.value) : '<span class="muted">—</span>';
+      const rawVal = cell && cell.value ? String(cell.value) : '';
+      const isErrCell = cell && (cell.status === 'error' || /^error:/i.test(rawVal));
+      let valHtml = '<span class="muted">—</span>';
+      if (isErrCell) {
+        valHtml = '<button type="button" class="badge t-bad" style="cursor:pointer" title="' + escHtml(rawVal || 'Enrichment error') + '" onclick="openClayCellModal(' + jsq(comp.name || cid) + ',' + jsq(col.name || col.key || '') + ',' + jsq(rawVal || 'Enrichment failed.') + ',' + jsq((cell && cell.source_url) || '') + ')">Error</button>';
+      } else if (rawVal) {
+        valHtml = '<button type="button" class="clay-cell-btn" onclick="openClayCellModal(' + jsq(comp.name || cid) + ',' + jsq(col.name || col.key || '') + ',' + jsq(rawVal) + ',' + jsq((cell && cell.source_url) || '') + ')">' + escHtml(rawVal) + '</button>';
+      }
       let srcHost = 'source';
       if (cell && cell.source_url) {
         try { srcHost = new URL(cell.source_url).hostname.replace(/^www\./, ''); } catch { srcHost = 'source'; }
@@ -10746,7 +11218,7 @@ function renderEnrichmentMatrix() {
       const srcLink = (cell && cell.source_url && safeHref(cell.source_url))
         ? '<a href="' + safeHref(cell.source_url) + '" target="_blank" rel="noopener noreferrer" class="source-pill" title="' + escHtml(cell.source_url) + '">' + escHtml(srcHost) + ' &#8599;</a>'
         : '';
-      mHtml += '<td class="clay-cell" title="' + escHtml((cell && cell.value) || '') + '"><div class="clay-cell-wrap"><span class="clay-cell-text">' + valText + '</span>' + srcLink + '</div></td>';
+      mHtml += '<td class="clay-cell" title="' + escHtml(rawVal) + '"><div class="clay-cell-wrap">' + valHtml + srcLink + '</div></td>';
     }
     mHtml += '<td><button class="btn btn-secondary btn-sm" onclick="runCompanyEnrichment(' + jsq(cid) + ', this)">Run</button></td></tr>';
   }
@@ -10779,16 +11251,46 @@ async function runEnrichmentColumn(colId, btn) {
 }
 
 function openAddColumnModal() {
+  const titleEl = document.getElementById('enrichment-dialog-title');
+  const editEl = document.getElementById('col-edit-id');
+  const submitEl = document.getElementById('col-submit-btn');
   const nameEl = document.getElementById('col-name');
   const keyEl = document.getElementById('col-key');
   const promptEl = document.getElementById('col-prompt');
   const typeEl = document.getElementById('col-type');
   const webEl = document.getElementById('col-web-search');
+  if (titleEl) titleEl.textContent = 'Add Custom AI Column';
+  if (submitEl) submitEl.textContent = 'Save Column';
+  if (editEl) editEl.value = '';
   if (nameEl) nameEl.value = '';
-  if (keyEl) keyEl.value = '';
+  if (keyEl) { keyEl.value = ''; keyEl.disabled = false; }
   if (promptEl) promptEl.value = '';
   if (typeEl) typeEl.value = 'text';
   if (webEl) webEl.checked = false;
+  const d = document.getElementById('enrichment-dialog');
+  if (d && d.showModal) d.showModal();
+}
+
+function openEditColumnModal(colId) {
+  const cols = (_enrichmentData && Array.isArray(_enrichmentData.columns)) ? _enrichmentData.columns : [];
+  const col = cols.find(c => String(c.id || c.key) === String(colId));
+  if (!col) return;
+  const titleEl = document.getElementById('enrichment-dialog-title');
+  const editEl = document.getElementById('col-edit-id');
+  const submitEl = document.getElementById('col-submit-btn');
+  const nameEl = document.getElementById('col-name');
+  const keyEl = document.getElementById('col-key');
+  const promptEl = document.getElementById('col-prompt');
+  const typeEl = document.getElementById('col-type');
+  const webEl = document.getElementById('col-web-search');
+  if (titleEl) titleEl.textContent = 'Edit AI Column';
+  if (submitEl) submitEl.textContent = 'Update Column';
+  if (editEl) editEl.value = String(col.id || col.key);
+  if (nameEl) nameEl.value = col.name || '';
+  if (keyEl) { keyEl.value = col.key || col.id || ''; keyEl.disabled = true; }
+  if (promptEl) promptEl.value = col.prompt || '';
+  if (typeEl) typeEl.value = col.output_type || col.output_format || col.value_type || 'text';
+  if (webEl) webEl.checked = !!col.use_web_search;
   const d = document.getElementById('enrichment-dialog');
   if (d && d.showModal) d.showModal();
 }
@@ -10798,47 +11300,75 @@ function closeAddColumnModal() {
   if (d && d.close) d.close();
 }
 
+function openClayCellModal(companyName, colName, valueText, sourceUrl) {
+  const titleEl = document.getElementById('clay-cell-dialog-title');
+  const bodyEl = document.getElementById('clay-cell-body');
+  if (titleEl) titleEl.textContent = [companyName, colName].filter(Boolean).join(' · ') || 'AI Enrichment Cell';
+  if (bodyEl) {
+    const srcHtml = (sourceUrl && safeHref(sourceUrl))
+      ? '<p style="margin-top:10px"><a href="' + safeHref(sourceUrl) + '" target="_blank" rel="noopener noreferrer" class="source-pill">View source &#8599;</a></p>'
+      : '';
+    bodyEl.innerHTML = '<pre class="clay-cell-pre">' + escHtml(valueText || '') + '</pre>' + srcHtml;
+  }
+  const d = document.getElementById('clay-cell-dialog');
+  if (d && d.showModal) d.showModal();
+}
+
+function closeClayCellModal() {
+  const d = document.getElementById('clay-cell-dialog');
+  if (d && d.close) d.close();
+}
+
 (function wireEnrichmentDialog() {
   const d = document.getElementById('enrichment-dialog');
-  if (!d) return;
-  d.addEventListener('click', e => { if (e.target === d) closeAddColumnModal(); });
+  if (d) d.addEventListener('click', e => { if (e.target === d) closeAddColumnModal(); });
+  const c = document.getElementById('clay-cell-dialog');
+  if (c) c.addEventListener('click', e => { if (e.target === c) closeClayCellModal(); });
 })();
 
 function autoSlugColKey(val) {
+  if ((document.getElementById('col-edit-id')?.value || '').trim()) return;
   const keyEl = document.getElementById('col-key');
   if (keyEl) keyEl.value = String(val || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
 }
 
-async function submitAddColumn() {
+async function submitAddColumn(btn) {
+  const editId = ((document.getElementById('col-edit-id') || {}).value || '').trim();
   const name = ((document.getElementById('col-name') || {}).value || '').trim();
   const key = ((document.getElementById('col-key') || {}).value || '').trim();
   const prompt = ((document.getElementById('col-prompt') || {}).value || '').trim();
   const type = ((document.getElementById('col-type') || {}).value || 'text').trim();
   const useWebSearch = !!(document.getElementById('col-web-search') || {}).checked;
 
-  if (!name || !key || !prompt) { showToast('Please enter Name, Key, and AI Prompt.', 'error'); return; }
-
-  const res = await api('/api/enrichment/columns', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      name: name,
-      key: key,
-      prompt: prompt,
-      output_type: type,
-      output_format: type,
-      value_type: type,
-      use_web_search: useWebSearch
-    })
+  if (!name || (!editId && !key) || !prompt) { showToast('Please enter Name, Key, and AI Prompt.', 'error'); return; }
+  const submitBtn = btn || document.getElementById('col-submit-btn');
+  return withBtnLock(submitBtn, async () => {
+    const url = editId ? ('/api/enrichment/columns/' + encodeURIComponent(editId)) : '/api/enrichment/columns';
+    const res = await api(url, {
+      method: editId ? 'PATCH' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: name,
+        key: key,
+        prompt: prompt,
+        output_type: type,
+        output_format: type,
+        value_type: type,
+        use_web_search: useWebSearch
+      })
+    });
+    if (res && res.success) {
+      if (!editId) {
+        const drawer = document.getElementById('enrichment-cols-drawer');
+        if (drawer) drawer.open = true;
+      }
+      showToast(editId ? 'Custom column updated.' : 'Custom column added.', 'success');
+      closeAddColumnModal();
+      loadEnrichment();
+    } else {
+      showToast((res && res.message) || (editId ? 'Failed to update column.' : 'Failed to add column.'), 'error');
+    }
   });
-
-  if (res && res.success) {
-    showToast('Custom column added.', 'success');
-    closeAddColumnModal();
-    loadEnrichment();
-  } else {
-    showToast((res && res.message) || 'Failed to add column.', 'error');
-  }
 }
 
 async function deleteEnrichmentCol(colId) {
@@ -10920,15 +11450,36 @@ async function loadTodayInsights() {
   el.innerHTML = html;
 }
 
+let _copilotPrevFocus = null;
+
 function toggleCopilotDrawer(forceState) {
   const drawer = document.getElementById('copilot-drawer');
   if (!drawer) return;
   const open = typeof forceState === 'boolean' ? forceState : !drawer.classList.contains('open');
+  if (open) _copilotPrevFocus = document.activeElement;
   drawer.classList.toggle('open', open);
   drawer.setAttribute('aria-hidden', open ? 'false' : 'true');
+  drawer.inert = !open;
+  if (open) drawer.removeAttribute('inert');
+  else drawer.setAttribute('inert', '');
   if (open) {
     const inp = document.getElementById('copilot-input');
     if (inp && typeof inp.focus === 'function') setTimeout(() => inp.focus(), 60);
+  } else {
+    const restoreEl = (_copilotPrevFocus && document.body && document.body.contains(_copilotPrevFocus))
+      ? _copilotPrevFocus
+      : document.getElementById('topbar-copilot-btn');
+    _copilotPrevFocus = null;
+    if (restoreEl && typeof restoreEl.focus === 'function') restoreEl.focus();
+  }
+}
+
+function clearCopilotChat() {
+  _copilotHistory = [];
+  const box = document.getElementById('copilot-messages');
+  if (box) {
+    box.innerHTML = '';
+    _appendCopilotMsg('assistant', 'Chat cleared. Ask anything about your pipeline, campaigns, or replies.');
   }
 }
 
@@ -10989,8 +11540,15 @@ async function sendCopilotMessage(event) {
 }
 
 if (typeof document.addEventListener === 'function') {
+  document.addEventListener('click', e => {
+    const t = e.target;
+    document.querySelectorAll('details.more-wrap[open]').forEach(d => {
+      if (!t || !d.contains(t)) d.open = false;
+    });
+  });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
+      document.querySelectorAll('details.more-wrap[open]').forEach(d => { d.open = false; });
       const d = document.getElementById('copilot-drawer');
       if (d && d.classList.contains('open')) toggleCopilotDrawer(false);
     }

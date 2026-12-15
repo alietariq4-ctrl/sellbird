@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import stat
 import subprocess
 import sys
@@ -95,9 +96,23 @@ def _data_dir() -> Path:
     return Path(DB_PATH).parent
 
 
+def _cloud_persist_data_active() -> bool:
+    return (os.getenv("LEADGEN_CLOUD_DATA_STATE") or "").strip() == "1"
+
+
+def _skills_dir() -> Path:
+    if _in_custom_home():
+        return Path(current_home().skills_dir)
+    if _cloud_persist_data_active():
+        return _data_dir() / "skills"
+    return PROJECT_ROOT / "skills"
+
+
 def _env_file() -> Path:
     if _in_custom_home():
         return Path(current_home().env_file)
+    if Path(ENV_FILE) == _DEFAULT_ENV_FILE and _cloud_persist_data_active():
+        return _data_dir() / ".env"
     return Path(ENV_FILE)
 
 
@@ -125,6 +140,8 @@ def _brain_config_file() -> Path:
         return Path(BRAIN_CONFIG_FILE)
     if _in_custom_home():
         return _home_root() / "brain.yaml"
+    if _cloud_persist_data_active():
+        return _data_dir() / "brain.yaml"
     if Path(ENV_FILE) != PROJECT_ROOT / ".env":
         return Path(ENV_FILE).parent / "brain.yaml"
     if Path(DB_PATH) != PROJECT_ROOT / "data" / "sellbird.db":
@@ -145,6 +162,10 @@ def _resolve_config_file() -> Path:
         if local.exists():
             return local
         return Path(cfg)
+    if Path(CONFIG_FILE) == (PROJECT_ROOT / "sellbird.yaml") and _cloud_persist_data_active():
+        persist_local = _data_dir() / "sellbird.local.yaml"
+        if persist_local.exists():
+            return persist_local
     from sellbird.config import _find_config_file, ConfigFileNotFoundError
     try:
         return Path(_find_config_file())
@@ -342,7 +363,7 @@ async def get_setup_status():
     env_file = _env_file()
     gmail_tok = current_home().gmail_token_file if _in_custom_home() else (PROJECT_ROOT / "data" / "gmail_token.json")
     m365_tok = current_home().m365_token_file if _in_custom_home() else (PROJECT_ROOT / "data" / "m365_token.json")
-    skills_dir = current_home().skills_dir if _in_custom_home() else (PROJECT_ROOT / "skills")
+    skills_dir = _skills_dir()
 
     # 1. Venv
     checks.append({
@@ -424,7 +445,7 @@ async def get_setup_status():
     })
 
     # 6. Product trained
-    product_trained = (Path(skills_dir) / "product_knowledge.md").exists()
+    product_trained = (Path(skills_dir) / "product_knowledge.md").exists() or (PROJECT_ROOT / "skills" / "product_knowledge.md").exists()
     checks.append({
         "id": "product_trained", "label": "Product knowledge trained",
         "done": product_trained,
@@ -471,6 +492,20 @@ async def get_setup_status():
         "link": ti.AFFILIATE_URL,
     })
 
+    brain_keys = (
+        "OPENROUTER_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY",
+        "DEEPSEEK_API_KEY", "XAI_API_KEY", "GROQ_API_KEY", "MISTRAL_API_KEY",
+    )
+    brain_api_set = any((env_vars.get(k, "") or os.getenv(k, "")).strip() for k in brain_keys)
+    brain_yaml = _read_brain_yaml_raw()
+    brain_chain_ready = bool(isinstance(brain_yaml.get("chain"), list) and brain_yaml.get("chain"))
+    checks.append({
+        "id": "brain", "label": "AI model / router configured",
+        "done": brain_api_set or brain_chain_ready,
+        "required": False,
+        "help": "Add OpenRouter, Gemini, OpenAI, or DeepSeek keys in Settings → AI Keys, then activate in AI Models.",
+    })
+
     required_checks = [c for c in checks if c["required"]]
     completed_required = sum(1 for c in required_checks if c["done"])
 
@@ -479,6 +514,7 @@ async def get_setup_status():
         "completed": completed_required,
         "total_required": len(required_checks),
         "percent": int(completed_required / len(required_checks) * 100) if required_checks else 0,
+        "brain_ready": brain_api_set or brain_chain_ready,
     }
 
 
@@ -783,6 +819,12 @@ def _offer_config_file() -> Path:
     untrained: your offer goes in the gitignored sellbird.local.yaml, which
     then holds your whole config (as `sellbird train` does)."""
     target = _resolve_config_file()
+    if _cloud_persist_data_active() and Path(CONFIG_FILE) == (PROJECT_ROOT / "sellbird.yaml") and not _in_custom_home():
+        local = _data_dir() / "sellbird.local.yaml"
+        if not local.exists() and target.exists():
+            local.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(target, local)
+        return local
     if target.name == "sellbird.yaml":
         local = target.with_name("sellbird.local.yaml")
         if not local.exists() and target.exists():
@@ -1178,6 +1220,36 @@ async def train_company_from_url(request: Request):
         await _close_brain(trainer.brain)
 
 
+async def _check_tool_service_url(raw_url: str, request: Request) -> tuple[str | None, str | None]:
+    """Validate optional self-hosted tool URL (Reacher/SearXNG); enforce full public-URL SSRF in cloud mode."""
+    from urllib.parse import urlparse as _urlparse
+    from sellbird.integrations.stealth_fetch import validate_public_url
+
+    parsed = _urlparse(raw_url)
+    if parsed.scheme.lower() not in ("http", "https"):
+        return None, "URL must start with http:// or https://."
+    if parsed.username or parsed.password:
+        return None, "URL must not contain embedded credentials."
+    host = (parsed.hostname or "").rstrip(".").lower()
+    if not host or "%" in host:
+        return None, "URL must include a valid hostname."
+    if host in ("metadata.google.internal", "metadata", "169.254.169.254", "fd00:ec2::254"):
+        return None, "Cloud metadata endpoints are not permitted."
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
+            return None, f"Non-routable IP address {host!r} is not permitted."
+    except ValueError:
+        pass
+    cloud_active = bool(getattr(getattr(request, "state", None), "cloud_mode", False)) or is_cloud_env()
+    if cloud_active:
+        try:
+            await validate_public_url(raw_url)
+        except ValueError as exc:
+            return None, f"Blocked URL: {exc}"
+    return raw_url.rstrip("/"), None
+
+
 @app.post("/api/settings/test-reacher")
 async def test_reacher_connection(request: Request):
     """Test connectivity to a self-hosted Reacher email-verification backend."""
@@ -1190,15 +1262,15 @@ async def test_reacher_connection(request: Request):
         raw_url = (_read_env_file().get("REACHER_URL", "") or os.getenv("REACHER_URL", "")).strip()
     if not raw_url:
         return {"success": False, "message": "Enter a Reacher URL first (e.g. http://127.0.0.1:8080)."}
-    if not raw_url.startswith(("http://", "https://")):
+    if "://" not in raw_url:
         raw_url = "http://" + raw_url
+    safe_url, err_msg = await _check_tool_service_url(raw_url, request)
+    if err_msg or not safe_url:
+        return {"success": False, "message": err_msg or "Invalid Reacher URL."}
     try:
         import httpx
-        from urllib.parse import urlparse
-        if urlparse(raw_url).scheme.lower() not in ("http", "https"):
-            return {"success": False, "message": "URL must start with http:// or https://."}
-        async with httpx.AsyncClient(timeout=8.0) as client:
-            resp = await client.get(f"{raw_url.rstrip('/')}/")
+        async with httpx.AsyncClient(timeout=8.0, follow_redirects=False, trust_env=False) as client:
+            resp = await client.get(f"{safe_url}/")
             if resp.status_code < 500:
                 return {"success": True, "message": f"Reacher reachable (HTTP {resp.status_code})."}
             return {"success": False, "message": f"Reacher returned HTTP {resp.status_code}."}
@@ -1218,13 +1290,16 @@ async def test_searxng_connection(request: Request):
         raw_url = (_read_env_file().get("SEARXNG_URL", "") or os.getenv("SEARXNG_URL", "")).strip()
     if not raw_url:
         return {"success": False, "message": "Enter a SearXNG URL first (e.g. http://127.0.0.1:8888)."}
-    if not raw_url.startswith(("http://", "https://")):
+    if "://" not in raw_url:
         raw_url = "http://" + raw_url
+    safe_url, err_msg = await _check_tool_service_url(raw_url, request)
+    if err_msg or not safe_url:
+        return {"success": False, "message": err_msg or "Invalid SearXNG URL."}
     try:
         import httpx
-        async with httpx.AsyncClient(timeout=8.0) as client:
+        async with httpx.AsyncClient(timeout=8.0, follow_redirects=False, trust_env=False) as client:
             resp = await client.get(
-                f"{raw_url.rstrip('/')}/search",
+                f"{safe_url}/search",
                 params={"q": "b2b saas", "format": "json"},
                 headers={"Accept": "application/json"},
             )
@@ -3891,6 +3966,27 @@ async def outbox_test_send(request: Request):
         provider_label = f"{provider_label} ({provider.smtp_host})"
     can_dispatch = bool(to_email and "@" in to_email and provider and provider.is_configured())
     if can_dispatch:
+        from sellbird.gate import do_not_contact_match
+        low_to = to_email.lower()
+        own_emails = {
+            str(getattr(getattr(cfg, "persona", None), "email", "") or "").strip().lower(),
+            str((getattr(getattr(request, "state", None), "user", None) or {}).get("email") or "").strip().lower(),
+        }
+        is_sandbox_or_self = low_to.endswith("@resend.dev") or low_to in own_emails
+        if not is_sandbox_or_self:
+            suppressed = await state.suppressed_among([low_to])
+            if low_to in suppressed or do_not_contact_match(low_to, _live_dnc_entries()):
+                return {
+                    "success": True,
+                    "sent": False,
+                    "dry_run": True,
+                    "provider_name": provider_label,
+                    "from_email": from_addr,
+                    "to_email": to_email,
+                    "subject": subject,
+                    "message": f"{to_email} is on your suppression or do-not-contact list — rendered preview only.",
+                    "preview": {"from": from_addr, "to": to_email, "subject": subject, "text": full_text, "html": html_preview},
+                }
         try:
             res = await provider.send_email(to_email, f"[Test] {subject}", full_text)
             if res.ok:
@@ -4426,16 +4522,42 @@ async def sending_toggle(action: str):
 
 
 @app.get("/api/export/prospects.csv")
-async def export_prospects(all: bool = False, min_score: int = 0, email_status: str = ""):
+async def export_prospects(
+    all: bool = False,
+    min_score: int = 0,
+    email_status: str = "",
+    status: str = "",
+    q: str = "",
+    seniority: str = "",
+    tech: str = "",
+    tag: str = "",
+    location: str = "",
+    industry: str = "",
+    list_id: str = "",
+    lead_quality: str = "",
+):
     """Sequencer-ready CSV download of the prospect list."""
     from sellbird.export import export_prospects_csv
 
     state = _state()
     try:
         await state.init_db()
-        statuses = [s.strip() for s in email_status.split(",") if s.strip()] or None
+        email_statuses = [s.strip() for s in email_status.split(",") if s.strip()] or None
+        pipe_statuses = [s.strip() for s in status.split(",") if s.strip()] or None
         _, text = await export_prospects_csv(
-            state, email_statuses=statuses, min_score=min_score, include_all=all,
+            state,
+            email_statuses=email_statuses,
+            min_score=min_score,
+            statuses=pipe_statuses,
+            include_all=all,
+            q=q,
+            seniority=seniority,
+            tech=tech,
+            tag=tag,
+            location=location,
+            industry=industry,
+            list_id=list_id,
+            lead_quality=lead_quality,
         )
     except Exception as e:
         logger.warning("Prospect export failed: %s", e)
@@ -4538,11 +4660,11 @@ async def _compute_campaign_analytics(campaign_id: str, camp_row: dict | None = 
     totals = {"total": len(ob_rows), "pending_review": 0, "approved": 0, "sent": 0, "failed": 0}
     steps_map: dict[int, dict] = {}
     variants_map: dict[str, dict] = {
-        "A": {"sent": 0, "pending": 0, "failed": 0, "replied_prospects": set()},
-        "B": {"sent": 0, "pending": 0, "failed": 0, "replied_prospects": set()},
+        "A": {"sent": 0, "pending": 0, "failed": 0, "sent_prospects": set(), "replied_prospects": set()},
+        "B": {"sent": 0, "pending": 0, "failed": 0, "sent_prospects": set(), "replied_prospects": set()},
     }
     sent_prospects: set[str] = set()
-    reply_states = {"replied", "interested", "meeting"}
+    reply_states = {"replied", "interested", "accepted_offer", "meeting", "closed"}
 
     for r in ob_rows:
         st = r.get("status") or ""
@@ -4558,6 +4680,7 @@ async def _compute_campaign_analytics(campaign_id: str, camp_row: dict | None = 
             v_bucket["sent"] += 1
             if pid:
                 sent_prospects.add(pid)
+                v_bucket["sent_prospects"].add(pid)
                 if prospect_statuses.get(pid) in reply_states:
                     v_bucket["replied_prospects"].add(pid)
         elif st == "pending_review":
@@ -4573,7 +4696,7 @@ async def _compute_campaign_analytics(campaign_id: str, camp_row: dict | None = 
             v_bucket["failed"] += 1
 
     replied = sum(1 for st in prospect_statuses.values() if st in reply_states)
-    interested = sum(1 for st in prospect_statuses.values() if st in ("interested", "meeting"))
+    interested = sum(1 for st in prospect_statuses.values() if st in ("interested", "accepted_offer", "meeting", "closed"))
     meetings = sum(1 for st in prospect_statuses.values() if st == "meeting")
     denom = max(len(sent_prospects), totals["sent"] > 0 and 1 or 0)
     reply_rate_pct = round((replied / denom) * 100, 1) if denom else 0.0
@@ -4581,12 +4704,13 @@ async def _compute_campaign_analytics(campaign_id: str, camp_row: dict | None = 
     variants_out = {}
     for k, vb in variants_map.items():
         v_rep = len(vb["replied_prospects"])
+        v_denom = max(len(vb["sent_prospects"]), 1 if vb["sent"] else 0)
         variants_out[k] = {
             "sent": vb["sent"],
             "pending": vb["pending"],
             "failed": vb["failed"],
             "replies": v_rep,
-            "reply_rate_pct": round((v_rep / vb["sent"]) * 100, 1) if vb["sent"] else 0.0,
+            "reply_rate_pct": round((v_rep / v_denom) * 100, 1) if v_denom else 0.0,
         }
     winner = ""
     if variants_out["A"]["sent"] and variants_out["B"]["sent"]:
@@ -4635,7 +4759,8 @@ def _normalize_sequence_steps(raw_steps) -> list:
         if not subj or not body:
             raise ValueError(f"Step {idx} requires both a subject and body.")
         try:
-            delay = max(0, min(60, int(s.get("delay_days") or (0 if idx == 1 else 3))))
+            raw_d = s.get("delay_days")
+            delay = max(0, min(60, int(raw_d))) if raw_d is not None and str(raw_d).strip() != "" else (0 if idx == 1 else 3)
         except (TypeError, ValueError):
             delay = 0 if idx == 1 else 3
         out.append(EmailStep(
@@ -4867,7 +4992,7 @@ async def update_campaign_api(campaign_id: str, request: Request):
         rt = str(body.get("target_tags") or "").strip()
         updates["target_tags"] = ", ".join(sorted({t.strip().lower() for t in rt.split(",") if t.strip()}))
     if "framework" in body:
-        updates["framework"] = str(body.get("framework") or "").strip().lower()[:60]
+        updates["framework"] = str(body.get("framework") or "").strip()[:80]
     if "sequence" in body:
         try:
             seq = _normalize_sequence_steps(body.get("sequence"))
@@ -5053,11 +5178,13 @@ async def launch_campaign_api(campaign_id: str, request: Request):
 
         cum_days = 0
         staged_for_person = 0
-        person_variant = "B" if (idx % 2 == 1) else "A"
+        campaign_has_b = any(
+            bool((getattr(st, "subject_b", "") or "").strip() or (getattr(st, "body_b", "") or "").strip())
+            for st in sequence
+        )
+        chosen_var = ("B" if (idx % 2 == 1) else "A") if campaign_has_b else "A"
         for step_obj in sequence:
             cum_days += max(0, int(step_obj.delay_days or 0))
-            has_b = bool((getattr(step_obj, "subject_b", "") or "").strip() or (getattr(step_obj, "body_b", "") or "").strip())
-            chosen_var = person_variant if has_b else "A"
             raw_subj = (getattr(step_obj, "subject_b", "") or step_obj.subject) if chosen_var == "B" else step_obj.subject
             raw_body = (getattr(step_obj, "body_b", "") or step_obj.body) if chosen_var == "B" else step_obj.body
             from sellbird.email_style import render_template_text
@@ -7160,7 +7287,10 @@ CALCOM_SIGNATURE_HEADERS = ("x-cal-signature-256", "x-cal-signature")
 
 
 def _webhook_secret() -> str:
-    return (os.getenv("CALCOM_WEBHOOK_SECRET", "") or "").strip()
+    env_val = (os.getenv("CALCOM_WEBHOOK_SECRET", "") or "").strip()
+    if env_val:
+        return env_val
+    return (_read_env_file().get("CALCOM_WEBHOOK_SECRET", "") or "").strip()
 
 
 def _hmac_sha256_hex(secret: str, raw: bytes) -> str:
@@ -7289,7 +7419,7 @@ async def dashboard():
         asset_path = WEB_DIR / asset
         if asset_path.is_file():
             ver = int(asset_path.stat().st_mtime_ns)
-            html = html.replace(f'/static/{asset}"', f'/static/{asset}?v={ver}"')
+            html = re.sub(rf'/static/{re.escape(asset)}(?:\?v=[^"]*)?"', f'/static/{asset}?v={ver}"', html)
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
 
@@ -7568,6 +7698,20 @@ def _validate_brain_base_url(base_url: str, provider: str = "") -> str:
             return base_url
         if ip.is_private or not ip.is_global:
             raise ValueError(f"Private IP address {host!r} is not permitted in base_url.")
+    elif not is_local_prov:
+        try:
+            infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+            for info in infos:
+                cand_str = info[4][0].split("%", 1)[0]
+                rip = ipaddress.ip_address(cand_str)
+                if isinstance(rip, ipaddress.IPv6Address) and rip.ipv4_mapped:
+                    rip = rip.ipv4_mapped
+                if rip.is_link_local or rip.is_multicast or rip.is_reserved or rip.is_unspecified or rip.is_loopback or rip.is_private or not rip.is_global:
+                    raise ValueError(f"Hostname {host!r} resolves to non-public address {cand_str!r}, which is not permitted.")
+        except ValueError:
+            raise
+        except OSError:
+            pass
 
     return base_url
 
@@ -8507,8 +8651,25 @@ async def save_brain_config(request: Request):
     else:
         existing_chain = existing.get("chain")
         if not isinstance(existing_chain, list) or not existing_chain:
-            return JSONResponse({"success": False, "message": "chain must be a non-empty list of providers."},
-                                status_code=400)
+            env_map = _read_env_file()
+            synthesized = None
+            for prov_id, env_key, model_id in (
+                ("openrouter", "OPENROUTER_API_KEY", "google/gemini-2.5-flash"),
+                ("gemini", "GEMINI_API_KEY", "gemini-2.5-flash"),
+                ("openai", "OPENAI_API_KEY", "gpt-4o-mini"),
+                ("deepseek", "DEEPSEEK_API_KEY", "deepseek-chat"),
+                ("xai", "XAI_API_KEY", "grok-3-mini"),
+                ("groq", "GROQ_API_KEY", "llama-3.3-70b-versatile"),
+            ):
+                if (env_map.get(env_key) or os.getenv(env_key) or "").strip():
+                    synthesized = [{"provider": prov_id, "model": model_id, "api_key_env": env_key}]
+                    break
+            if not synthesized:
+                return JSONResponse(
+                    {"success": False, "message": "Add at least one provider to the chain or save an AI API key first."},
+                    status_code=400,
+                )
+            existing_chain = synthesized
         try:
             chain = [_normalize_chain_entry(item) for item in existing_chain]
         except ValueError as exc:
@@ -9414,6 +9575,62 @@ async def create_enrichment_column(request: Request):
     return {"success": True, "id": col_id, "key": col_obj["key"], "column": col_obj}
 
 
+@_agentic_router.patch("/api/enrichment/columns/{col_id}")
+async def update_enrichment_column_route(col_id: str, request: Request):
+    """Update an existing Clay-mode AI enrichment column's name, prompt, or options."""
+    clean_id = (col_id or "").strip()
+    if not clean_id or len(clean_id) > 120:
+        return JSONResponse({"success": False, "message": "Invalid column id."}, status_code=400)
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"success": False, "message": "Invalid JSON body."}, status_code=400)
+    if not isinstance(body, dict) or not body:
+        return JSONResponse({"success": False, "message": "Update fields required."}, status_code=400)
+
+    state = _state()
+    await state.init_db()
+    name_in = str(body.get("name") or "").strip()[:120] if "name" in body else None
+    prompt_in = str(body.get("prompt") or "").strip()[:4000] if "prompt" in body else None
+    if name_in is not None and not name_in:
+        return JSONResponse({"success": False, "message": "Column name cannot be empty."}, status_code=400)
+    if prompt_in is not None and not prompt_in:
+        return JSONResponse({"success": False, "message": "Column prompt cannot be empty."}, status_code=400)
+    web_in = bool(body.get("use_web_search")) if "use_web_search" in body else None
+    fmt_raw = body.get("output_format") or body.get("output_type") or body.get("value_type")
+    fmt_in = str(fmt_raw).strip().lower()[:40] if fmt_raw is not None else None
+
+    if hasattr(state, "update_enrichment_column"):
+        updated = await state.update_enrichment_column(
+            clean_id, name=name_in, prompt=prompt_in, use_web_search=web_in, output_format=fmt_in,
+        )
+        if not updated:
+            return JSONResponse({"success": False, "message": "Column not found."}, status_code=404)
+        return {"success": True, "column": updated}
+
+    db_path = _db_path()
+    if not db_path.exists():
+        return JSONResponse({"success": False, "message": "Column not found."}, status_code=404)
+    sets, params = [], []
+    if name_in is not None:
+        sets.append("name = ?"); params.append(name_in)
+    if prompt_in is not None:
+        sets.append("prompt = ?"); params.append(prompt_in)
+    if web_in is not None:
+        sets.append("use_web_search = ?"); params.append(1 if web_in else 0)
+    if fmt_in is not None:
+        sets.append("output_format = ?"); params.append(fmt_in)
+    if not sets:
+        return JSONResponse({"success": False, "message": "No valid update fields."}, status_code=400)
+    async with storage.connect(str(db_path)) as db:
+        await _ensure_enrichment_tables(db)
+        cur = await db.execute(f"UPDATE enrichment_columns SET {', '.join(sets)} WHERE id = ?", (*params, clean_id))
+        await db.commit()
+        if cur.rowcount == 0:
+            return JSONResponse({"success": False, "message": "Column not found."}, status_code=404)
+    return {"success": True, "id": clean_id}
+
+
 @_agentic_router.delete("/api/enrichment/columns/{col_id}")
 async def delete_enrichment_column(col_id: str):
     """Delete a Clay-mode AI enrichment column and its stored values."""
@@ -9507,6 +9724,11 @@ async def run_enrichment_route(request: Request):
                 elif p_name == "limit":
                     run_kwargs[p_name] = limit
             outcome = await enricher.run(**run_kwargs)
+            if isinstance(outcome, dict) and outcome.get("ok") is False:
+                return JSONResponse(
+                    {"success": False, "message": str(outcome.get("error") or "Enrichment failed."), "result": outcome},
+                    status_code=500,
+                )
             return {
                 "success": True,
                 "result": outcome if isinstance(outcome, (dict, list, int, str, bool)) else str(outcome),
@@ -9658,6 +9880,14 @@ async def run_deep_research_route(request: Request):
         else:
             outcome = await researcher.run(**run_kwargs)
 
+        if isinstance(outcome, dict) and outcome.get("ok") is False:
+            return JSONResponse(
+                {"success": False, "message": str(outcome.get("error") or "Deep research failed."), "result": outcome},
+                status_code=500,
+            )
+        if isinstance(outcome, list) and outcome and all(isinstance(x, dict) and x.get("ok") is False for x in outcome):
+            err_msg = str(outcome[0].get("error") or "Deep research failed for all targets.")
+            return JSONResponse({"success": False, "message": err_msg, "result": outcome}, status_code=500)
         return {
             "success": True,
             "result": outcome if isinstance(outcome, (dict, list, int, str, bool)) else str(outcome),

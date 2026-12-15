@@ -9,6 +9,7 @@ services:
       - "${PORT:-5555}:5555"
     environment:
       LEADGEN_CLOUD: "1"
+      LEADGEN_CLOUD_DATA_STATE: "1"
       PORT: "5555"
       PUBLIC_URL: ${PUBLIC_URL:-https://leadgen.inspiretechnology.org}
       LEADGEN_ALLOW_SIGNUP: ${LEADGEN_ALLOW_SIGNUP:-false}
@@ -16,6 +17,9 @@ services:
       LEADGEN_ADMIN_EMAIL: ${LEADGEN_ADMIN_EMAIL:-}
       LEADGEN_ADMIN_PASSWORD: ${LEADGEN_ADMIN_PASSWORD:-}
       LEADGEN_ADMIN_NAME: ${LEADGEN_ADMIN_NAME:-Admin}
+    env_file:
+      - path: .env
+        required: false
     volumes:
       - leadgen_data:/app/data
     logging:

@@ -538,7 +538,7 @@ async def test_state_memory_db_pragmas_atomic_increment_and_v18_enrichment(tmp_p
     # Check PRAGMAs on SQLite connection
     async with s1._connect() as db:
         async with db.execute("PRAGMA busy_timeout") as cur:
-            assert (await cur.fetchone())[0] == 5000
+            assert (await cur.fetchone())[0] == 30000
         async with db.execute("PRAGMA synchronous") as cur:
             # NORMAL == 1 in SQLite
             assert (await cur.fetchone())[0] == 1

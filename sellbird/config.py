@@ -1466,6 +1466,10 @@ def load_env() -> EnvConfig:
         candidates: list[Path] = []
         if home_env is not None:
             candidates.append(Path(home_env))
+        if os.environ.get("LEADGEN_CLOUD_DATA_STATE", "").strip() == "1":
+            if home_root is not None:
+                candidates.append(Path(home_root) / "data" / ".env")
+            candidates.append(PROJECT_ROOT / "data" / ".env")
         if home_root is not None:
             candidates.append(Path(home_root) / ".env")
         candidates.append(Path.cwd() / ".env")
@@ -1748,7 +1752,10 @@ def _find_config_file() -> str:
             PROJECT_ROOT / "sellbird.yaml",
         ]
     else:
-        candidates = [PROJECT_ROOT / "sellbird.local.yaml", PROJECT_ROOT / "sellbird.yaml"]
+        candidates = []
+        if os.environ.get("LEADGEN_CLOUD_DATA_STATE", "").strip() == "1":
+            candidates.append(PROJECT_ROOT / "data" / "sellbird.local.yaml")
+        candidates.extend([PROJECT_ROOT / "sellbird.local.yaml", PROJECT_ROOT / "sellbird.yaml"])
     for path in candidates:
         if path.exists():
             return str(path)

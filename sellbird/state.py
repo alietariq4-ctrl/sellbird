@@ -3044,6 +3044,44 @@ class StateManager:
                 row = await cur.fetchone()
                 return str(row[0]) if row else col_id
 
+    async def update_enrichment_column(
+        self,
+        col_id: str,
+        *,
+        name: str | None = None,
+        prompt: str | None = None,
+        use_web_search: bool | None = None,
+        output_format: str | None = None,
+    ) -> dict | None:
+        """Update an existing custom enrichment column's metadata and prompt."""
+        updates: dict[str, Any] = {}
+        if name is not None and name.strip():
+            updates["name"] = name.strip()[:120]
+        if prompt is not None and prompt.strip():
+            updates["prompt"] = prompt.strip()[:2000]
+        if use_web_search is not None:
+            updates["use_web_search"] = 1 if use_web_search else 0
+        if output_format is not None and output_format.strip():
+            fmt = output_format.strip().lower()
+            updates["value_type"] = fmt
+            updates["output_format"] = fmt
+        if not updates:
+            return None
+        updates["updated_at"] = _utcnow().isoformat()
+        set_sql = ", ".join(f"{k} = ?" for k in updates)
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(
+                f"UPDATE enrichment_columns SET {set_sql} WHERE id = ?",
+                [*updates.values(), col_id],
+            )
+            await db.commit()
+            if cur.rowcount == 0:
+                return None
+            async with db.execute("SELECT * FROM enrichment_columns WHERE id = ?", (col_id,)) as rcur:
+                row = await rcur.fetchone()
+                return dict(row) if row else None
+
     async def get_enrichment_columns(
         self,
         entity_type: str | None = None,
@@ -3903,8 +3941,8 @@ class StateManager:
         One query: campaigns carry their prospect ids as JSON, and
         json_each() joins them to prospects in SQL.
         """
-        finished_states = ("replied", "meeting", "closed", "contacted", "lost", "opted_out")
-        win_states = ("replied", "meeting", "closed")
+        finished_states = ("replied", "interested", "accepted_offer", "meeting", "closed", "contacted", "lost", "opted_out")
+        win_states = ("replied", "interested", "accepted_offer", "meeting", "closed")
         stats: dict[str, list[int]] = {}
         async with self._connect() as db:
             db.row_factory = aiosqlite.Row

@@ -34,6 +34,15 @@ async def collect_prospects(
     statuses: list[str] | None = None,
     include_all: bool = False,
     config=None,
+    *,
+    q: str = "",
+    seniority: list[str] | str | None = None,
+    tech: str = "",
+    tag: str = "",
+    location: str = "",
+    industry: str = "",
+    list_id: str = "",
+    lead_quality: list[str] | str | None = None,
 ) -> list[dict]:
     """Fetch prospects matching the filters as export-ready dicts.
 
@@ -50,25 +59,62 @@ async def collect_prospects(
     if not include_all:
         # Opt-outs must not be reintroduced by an outreach filter. IS NOT also
         # preserves legacy NULL statuses; only known opt-outs are suppressed.
-        where.append("status IS NOT ?")
+        where.append("p.status IS NOT ?")
         params.append("opted_out")
         wanted = email_statuses if email_statuses is not None else DEFAULT_EMAIL_STATUSES
         if wanted:
             placeholders = ",".join("?" for _ in wanted)
-            where.append(f"email != '' AND email_status IN ({placeholders})")
-            params.extend(wanted)
+            where.append(f"p.email != '' AND LOWER(COALESCE(p.email_status, '')) IN ({placeholders})")
+            params.extend(str(w).strip().lower() for w in wanted)
         if min_score > 0:
-            where.append("score >= ?")
-            params.append(min_score)
+            where.append("COALESCE(p.score, 0) >= ?")
+            params.append(int(min_score))
         if statuses:
             placeholders = ",".join("?" for _ in statuses)
-            where.append(f"status IN ({placeholders})")
-            params.extend(statuses)
+            where.append(f"LOWER(COALESCE(p.status, '')) IN ({placeholders})")
+            params.extend(str(s).strip().lower() for s in statuses)
+        if (q or "").strip():
+            like = f"%{q.strip().lower()}%"
+            where.append(
+                "(LOWER(COALESCE(p.first_name,'') || ' ' || COALESCE(p.last_name,'')) LIKE ? "
+                "OR LOWER(COALESCE(p.email,'')) LIKE ? OR LOWER(COALESCE(p.title,'')) LIKE ? "
+                "OR LOWER(COALESCE(p.company,'')) LIKE ? OR LOWER(COALESCE(c.domain,'')) LIKE ? "
+                "OR LOWER(COALESCE(p.tags,'')) LIKE ?)"
+            )
+            params.extend([like] * 6)
+        sen_list = [s.strip().lower() for s in (seniority.split(",") if isinstance(seniority, str) else (seniority or [])) if str(s).strip()]
+        if sen_list:
+            placeholders = ",".join("?" for _ in sen_list)
+            where.append(f"LOWER(COALESCE(p.seniority, '')) IN ({placeholders})")
+            params.extend(sen_list)
+        if (tech or "").strip():
+            where.append("LOWER(COALESCE(c.tech_stack_json, '')) LIKE ?")
+            params.append(f"%{tech.strip().lower()}%")
+        if (tag or "").strip():
+            where.append("LOWER(COALESCE(p.tags, '')) LIKE ?")
+            params.append(f"%{tag.strip().lower()}%")
+        if (location or "").strip():
+            where.append("LOWER(COALESCE(c.location, '')) LIKE ?")
+            params.append(f"%{location.strip().lower()}%")
+        if (industry or "").strip():
+            ind_like = f"%{industry.strip().lower()}%"
+            where.append("(LOWER(COALESCE(p.industry, '')) LIKE ? OR LOWER(COALESCE(c.industry, '')) LIKE ?)")
+            params.extend([ind_like, ind_like])
+        if (list_id or "").strip():
+            where.append(
+                "EXISTS (SELECT 1 FROM lead_list_members llm WHERE llm.prospect_id = p.id AND llm.list_id = ?)"
+            )
+            params.append(list_id.strip())
+        lq_list = [g.strip().upper()[:1] for g in (lead_quality.split(",") if isinstance(lead_quality, str) else (lead_quality or [])) if str(g).strip()]
+        if lq_list:
+            placeholders = ",".join("?" for _ in lq_list)
+            where.append(f"UPPER(COALESCE(p.lead_quality, '')) IN ({placeholders})")
+            params.extend(lq_list)
 
-    sql = "SELECT * FROM prospects"
+    sql = "SELECT p.* FROM prospects p LEFT JOIN companies c ON c.id = p.company_id"
     if where:
         sql += " WHERE " + " AND ".join(where)
-    sql += " ORDER BY score DESC, created_at DESC"
+    sql += " ORDER BY p.score DESC, p.created_at DESC"
 
     async with storage.connect(state.db_path) as db:
         db.row_factory = aiosqlite.Row
@@ -131,9 +177,9 @@ def _do_not_contact(config) -> list[str]:
 
 
 def _safe_csv_cell(val: object) -> str:
-    """Neutralize spreadsheet formula prefixes (=, +, -, @, tab, CR) on CSV cells."""
+    """Neutralize spreadsheet formula prefixes (=, +, -, @, tab, CR, LF) including leading spaces."""
     s = "" if val is None else str(val)
-    if s and s[0] in ("=", "+", "-", "@", "\t", "\r"):
+    if s and (s.lstrip().startswith(("=", "+", "-", "@")) or s.startswith(("\t", "\r", "\n"))):
         return "'" + s
     return s
 
@@ -156,6 +202,15 @@ async def export_prospects_csv(
     statuses: list[str] | None = None,
     include_all: bool = False,
     config=None,
+    *,
+    q: str = "",
+    seniority: list[str] | str | None = None,
+    tech: str = "",
+    tag: str = "",
+    location: str = "",
+    industry: str = "",
+    list_id: str = "",
+    lead_quality: list[str] | str | None = None,
 ) -> tuple[int, str]:
     """Export prospects to CSV. Returns (row_count, csv_text).
 
@@ -168,6 +223,14 @@ async def export_prospects_csv(
         statuses=statuses,
         include_all=include_all,
         config=config,
+        q=q,
+        seniority=seniority,
+        tech=tech,
+        tag=tag,
+        location=location,
+        industry=industry,
+        list_id=list_id,
+        lead_quality=lead_quality,
     )
     text = to_csv(rows)
     if out_path:

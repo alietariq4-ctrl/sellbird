@@ -6,7 +6,9 @@ ENV PYTHONUNBUFFERED=1 \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     SELLBIRD_HOME=/app \
     PORT=5555 \
-    SELLBIRD_CLOUD=1
+    LEADGEN_CLOUD=1 \
+    SELLBIRD_CLOUD=1 \
+    LEADGEN_CLOUD_DATA_STATE=1
 
 # System deps (curl needed for the Claude CLI installer)
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -36,7 +38,7 @@ COPY --chown=sellbird:sellbird sellbird/ sellbird/
 COPY --chown=sellbird:sellbird harvey_brain/ harvey_brain/
 COPY --chown=sellbird:sellbird prompts/ prompts/
 COPY --chown=sellbird:sellbird skills/ skills/
-COPY --chown=sellbird:sellbird sellbird.yaml brain.yaml.example .env.example ./
+COPY --chown=sellbird:sellbird sellbird.yaml brain.yaml.example .env.example asgi.py pyproject.toml ./
 
 USER sellbird
 ENV PATH="/home/sellbird/.local/bin:${PATH}"
