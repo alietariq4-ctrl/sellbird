@@ -368,8 +368,8 @@ async def get_setup_status():
     # 1. Venv
     checks.append({
         "id": "venv", "label": "Python virtual environment",
-        # An installed app (pipx) has no checkout venv to make.
-        "done": (not is_checkout(PACKAGE_ROOT)) or (PACKAGE_ROOT / ".venv").is_dir(),
+        # Cloud runtimes (Docker/PaaS/hosted venv) and installed apps (pipx) do not use checkout/.venv.
+        "done": is_cloud_env() or (not is_checkout(PACKAGE_ROOT)) or (PACKAGE_ROOT / ".venv").is_dir(),
         "required": True,
         "help": "Run: python3 -m venv .venv && source .venv/bin/activate && pip install -e .",
     })

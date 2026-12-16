@@ -393,7 +393,7 @@ def test_cloud_reverse_proxy_origin_and_cloud_oauth_guard(tmp_path, monkeypatch)
     assert sent[0]["status"] == 200
 
 
-def test_cloud_rbac_viewer_member_and_user_patch(cloud_client):
+def test_cloud_rbac_viewer_member_and_user_patch(cloud_client, monkeypatch):
     client, db, _ = cloud_client
 
     # Unauthenticated direct /static/index.html bypass attempt must be blocked
@@ -445,8 +445,11 @@ def test_cloud_rbac_viewer_member_and_user_patch(cloud_client):
     view_hdr = {"Authorization": f"Bearer {view_login.json()['token']}", "Origin": HTTPS_ORIGIN}
     client.cookies.clear()
 
-    # Permissions flags on /api/auth/me
+    # Permissions flags on /api/auth/me + cloud runtime satisfies venv check cleanly
     assert client.get("/api/auth/me", headers=admin_hdr).json()["permissions"] == {"can_admin": True, "can_edit": True}
+    monkeypatch.setenv("LEADGEN_CLOUD", "1")
+    setup_checks = {c["id"]: c for c in client.get("/api/setup-status", headers=admin_hdr).json()["checks"]}
+    assert setup_checks["venv"]["done"] is True
     assert client.get("/api/auth/me", headers=mem_hdr).json()["permissions"] == {"can_admin": False, "can_edit": True}
     assert client.get("/api/auth/me", headers=view_hdr).json()["permissions"] == {"can_admin": False, "can_edit": False}
 
