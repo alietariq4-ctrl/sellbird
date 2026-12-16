@@ -40,6 +40,7 @@ class StorageBackend(Protocol):
 
 _BACKENDS: dict[str, StorageBackend] = {}
 _ENTRY_POINTS_LOADED = False
+_WAL_ENABLED_PATHS: set[str] = set()
 _SHARED_MEM_URI = "file:sellbird_shared_mem?mode=memory&cache=shared"
 _SHARED_MEM_ANCHOR: sqlite3.Connection | None = None
 _MEM_LOCKS: dict[str, asyncio.Lock] = {}
@@ -145,7 +146,14 @@ async def connect(locator, *, timeout: float = BUSY_TIMEOUT_SECONDS) -> AsyncIte
             return
         db = await aiosqlite.connect(target, timeout=timeout, uri=is_uri)
         if not is_uri:
-            await db.execute("PRAGMA journal_mode=WAL")
+            try:
+                wal_key = str(Path(target).resolve())
+            except OSError:
+                wal_key = target
+            if wal_key not in _WAL_ENABLED_PATHS:
+                await db.execute("PRAGMA journal_mode=WAL")
+                if Path(target).exists():
+                    _WAL_ENABLED_PATHS.add(wal_key)
         await db.execute("PRAGMA synchronous=NORMAL")
         await db.execute(f"PRAGMA busy_timeout={SQLITE_BUSY_TIMEOUT_MS}")
     else:

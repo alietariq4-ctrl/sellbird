@@ -565,9 +565,10 @@ def _current_provider() -> str:
 async def get_settings():
     """Get current settings — presence flags only for secrets, never raw values."""
     env_vars = _read_env_file()
+    hosted_custom = _in_custom_home() and current_home().hosted
     for key in ALLOWED_ENV_KEYS:
         if key not in env_vars:
-            env_vars[key] = os.getenv(key, "")
+            env_vars[key] = "" if hosted_custom else os.getenv(key, "")
 
     def is_set(k):
         return bool((env_vars.get(k) or "").strip())
@@ -899,7 +900,10 @@ async def suggest_offer():
 async def preview_offer(request: Request):
     """One real first email written with this offer. Nothing is saved or sent."""
     from sellbird.offer import MAX_OFFER_CHARS, preview_email
-    body = await request.json() if request.headers.get("content-type", "").startswith("application/json") else {}
+    try:
+        body = await request.json() if request.headers.get("content-type", "").startswith("application/json") else {}
+    except Exception:
+        return JSONResponse({"ok": False, "message": "Invalid JSON body."}, status_code=400)
     entry = " ".join(str((body or {}).get("entry") or "").split())[:MAX_OFFER_CHARS]
     if not entry:
         return JSONResponse({"ok": False, "message": "Write an offer first."}, status_code=400)
@@ -923,7 +927,10 @@ async def preview_offer(request: Request):
 async def save_offer_route(request: Request):
     """Save the offer to product.offer (entry + optional booking_url). The Writer reads it on its next run."""
     from sellbird.offer import MAX_OFFER_CHARS, save_company, save_offer
-    body = await request.json() if request.headers.get("content-type", "").startswith("application/json") else {}
+    try:
+        body = await request.json() if request.headers.get("content-type", "").startswith("application/json") else {}
+    except Exception:
+        return JSONResponse({"success": False, "message": "Invalid JSON body."}, status_code=400)
     body = body if isinstance(body, dict) else {}
     entry = " ".join(str(body.get("entry") or "").split())[:MAX_OFFER_CHARS]
     ideas = body.get("ideas")
@@ -964,7 +971,10 @@ async def get_company():
 async def save_company_route(request: Request):
     """Save one edited section of Your company to the config file."""
     from sellbird.offer import save_company
-    body = await request.json() if request.headers.get("content-type", "").startswith("application/json") else {}
+    try:
+        body = await request.json() if request.headers.get("content-type", "").startswith("application/json") else {}
+    except Exception:
+        return JSONResponse({"success": False, "message": "Invalid JSON body."}, status_code=400)
     section = str((body or {}).get("section") or "")
     fields = (body or {}).get("fields")
     if not isinstance(fields, dict) or not fields:
@@ -1112,7 +1122,10 @@ async def propose_offer(request: Request):
     """Your agent's proposed offer, waiting for you to use or dismiss it on
     Your company. Proposing changes nothing that's sent."""
     from sellbird.offer import MAX_OFFER_CHARS, PROPOSED_KEY
-    body = await request.json() if request.headers.get("content-type", "").startswith("application/json") else {}
+    try:
+        body = await request.json() if request.headers.get("content-type", "").startswith("application/json") else {}
+    except Exception:
+        return JSONResponse({"ok": False, "message": "Invalid JSON body."}, status_code=400)
     entry = " ".join(str((body or {}).get("entry") or "").split())[:MAX_OFFER_CHARS]
     why = " ".join(str((body or {}).get("why") or "").split())[:500]
     if not entry:
@@ -1259,7 +1272,10 @@ async def test_reacher_connection(request: Request):
         data = {}
     raw_url = str((data.get("reacher_url") if isinstance(data, dict) else "") or "").strip()
     if not raw_url:
-        raw_url = (_read_env_file().get("REACHER_URL", "") or os.getenv("REACHER_URL", "")).strip()
+        env_val = _read_env_file().get("REACHER_URL", "")
+        if not env_val and not (_in_custom_home() and current_home().hosted):
+            env_val = os.getenv("REACHER_URL", "")
+        raw_url = env_val.strip()
     if not raw_url:
         return {"success": False, "message": "Enter a Reacher URL first (e.g. http://127.0.0.1:8080)."}
     if "://" not in raw_url:
@@ -1287,7 +1303,10 @@ async def test_searxng_connection(request: Request):
         data = {}
     raw_url = str((data.get("searxng_url") if isinstance(data, dict) else "") or "").strip()
     if not raw_url:
-        raw_url = (_read_env_file().get("SEARXNG_URL", "") or os.getenv("SEARXNG_URL", "")).strip()
+        env_val = _read_env_file().get("SEARXNG_URL", "")
+        if not env_val and not (_in_custom_home() and current_home().hosted):
+            env_val = os.getenv("SEARXNG_URL", "")
+        raw_url = env_val.strip()
     if not raw_url:
         return {"success": False, "message": "Enter a SearXNG URL first (e.g. http://127.0.0.1:8888)."}
     if "://" not in raw_url:
@@ -1325,7 +1344,12 @@ async def test_lead_api_connection(request: Request):
     api_key = str(data.get("api_key") or "").strip()
     if not service:
         return JSONResponse({"success": False, "message": "Select a service to test."}, status_code=400)
-    return await test_lead_api(service, api_key, env_map=_read_env_file())
+    return await test_lead_api(
+        service,
+        api_key,
+        env_map=_read_env_file(),
+        allow_env_fallback=not (_in_custom_home() and current_home().hosted),
+    )
 
 
 @app.post("/api/settings/test-instantly")
@@ -2829,7 +2853,7 @@ async def create_prospect(request: Request):
 
 @app.post("/api/prospects/bulk")
 async def bulk_prospects_action(request: Request):
-    """Apply tag, untag, suppress, or delete across selected prospect IDs."""
+    """Apply tag, untag, status, owner, suppress, or delete across selected prospect IDs."""
     try:
         body = await request.json()
     except Exception:
@@ -2838,8 +2862,8 @@ async def bulk_prospects_action(request: Request):
         return JSONResponse({"success": False, "message": "Request body must be an object."}, status_code=400)
 
     action = str(body.get("action") or "").strip().lower()
-    ids = [str(x).strip() for x in (body.get("ids") or []) if str(x).strip()]
-    if action not in ("tag", "untag", "suppress", "delete"):
+    ids = list(dict.fromkeys(str(x).strip() for x in (body.get("ids") or []) if str(x).strip()))
+    if action not in ("tag", "untag", "status", "owner", "suppress", "delete"):
         return JSONResponse({"success": False, "message": "Unsupported bulk action."}, status_code=400)
     if not ids:
         return JSONResponse({"success": False, "message": "Select at least one contact first."}, status_code=400)
@@ -2862,6 +2886,32 @@ async def bulk_prospects_action(request: Request):
             add_tags=tag_list if action == "tag" else (),
             remove_tags=tag_list if action == "untag" else (),
         )
+    elif action == "status":
+        next_status = str(body.get("status") or "").strip().lower()
+        allowed_stages = {
+            "new", "queued", "contacted", "replied", "interested",
+            "accepted_offer", "meeting", "closed", "lost",
+        }
+        if next_status not in allowed_stages:
+            return JSONResponse({"success": False, "message": "Invalid pipeline stage."}, status_code=400)
+        async with state._connect() as db:
+            marks = _in(ids)
+            cur = await db.execute(
+                f"UPDATE prospects SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id IN ({marks})",
+                (next_status, *ids),
+            )
+            await db.commit()
+            count = int(cur.rowcount or 0)
+    elif action == "owner":
+        next_owner = str(body.get("owner") or "").strip()[:120]
+        async with state._connect() as db:
+            marks = _in(ids)
+            cur = await db.execute(
+                f"UPDATE prospects SET owner = ?, updated_at = CURRENT_TIMESTAMP WHERE id IN ({marks})",
+                (next_owner, *ids),
+            )
+            await db.commit()
+            count = int(cur.rowcount or 0)
     elif action == "suppress":
         for pid in ids:
             p = await state.get_prospect(pid)
@@ -3224,6 +3274,16 @@ async def import_prospects_csv(request: Request):
     existing_emails = {str(r["e"]).strip().lower() for r in existing_rows if r.get("e")}
     seen_in_batch: set[str] = set()
     company_cache: dict[tuple[str, str], str] = {}
+    domain_lookup: dict[str, str] = {}
+    name_lookup: dict[str, str] = {}
+    for cr in await query_db("SELECT id, LOWER(COALESCE(domain, '')) AS d, LOWER(COALESCE(name, '')) AS n FROM companies"):
+        cid = str(cr.get("id") or "")
+        if not cid:
+            continue
+        if cr.get("d") and cr["d"] not in domain_lookup:
+            domain_lookup[cr["d"]] = cid
+        if cr.get("n") and cr["n"] not in name_lookup:
+            name_lookup[cr["n"]] = cid
 
     imported = 0
     skipped_duplicate = 0
@@ -3251,6 +3311,15 @@ async def import_prospects_csv(request: Request):
         location = _pick(nr, "location", "city", "area", "country")
         raw_email_status = _pick(nr, "email_status", "verification_status").lower()
         email_status = "verified" if raw_email_status == "verified" else "guess"
+        phone = _pick(nr, "phone", "phone_number", "mobile")
+        tags = _pick(nr, "tags", "tag", "segment")
+        seniority = _pick(nr, "seniority", "level").lower()
+        owner = _pick(nr, "owner", "assignee", "rep")
+        notes = _pick(nr, "personalization_notes", "personalization", "notes")
+        try:
+            deal_value = float(_pick(nr, "deal_value", "value", "amount").replace("$", "").replace(",", "") or 0.0)
+        except ValueError:
+            deal_value = 0.0
 
         prospect = Prospect(
             first_name=first_name,
@@ -3258,11 +3327,17 @@ async def import_prospects_csv(request: Request):
             email=email,
             email_verified=(email_status == "verified"),
             email_status=email_status,
+            phone=phone,
             linkedin_url=linkedin_url,
             title=title,
+            seniority=seniority,
             source="csv_import",
             company=company_name or domain,
             industry=industry,
+            tags=tags,
+            deal_value=max(0.0, deal_value),
+            owner=owner,
+            personalization_notes=notes,
         )
         if not email or not EMAIL_RE.match(email) or not prospect.is_valid():
             skipped_invalid += 1
@@ -3282,6 +3357,12 @@ async def import_prospects_csv(request: Request):
             cache_key = (domain, (company_name or "").lower())
             if cache_key in company_cache:
                 company_id = company_cache[cache_key]
+            elif domain and domain in domain_lookup:
+                company_id = domain_lookup[domain]
+                company_cache[cache_key] = company_id
+            elif not domain and company_name and company_name.lower() in name_lookup:
+                company_id = name_lookup[company_name.lower()]
+                company_cache[cache_key] = company_id
             else:
                 company_id = await _ensure_import_company(
                     state,
@@ -3294,6 +3375,10 @@ async def import_prospects_csv(request: Request):
                 )
                 if company_id:
                     company_cache[cache_key] = company_id
+                    if domain:
+                        domain_lookup.setdefault(domain, company_id)
+                    if company_name:
+                        name_lookup.setdefault(company_name.lower(), company_id)
         prospect.company_id = company_id
 
         await state.add_prospect(prospect)
@@ -4542,7 +4627,11 @@ async def export_prospects(
     state = _state()
     try:
         await state.init_db()
-        email_statuses = [s.strip() for s in email_status.split(",") if s.strip()] or None
+        email_raw = (email_status or "").strip().lower()
+        if email_raw in ("any", "all"):
+            email_statuses = []
+        else:
+            email_statuses = [s.strip() for s in email_status.split(",") if s.strip()] or None
         pipe_statuses = [s.strip() for s in status.split(",") if s.strip()] or None
         _, text = await export_prospects_csv(
             state,
@@ -4561,7 +4650,7 @@ async def export_prospects(
         )
     except Exception as e:
         logger.warning("Prospect export failed: %s", e)
-        text = ""
+        return JSONResponse({"success": False, "message": f"Export failed: {e}"}, status_code=500)
     return PlainTextResponse(
         text,
         media_type="text/csv",
@@ -4587,8 +4676,13 @@ async def get_campaigns():
         }
     except Exception:
         pools = {}
+
+    from sellbird.models.campaign import Campaign as _CampModel
+
+    all_pids: set[str] = set()
+    camp_ids: list[str] = []
     for row in rows:
-        from sellbird.models.campaign import Campaign as _CampModel
+        camp_ids.append(row["id"])
         try:
             row["sequence"] = json.loads(row.get("sequence_json", "[]"))
         except (json.JSONDecodeError, TypeError):
@@ -4598,47 +4692,90 @@ async def get_campaigns():
         row["inboxes"] = pool_ids
         row["inbox_ids"] = list(pool_ids)
         try:
-            row["prospect_ids"] = json.loads(row.get("prospect_ids_json", "[]"))
+            pids = json.loads(row.get("prospect_ids_json", "[]"))
+            row["prospect_ids"] = pids if isinstance(pids, list) else []
         except (json.JSONDecodeError, TypeError):
             row["prospect_ids"] = []
-        # Who each draft goes to, so the UI can open it in the user's own mail client.
-        ids = row["prospect_ids"]
-        row["recipients"] = await query_db(
+        all_pids.update(str(pid) for pid in row["prospect_ids"] if pid)
+
+    outbox_by_camp: dict[str, list[dict]] = {}
+    if camp_ids:
+        for i in range(0, len(camp_ids), 500):
+            chunk = camp_ids[i:i + 500]
+            ob_all = await query_db(
+                f"SELECT campaign_id, step, COALESCE(variant, 'A') AS variant, status, prospect_id "
+                f"FROM outbox WHERE kind = 'sequence' AND campaign_id IN ({_in(chunk)})",
+                tuple(chunk),
+            )
+            for ob in ob_all:
+                cid = str(ob.get("campaign_id") or "")
+                outbox_by_camp.setdefault(cid, []).append(ob)
+                if ob.get("prospect_id"):
+                    all_pids.add(str(ob["prospect_id"]))
+
+    prospects_by_id: dict[str, dict] = {}
+    pid_list = sorted(all_pids)
+    for i in range(0, len(pid_list), 500):
+        chunk = pid_list[i:i + 500]
+        prows = await query_db(
             f"SELECT id, email, first_name, last_name, company, title, status, email_status, "
-            f"source, personalization_notes FROM prospects "
-            f"WHERE id IN ({','.join('?' * len(ids))}) AND email != ''",
-            tuple(ids),
-        ) if ids else []
-        row["send_as"] = send_as
-        # A cold email sent by hand needs the same footer Sellbird adds.
-        row["footer"] = footer
-        for r in row["recipients"]:
+            f"source, personalization_notes FROM prospects WHERE id IN ({_in(chunk)})",
+            tuple(chunk),
+        )
+        for p in prows:
+            prospects_by_id[str(p["id"])] = p
+
+    status_by_id = {pid: (p.get("status") or "") for pid, p in prospects_by_id.items()}
+
+    for row in rows:
+        recs = []
+        for pid in row["prospect_ids"]:
+            p = prospects_by_id.get(str(pid))
+            if not p or not (p.get("email") or ""):
+                continue
+            r = dict(p)
             r["sent_by_hand"] = r["id"] in hand_sent
-            # "I already emailed them": always recordable before Sellbird commits.
             r["can_mark_sent"] = (
                 r["id"] not in hand_sent and r["id"] not in committed
                 and (r.get("status") or "new") in HAND_SENDABLE_STATUSES
             )
-            # The Gmail button: only when Sellbird can't send itself.
             r["can_send_by_hand"] = (
                 r["can_mark_sent"] and not sellbird_sends
                 and (r.get("email_status") or "guess") in HAND_SENDABLE_EMAIL
             )
-        ob_rows = await query_db(
-            "SELECT status, COUNT(*) AS n FROM outbox WHERE campaign_id = ? AND kind = 'sequence' GROUP BY status",
-            (row["id"],),
+            recs.append(r)
+        row["recipients"] = recs
+        row["send_as"] = send_as
+        # A cold email sent by hand needs the same footer Sellbird adds.
+        row["footer"] = footer
+        camp_ob = outbox_by_camp.get(row["id"], [])
+        counts: dict[str, int] = {}
+        for ob in camp_ob:
+            st = ob.get("status") or ""
+            counts[st] = counts.get(st, 0) + 1
+        row["outbox_counts"] = counts
+        row["analytics"] = await _compute_campaign_analytics(
+            row["id"], row, prefetched_outbox=camp_ob, prefetched_statuses=status_by_id,
         )
-        row["outbox_counts"] = {r["status"]: int(r["n"] or 0) for r in ob_rows}
-        row["analytics"] = await _compute_campaign_analytics(row["id"], row)
     return rows
 
 
-async def _compute_campaign_analytics(campaign_id: str, camp_row: dict | None = None) -> dict:
+async def _compute_campaign_analytics(
+    campaign_id: str,
+    camp_row: dict | None = None,
+    *,
+    prefetched_outbox: list[dict] | None = None,
+    prefetched_statuses: dict[str, str] | None = None,
+) -> dict:
     """Aggregate sent/pending/failed, per-step funnel, and A/B variant outcomes for one campaign."""
-    ob_rows = await query_db(
-        "SELECT step, COALESCE(variant, 'A') AS variant, status, prospect_id FROM outbox "
-        "WHERE campaign_id = ? AND kind = 'sequence'",
-        (campaign_id,),
+    ob_rows = (
+        prefetched_outbox
+        if prefetched_outbox is not None
+        else await query_db(
+            "SELECT step, COALESCE(variant, 'A') AS variant, status, prospect_id FROM outbox "
+            "WHERE campaign_id = ? AND kind = 'sequence'",
+            (campaign_id,),
+        )
     )
     pids = []
     if camp_row and isinstance(camp_row.get("prospect_ids"), list):
@@ -4653,9 +4790,12 @@ async def _compute_campaign_analytics(campaign_id: str, camp_row: dict | None = 
 
     prospect_statuses: dict[str, str] = {}
     if pids:
-        ph = ",".join("?" * len(pids))
-        prows = await query_db(f"SELECT id, status FROM prospects WHERE id IN ({ph})", tuple(pids))
-        prospect_statuses = {r["id"]: (r.get("status") or "") for r in prows}
+        if prefetched_statuses is not None:
+            prospect_statuses = {str(pid): prefetched_statuses[str(pid)] for pid in pids if str(pid) in prefetched_statuses}
+        else:
+            ph = ",".join("?" * len(pids))
+            prows = await query_db(f"SELECT id, status FROM prospects WHERE id IN ({ph})", tuple(pids))
+            prospect_statuses = {r["id"]: (r.get("status") or "") for r in prows}
 
     totals = {"total": len(ob_rows), "pending_review": 0, "approved": 0, "sent": 0, "failed": 0}
     steps_map: dict[int, dict] = {}
@@ -5809,11 +5949,18 @@ async def get_offers_accepted():
         WHERE c.intent = 'accepted_offer'
         ORDER BY c.updated_at DESC LIMIT 100
     """)
+    handoff_keys = ["handoff:" + str(r.get("prospect_id") or "") for r in rows if r.get("prospect_id")]
+    handoff_map: dict[str, str] = {}
+    if handoff_keys:
+        for srow in await query_db(
+            f"SELECT key, value FROM settings WHERE key IN ({_in(handoff_keys)})",
+            tuple(handoff_keys),
+        ):
+            handoff_map[str(srow["key"])] = srow.get("value")
     for row in rows:
-        done = await query_db("SELECT value FROM settings WHERE key = ?",
-                              ("handoff:" + str(row.get("prospect_id") or ""),))
+        raw_val = handoff_map.get("handoff:" + str(row.get("prospect_id") or ""))
         try:
-            row["handoff"] = json.loads(done[0]["value"]) if done else None
+            row["handoff"] = json.loads(raw_val) if raw_val else None
         except (TypeError, ValueError, KeyError):
             row["handoff"] = None
     return {"accepted": rows}
@@ -9268,25 +9415,39 @@ async def brain_probe(request: Request):
 
 
 async def _ensure_enrichment_tables(db) -> None:
+    """Keep canonical enrichment schema alignment via StateManager migrations."""
     await db.execute(
         """CREATE TABLE IF NOT EXISTS enrichment_columns (
             id TEXT PRIMARY KEY,
             name TEXT NOT NULL,
-            prompt TEXT NOT NULL,
-            use_web_search INTEGER NOT NULL DEFAULT 0,
-            output_format TEXT NOT NULL DEFAULT 'text',
-            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            entity_type TEXT DEFAULT 'company',
+            prompt TEXT NOT NULL DEFAULT '',
+            value_type TEXT DEFAULT 'text',
+            model TEXT DEFAULT '',
+            enabled INTEGER DEFAULT 1,
+            col_key TEXT DEFAULT '',
+            output_format TEXT DEFAULT 'text',
+            use_web_search INTEGER DEFAULT 0,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )"""
     )
     await db.execute(
         """CREATE TABLE IF NOT EXISTS enrichment_values (
-            company_id TEXT NOT NULL,
+            id TEXT PRIMARY KEY,
             column_id TEXT NOT NULL,
-            value TEXT NOT NULL DEFAULT '',
-            status TEXT NOT NULL DEFAULT 'done',
-            updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-            PRIMARY KEY (company_id, column_id)
+            entity_type TEXT DEFAULT 'company',
+            entity_id TEXT NOT NULL,
+            value TEXT DEFAULT '',
+            confidence REAL DEFAULT 1.0,
+            source_url TEXT DEFAULT '',
+            status TEXT DEFAULT 'completed',
+            error TEXT DEFAULT '',
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )"""
+    )
+    await db.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_enrichment_values_col_entity ON enrichment_values(column_id, entity_id)"
     )
 
 
@@ -9320,13 +9481,14 @@ async def get_enrichment_columns():
             await _ensure_enrichment_tables(db)
             await db.commit()
             cur = await db.execute(
-                "SELECT id, name, prompt, use_web_search, output_format, created_at "
+                "SELECT id, name, prompt, use_web_search, output_format, value_type, col_key, created_at "
                 "FROM enrichment_columns ORDER BY created_at ASC"
             )
             cols = [dict(r) for r in await cur.fetchall()]
             if raw_vals is None:
                 vcur = await db.execute(
-                    "SELECT company_id, column_id, value, status, updated_at FROM enrichment_values"
+                    "SELECT entity_id AS company_id, entity_id, entity_type, column_id, "
+                    "value, status, source_url, updated_at FROM enrichment_values"
                 )
                 raw_vals = [dict(r) for r in await vcur.fetchall()]
 
@@ -9758,9 +9920,8 @@ async def run_enrichment_route(request: Request):
         enriched_cells = 0
         ask_fn = getattr(brain, "complete", None) or getattr(brain, "ask", None) or getattr(brain, "think", None)
         if callable(ask_fn) and companies:
-            db_path = _db_path()
-            async with storage.connect(str(db_path)) as db:
-                await _ensure_enrichment_tables(db)
+            set_val_fn = getattr(state, "set_enrichment_value", None)
+            if callable(set_val_fn):
                 for comp in companies:
                     for col in columns:
                         prompt = (
@@ -9774,15 +9935,40 @@ async def run_enrichment_route(request: Request):
                         if inspect.isawaitable(ans):
                             ans = await ans
                         val_str = (ans.get("text") if isinstance(ans, dict) else str(ans or "")).strip()[:500]
-                        await db.execute(
-                            "INSERT INTO enrichment_values (company_id, column_id, value, status, updated_at) "
-                            "VALUES (?, ?, ?, 'done', datetime('now')) "
-                            "ON CONFLICT(company_id, column_id) DO UPDATE SET "
-                            "value = excluded.value, status = 'done', updated_at = datetime('now')",
-                            (str(comp["id"]), str(col["id"]), val_str),
+                        await set_val_fn(
+                            column_id=str(col["id"]),
+                            entity_type="company",
+                            entity_id=str(comp["id"]),
+                            value=val_str,
+                            status="completed",
                         )
                         enriched_cells += 1
-                await db.commit()
+            else:
+                db_path = _db_path()
+                async with storage.connect(str(db_path)) as db:
+                    await _ensure_enrichment_tables(db)
+                    for comp in companies:
+                        for col in columns:
+                            prompt = (
+                                f"Company: {comp.get('name') or ''} ({comp.get('domain') or ''})\n"
+                                f"Industry: {comp.get('industry') or ''} | Location: {comp.get('location') or ''}\n"
+                                f"Description: {comp.get('description') or ''}\n\n"
+                                f"Task: {col['prompt']}\n"
+                                "Return a concise factual answer (max 25 words)."
+                            )
+                            ans = ask_fn(prompt)
+                            if inspect.isawaitable(ans):
+                                ans = await ans
+                            val_str = (ans.get("text") if isinstance(ans, dict) else str(ans or "")).strip()[:500]
+                            await db.execute(
+                                "INSERT INTO enrichment_values (id, column_id, entity_type, entity_id, value, status, updated_at) "
+                                "VALUES (?, ?, 'company', ?, ?, 'completed', CURRENT_TIMESTAMP) "
+                                "ON CONFLICT(column_id, entity_id) DO UPDATE SET "
+                                "value = excluded.value, status = 'completed', updated_at = CURRENT_TIMESTAMP",
+                                (uuid.uuid4().hex[:16], str(col["id"]), str(comp["id"]), val_str),
+                            )
+                            enriched_cells += 1
+                    await db.commit()
 
         return {"success": True, "enriched_cells": enriched_cells, "companies": len(companies)}
     except Exception as exc:

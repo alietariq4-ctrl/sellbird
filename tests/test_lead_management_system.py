@@ -160,8 +160,17 @@ def test_lms_notes_tasks_lists_timeline_grade_and_merge(lms_client):
     lst = client.post("/api/lms/lists", json={"name": "Q4 VIP Accounts"})
     assert lst.status_code == 200
     lid = lst.json()["list"]["id"]
+    upd_lst = client.patch(f"/api/lms/lists/{lid}", json={"name": "Q4 Enterprise VIP", "color": "#4f46e5"})
+    assert upd_lst.status_code == 200 and upd_lst.json()["list"]["name"] == "Q4 Enterprise VIP"
     mem = client.post(f"/api/lms/lists/{lid}/members", json={"prospect_ids": [p1], "action": "add"})
     assert mem.status_code == 200 and mem.json()["count"] == 1
+    members_res = client.get(f"/api/lms/lists/{lid}/members")
+    assert members_res.status_code == 200 and len(members_res.json()["items"]) == 1
+    assert client.post("/api/lms/lists/nonexistent-list-id/members", json={"prospect_ids": [p1]}).status_code == 404
+    bulk_stage = client.post("/api/prospects/bulk", json={"ids": [p1], "action": "status", "status": "interested"})
+    assert bulk_stage.status_code == 200 and bulk_stage.json()["count"] == 1
+    bulk_owner = client.post("/api/prospects/bulk", json={"ids": [p1], "action": "owner", "owner": "Ali"})
+    assert bulk_owner.status_code == 200 and bulk_owner.json()["count"] == 1
 
     search_res = client.get(f"/api/apollo/search?list_id={lid}&lead_quality=A")
     assert search_res.status_code == 200

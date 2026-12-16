@@ -128,12 +128,9 @@ class LeadManager:
         async with self._connect() as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
-                "SELECT id, status, email_status, score, deal_value, lead_quality, "
-                "LOWER(TRIM(COALESCE(email,''))) AS norm_email, "
-                "LOWER(TRIM(COALESCE(first_name,''))) AS fn, "
-                "LOWER(TRIM(COALESCE(last_name,''))) AS ln, "
-                "LOWER(TRIM(COALESCE(company,''))) AS co "
-                "FROM prospects"
+                "SELECT id, first_name, last_name, company, status, email_status, score, deal_value, lead_quality, "
+                "email, created_at "
+                "FROM prospects ORDER BY score DESC, created_at ASC"
             ) as cur:
                 prospects = [dict(r) for r in await cur.fetchall()]
 
@@ -180,7 +177,7 @@ class LeadManager:
                 if due and due < today_str:
                     overdue_tasks += 1
 
-        dups = await self.find_duplicates()
+        dups = await self.find_duplicates(_prospect_rows=prospects)
         return {
             "total_leads": len(prospects),
             "verified_leads": verified,
@@ -222,15 +219,18 @@ class LeadManager:
 
             grades = {"A": 0, "B": 0, "C": 0, "D": 0}
             now = _utcnow().isoformat()
+            updates = []
             for r in rows:
                 comp = comp_map.get(r.get("company_id") or "")
                 res = compute_lead_grade(r, comp)
                 sen = res["inferred_seniority"] if not (r.get("seniority") or "").strip() else r.get("seniority")
-                await db.execute(
-                    "UPDATE prospects SET score = ?, lead_quality = ?, seniority = ?, updated_at = ? WHERE id = ?",
-                    (res["score"], res["grade"], sen or "", now, r["id"]),
-                )
+                updates.append((res["score"], res["grade"], sen or "", now, r["id"]))
                 grades[res["grade"]] += 1
+            if updates:
+                await db.executemany(
+                    "UPDATE prospects SET score = ?, lead_quality = ?, seniority = ?, updated_at = ? WHERE id = ?",
+                    updates,
+                )
             await db.commit()
 
         await self.state.log_action(
@@ -470,15 +470,77 @@ class LeadManager:
             await db.commit()
             return cur.rowcount > 0
 
+    async def update_list(
+        self,
+        list_id: str,
+        *,
+        name: str | None = None,
+        description: str | None = None,
+        color: str | None = None,
+    ) -> dict[str, Any] | None:
+        await self.init()
+        sets: list[str] = []
+        params: list[Any] = []
+        if name is not None:
+            clean = str(name).strip()
+            if not clean:
+                raise ValueError("List name cannot be empty.")
+            sets.append("name = ?")
+            params.append(clean[:80])
+        if description is not None:
+            sets.append("description = ?")
+            params.append(str(description).strip()[:400])
+        if color is not None:
+            col = str(color).strip()
+            if col.startswith("#") and len(col) in (4, 7, 9):
+                sets.append("color = ?")
+                params.append(col)
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            if sets:
+                cur = await db.execute(
+                    f"UPDATE lead_lists SET {', '.join(sets)} WHERE id = ?",
+                    (*params, list_id),
+                )
+                await db.commit()
+                if cur.rowcount == 0:
+                    return None
+            async with db.execute(
+                "SELECT l.*, COUNT(m.prospect_id) AS member_count "
+                "FROM lead_lists l LEFT JOIN lead_list_members m ON m.list_id = l.id "
+                "WHERE l.id = ? GROUP BY l.id",
+                (list_id,),
+            ) as gcur:
+                row = await gcur.fetchone()
+                return dict(row) if row else None
+
+    async def get_list_members(self, list_id: str) -> list[dict[str, Any]] | None:
+        await self.init()
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute("SELECT 1 FROM lead_lists WHERE id = ?", (list_id,)) as chk:
+                if not await chk.fetchone():
+                    return None
+            async with db.execute(
+                "SELECT p.*, m.added_at AS list_added_at FROM prospects p "
+                "INNER JOIN lead_list_members m ON m.prospect_id = p.id "
+                "WHERE m.list_id = ? ORDER BY p.score DESC, m.added_at DESC",
+                (list_id,),
+            ) as cur:
+                return [dict(r) for r in await cur.fetchall()]
+
     async def set_list_members(
         self, list_id: str, prospect_ids: list[str], *, action: str = "add"
     ) -> int:
         await self.init()
-        ids = [str(x).strip() for x in prospect_ids if str(x).strip()]
-        if not ids:
-            return 0
-        now = _utcnow().isoformat()
+        ids = list(dict.fromkeys(str(x).strip() for x in prospect_ids if str(x).strip()))
         async with self._connect() as db:
+            async with db.execute("SELECT 1 FROM lead_lists WHERE id = ?", (list_id,)) as chk:
+                if not await chk.fetchone():
+                    return -1
+            if not ids:
+                return 0
+            now = _utcnow().isoformat()
             if action == "remove":
                 marks = ",".join("?" for _ in ids)
                 cur = await db.execute(
@@ -487,15 +549,13 @@ class LeadManager:
                 )
                 await db.commit()
                 return cur.rowcount
-            added = 0
-            for pid in ids:
-                cur = await db.execute(
-                    "INSERT OR IGNORE INTO lead_list_members (list_id, prospect_id, added_at) VALUES (?, ?, ?)",
-                    (list_id, pid, now),
-                )
-                added += cur.rowcount
+            before = db.total_changes
+            await db.executemany(
+                "INSERT OR IGNORE INTO lead_list_members (list_id, prospect_id, added_at) VALUES (?, ?, ?)",
+                [(list_id, pid, now) for pid in ids],
+            )
             await db.commit()
-            return added
+            return db.total_changes - before
 
     async def get_prospect_lists(self, prospect_id: str) -> list[dict[str, Any]]:
         await self.init()
@@ -587,15 +647,18 @@ class LeadManager:
 
     # ── Duplicate Lead Detection & Safe Merge ──
 
-    async def find_duplicates(self) -> list[dict[str, Any]]:
-        await self.init()
-        async with self._connect() as db:
-            db.row_factory = aiosqlite.Row
-            async with db.execute(
-                "SELECT id, first_name, last_name, email, title, company, phone, linkedin_url, "
-                "score, status, email_status, deal_value, created_at FROM prospects ORDER BY score DESC, created_at ASC"
-            ) as cur:
-                rows = [dict(r) for r in await cur.fetchall()]
+    async def find_duplicates(self, _prospect_rows: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+        if _prospect_rows is not None:
+            rows = _prospect_rows
+        else:
+            await self.init()
+            async with self._connect() as db:
+                db.row_factory = aiosqlite.Row
+                async with db.execute(
+                    "SELECT id, first_name, last_name, email, title, company, phone, linkedin_url, "
+                    "score, status, email_status, deal_value, created_at FROM prospects ORDER BY score DESC, created_at ASC"
+                ) as cur:
+                    rows = [dict(r) for r in await cur.fetchall()]
 
         clusters: list[dict[str, Any]] = []
         seen_ids: set[str] = set()
@@ -677,11 +740,27 @@ class LeadManager:
             await db.execute(f"UPDATE prospects SET {set_sql} WHERE id = ?", (*updates.values(), pid))
 
             # Reassign child records cleanly (deduplicating tables with UNIQUE constraints first)
-            for tbl in ("lead_notes", "lead_tasks", "conversations"):
+            for tbl in ("lead_notes", "lead_tasks", "conversations", "observations"):
                 await db.execute(
                     f"UPDATE {tbl} SET prospect_id = ? WHERE prospect_id IN ({marks})",
                     [pid, *secondaries],
                 )
+            await db.execute(
+                f"UPDATE feedback SET entity_id = ? WHERE entity_type = 'contact' AND entity_id IN ({marks})",
+                [pid, *secondaries],
+            )
+            # Reassign prospect-scoped enrichment_values while preserving uq_enrichment_values_col_entity
+            await db.execute(
+                f"DELETE FROM enrichment_values "
+                f"WHERE entity_type = 'prospect' AND entity_id IN ({marks}) "
+                f"AND column_id IN (SELECT column_id FROM enrichment_values WHERE entity_id = ?)",
+                [*secondaries, pid],
+            )
+            await db.execute(
+                f"UPDATE enrichment_values SET entity_id = ? "
+                f"WHERE entity_type = 'prospect' AND entity_id IN ({marks})",
+                [pid, *secondaries],
+            )
 
             # outbox has uq_outbox_campaign_step on (campaign_id, prospect_id, step) for sequence rows
             all_ids = [pid, *secondaries]
@@ -763,6 +842,29 @@ class LeadManager:
                 f"DELETE FROM prospects WHERE id IN ({marks})",
                 secondaries,
             )
+            await self._sync_next_follow_up(db, pid)
+            async with db.execute("SELECT * FROM prospects WHERE id = ?", (pid,)) as pcur:
+                merged_row = await pcur.fetchone()
+            if merged_row:
+                m_dict = dict(merged_row)
+                comp_dict = None
+                if m_dict.get("company_id"):
+                    async with db.execute(
+                        "SELECT * FROM companies WHERE id = ?", (m_dict["company_id"],)
+                    ) as ccur2:
+                        crow2 = await ccur2.fetchone()
+                        if crow2:
+                            comp_dict = dict(crow2)
+                grade_res = compute_lead_grade(m_dict, comp_dict)
+                await db.execute(
+                    "UPDATE prospects SET score = ?, lead_quality = ?, updated_at = ? WHERE id = ?",
+                    (
+                        max(int(m_dict.get("score") or 0), grade_res["score"]),
+                        grade_res["grade"],
+                        _utcnow().isoformat(),
+                        pid,
+                    ),
+                )
             await db.commit()
 
         await self.state.log_action(

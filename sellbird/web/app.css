@@ -1316,11 +1316,16 @@ select.form-input, select.form-input option { background-color: var(--surface-so
 }
 
 .toast-stack {
-  position: fixed; bottom: var(--sp-5); right: var(--sp-5); z-index: 60;
+  position: fixed; bottom: var(--sp-5); right: var(--sp-5); z-index: 1200;
   display: flex; flex-direction: column-reverse; gap: 8px;
   max-width: min(400px, calc(100vw - 2 * var(--sp-5)));
   pointer-events: none;
 }
+.toast-stack[popover] {
+  inset: auto var(--sp-5) var(--sp-5) auto;
+  margin: 0; border: none; padding: 0; background: transparent; overflow: visible;
+}
+.toast-stack[popover]:not(:popover-open) { display: flex; }
 .toast {
   pointer-events: auto;
   display: flex; align-items: center; gap: 8px;
@@ -1345,6 +1350,13 @@ select.form-input, select.form-input option { background-color: var(--surface-so
 /* Lock screen */
 #lock-screen { background: var(--bg); }
 #lock-screen .card { border: none; box-shadow: var(--shadow-pop); }
+
+/* Read-only viewer mode affordance */
+body[data-can-edit="0"] .viewer-edit-only,
+body[data-can-edit="0"] .contacts-bulk-bar button:not([onclick*="export"]) {
+  opacity: 0.45;
+  pointer-events: none;
+}
 
 /* ── Small screens: the sidebar becomes a top bar ────────────── */
 
@@ -1372,7 +1384,7 @@ select.form-input, select.form-input option { background-color: var(--surface-so
   }
   .app.mobile-nav-open nav { display: flex; }
   .nav-group { flex-direction: column; gap: 4px; }
-  .nav-group.collapsed .nav-items { display: flex; }
+  .nav-group.collapsed .nav-items { display: none; }
   .nav-items { flex-direction: column; gap: 2px; }
   .nav-group-toggle { display: flex; height: 22px; }
   .nav-label { display: inline; }
@@ -1384,7 +1396,8 @@ select.form-input, select.form-input option { background-color: var(--surface-so
     gap: var(--sp-2); border-top: none; padding: 0; background: transparent;
   }
   .sidebar-foot .foot-meta { display: none; }
-  .sidebar-foot .cloud-user-bar { display: none !important; }
+  .sidebar-foot .cloud-user-bar { padding: 4px 6px; margin-bottom: 0; gap: 6px; border: none; background: transparent; }
+  .sidebar-foot .cloud-user-meta { display: none; }
   .ascii-telemetry { display: none; }
   main.content { grid-column: 1; padding: 0 0 80px; }
   .app-topbar { position: static; padding: 8px 16px; min-height: auto; }

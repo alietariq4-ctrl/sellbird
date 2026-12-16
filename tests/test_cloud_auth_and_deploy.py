@@ -500,6 +500,39 @@ def test_cloud_rbac_viewer_member_and_user_patch(cloud_client, monkeypatch):
     del_self = client.delete(f"/api/auth/users/{admin_id}", headers=admin_hdr)
     assert del_self.status_code == 400
 
+    # Self-service profile name update + active sessions + RBAC matrix refinements
+    prof = client.patch("/api/auth/me", json={"name": "Sales Rep Updated"}, headers=mem_hdr)
+    assert prof.status_code == 200 and prof.json()["user"]["name"] == "Sales Rep Updated"
+
+    # Read-only model discovery is permitted for members, while workspace offer/company mutations stay admin-only
+    assert client.post("/api/brain/models", json={}, headers=mem_hdr).status_code != 403
+    assert client.post("/api/offer", json={"entry": "Free audit"}, headers=mem_hdr).status_code == 403
+    assert client.post("/api/company", json={"section": "offer", "fields": {"entry": "X"}}, headers=mem_hdr).status_code == 403
+
+    # Session listing and revoking other sessions
+    mem_login2 = client.post(
+        "/api/auth/login",
+        json={"email": "rep@inspiretechnology.org", "password": "MemberPass123!"},
+        headers={"Origin": HTTPS_ORIGIN, "User-Agent": "SecondDevice/1.0"},
+    )
+    assert mem_login2.status_code == 200
+    mem_hdr2 = {"Authorization": f"Bearer {mem_login2.json()['token']}", "Origin": HTTPS_ORIGIN}
+    sessions = client.get("/api/auth/sessions", headers=mem_hdr2).json()["sessions"]
+    assert len(sessions) >= 2 and any(s["is_current"] for s in sessions)
+    rev = client.delete("/api/auth/sessions/others", headers=mem_hdr2)
+    assert rev.status_code == 200 and rev.json()["revoked"] >= 1
+    assert client.get("/api/auth/me", headers=mem_hdr).status_code == 401
+    assert client.get("/api/auth/me", headers=mem_hdr2).status_code == 200
+
+    # Wrong current password returns 403 without killing current session
+    bad_pw = client.post(
+        "/api/auth/change-password",
+        json={"current_password": "WrongPassword!", "new_password": "AnotherPassword123!"},
+        headers=mem_hdr2,
+    )
+    assert bad_pw.status_code == 403
+    assert client.get("/api/auth/me", headers=mem_hdr2).status_code == 200
+
 
 def test_cloud_vault_fallback_and_ssrf_guards(cloud_client, monkeypatch):
     from types import SimpleNamespace

@@ -37,6 +37,7 @@ SESSION_COOKIE_NAME = "leadgen_session"
 SESSION_TTL_DAYS = 14
 _EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
 _AUTH_MAX_ATTEMPTS = 10
+_AUTH_IP_MAX_ATTEMPTS = 30
 _AUTH_WINDOW_SECONDS = 300
 
 # CSP allowing same-origin HTML forms (login/register) while staying locked to 'self'.
@@ -52,6 +53,17 @@ CLOUD_SECURITY_HEADERS = [
 ]
 
 _auth_attempts: dict[tuple[str, str], list[float]] = defaultdict(list)
+_AUTH_TABLES_READY: dict[str, tuple[int, int]] = {}
+
+
+def _auth_db_sig(db_path: Path) -> tuple[str, tuple[int, int]] | None:
+    try:
+        st = db_path.stat()
+        if st.st_size > 0:
+            return str(db_path.resolve()), (st.st_dev, st.st_ino)
+    except OSError:
+        pass
+    return None
 
 
 def _utc_now() -> datetime:
@@ -116,7 +128,9 @@ def _allow_signup_flag() -> bool:
 
 def _check_rate_limit(client_ip: str, email: str) -> bool:
     """Return True if request is within threshold, False if rate-limited."""
-    key = (client_ip or "unknown", email or "")
+    ip = client_ip or "unknown"
+    key = (ip, email or "")
+    ip_key = (ip, "__ip_all__")
     now = time.monotonic()
     cutoff = now - _AUTH_WINDOW_SECONDS
     if len(_auth_attempts) > 500:
@@ -128,12 +142,19 @@ def _check_rate_limit(client_ip: str, email: str) -> bool:
         _auth_attempts[key] = recent
     else:
         _auth_attempts.pop(key, None)
-    return len(recent) < _AUTH_MAX_ATTEMPTS
+    ip_recent = [t for t in _auth_attempts.get(ip_key, []) if t >= cutoff]
+    if ip_recent:
+        _auth_attempts[ip_key] = ip_recent
+    else:
+        _auth_attempts.pop(ip_key, None)
+    return len(recent) < _AUTH_MAX_ATTEMPTS and len(ip_recent) < _AUTH_IP_MAX_ATTEMPTS
 
 
 def _record_failed_attempt(client_ip: str, email: str) -> None:
-    key = (client_ip or "unknown", email or "")
-    _auth_attempts[key].append(time.monotonic())
+    ip = client_ip or "unknown"
+    now = time.monotonic()
+    _auth_attempts[(ip, email or "")].append(now)
+    _auth_attempts[(ip, "__ip_all__")].append(now)
 
 
 def _clear_failed_attempts(client_ip: str, email: str) -> None:
@@ -233,9 +254,18 @@ def _dict_row_factory():
 async def count_users(db_path: Path) -> int:
     if not db_path.exists():
         return 0
+    sig_info = _auth_db_sig(db_path)
     async with storage.connect(str(db_path)) as db:
-        await ensure_auth_tables(db)
-        cur = await db.execute("SELECT COUNT(*) FROM auth_users")
+        if not sig_info or _AUTH_TABLES_READY.get(sig_info[0]) != sig_info[1]:
+            await ensure_auth_tables(db)
+            sig_info = _auth_db_sig(db_path)
+            if sig_info:
+                _AUTH_TABLES_READY[sig_info[0]] = sig_info[1]
+        try:
+            cur = await db.execute("SELECT COUNT(*) FROM auth_users")
+        except Exception:
+            await ensure_auth_tables(db)
+            cur = await db.execute("SELECT COUNT(*) FROM auth_users")
         row = await cur.fetchone()
         return int(row[0]) if row else 0
 
@@ -357,19 +387,26 @@ async def resolve_session_token(db_path: Path, raw_token: str) -> dict[str, Any]
     if not tok or not auth.TOKEN_RE.fullmatch(tok) or not db_path.exists():
         return None
     token_hash = _hash_token(tok)
+    sig_info = _auth_db_sig(db_path)
     async with storage.connect(str(db_path)) as db:
         db.row_factory = _dict_row_factory()
-        await ensure_auth_tables(db)
-        cur = await db.execute(
-            """
+        if not sig_info or _AUTH_TABLES_READY.get(sig_info[0]) != sig_info[1]:
+            await ensure_auth_tables(db)
+            sig_info = _auth_db_sig(db_path)
+            if sig_info:
+                _AUTH_TABLES_READY[sig_info[0]] = sig_info[1]
+        query = """
             SELECT u.*, s.expires_at, s.revoked_at
             FROM auth_sessions s
             JOIN auth_users u ON u.id = s.user_id
             WHERE s.token_hash = ?
             LIMIT 1
-            """,
-            (token_hash,),
-        )
+            """
+        try:
+            cur = await db.execute(query, (token_hash,))
+        except Exception:
+            await ensure_auth_tables(db)
+            cur = await db.execute(query, (token_hash,))
         row = await cur.fetchone()
         if not row or row["revoked_at"] or not row["is_active"]:
             return None
@@ -493,8 +530,14 @@ def _rbac_denial(user: dict[str, Any] | None, method: str, path: str) -> tuple[s
     if role == "admin":
         return None
 
-    # Everyone signed in can read their own session state and manage their own password/logout.
-    if path in ("/api/auth/me", "/api/auth/change-password", "/api/auth/logout", "/api/auth/exchange"):
+    # Everyone signed in can read/update their own profile, sessions, password, and logout.
+    if path in (
+        "/api/auth/me",
+        "/api/auth/change-password",
+        "/api/auth/logout",
+        "/api/auth/exchange",
+        "/api/auth/sessions",
+    ) or path.startswith("/api/auth/sessions/"):
         return None
     if path == "/api/auth/users" or path.startswith("/api/auth/users/"):
         return ("admin_required", "Administrator access required to manage workspace team members.")
@@ -507,8 +550,8 @@ def _rbac_denial(user: dict[str, Any] | None, method: str, path: str) -> tuple[s
             return ("forbidden", "Read-only viewer accounts cannot modify workspace records or run actions.")
         return None
 
-    # Member role: workspace operator; restrict sensitive infra/credential/daemon mutations to admins.
-    if not is_write:
+    # Member role: workspace operator; restrict sensitive infra/credential/config mutations to admins.
+    if not is_write or path == "/api/brain/models":
         return None
     admin_write_paths = (
         "/api/sending-mode",
@@ -518,6 +561,15 @@ def _rbac_denial(user: dict[str, Any] | None, method: str, path: str) -> tuple[s
         "/api/settings/test-reacher",
         "/api/settings/test-searxng",
         "/api/settings/test-lead-api",
+        "/api/settings/test-instantly",
+        "/api/settings/test-smtp",
+        "/api/trulyinbox/connect",
+        "/api/trulyinbox/other",
+        "/api/company",
+        "/api/company/research",
+        "/api/company/from-brief",
+        "/api/offer",
+        "/api/offer/propose",
         "/api/integrations/test",
         "/api/outbox/test-send",
     )
@@ -945,11 +997,111 @@ def build_cloud_router(
             return JSONResponse({"success": False, "message": "Session user unavailable."}, status_code=401)
         return {"success": True, "user": user, "permissions": _role_permissions(user)}
 
+    @router.patch("/api/auth/me")
+    async def auth_update_me(request: Request):
+        user = getattr(request.state, "user", None)
+        if not user:
+            return JSONResponse({"success": False, "message": "Session user unavailable."}, status_code=401)
+        try:
+            body = await request.json()
+        except Exception:
+            return JSONResponse({"success": False, "message": "Invalid JSON body."}, status_code=400)
+        if not isinstance(body, dict):
+            return JSONResponse({"success": False, "message": "Request body must be an object."}, status_code=400)
+        new_name = str(body.get("name") or "").strip()[:80]
+        if not new_name:
+            return JSONResponse({"success": False, "message": "Display name is required."}, status_code=400)
+        db_path = db_path_getter()
+        async with storage.connect(str(db_path)) as db:
+            db.row_factory = _dict_row_factory()
+            await ensure_auth_tables(db)
+            await db.execute("UPDATE auth_users SET name = ? WHERE id = ?", (new_name, user["id"]))
+            await db.commit()
+            cur = await db.execute(
+                "SELECT id, email, name, role, is_active, created_at, last_login_at FROM auth_users WHERE id = ?",
+                (user["id"],),
+            )
+            updated = await cur.fetchone()
+        if not updated:
+            return JSONResponse({"success": False, "message": "User not found."}, status_code=404)
+        pub = _public_user(updated)
+        return {"success": True, "user": pub, "permissions": _role_permissions(pub)}
+
+    @router.get("/api/auth/sessions")
+    async def auth_list_sessions(request: Request):
+        user = getattr(request.state, "user", None)
+        if not user:
+            return JSONResponse({"success": False, "message": "Session user unavailable."}, status_code=401)
+        cur_tok = getattr(request.state, "session_token", "") or ""
+        cur_hash = _hash_token(cur_tok) if cur_tok else ""
+        now_iso = _iso_utc()
+        db_path = db_path_getter()
+        if not db_path.exists():
+            return {"sessions": []}
+        async with storage.connect(str(db_path)) as db:
+            db.row_factory = _dict_row_factory()
+            await ensure_auth_tables(db)
+            cur = await db.execute(
+                "SELECT id, token_hash, user_agent, created_at, expires_at "
+                "FROM auth_sessions WHERE user_id = ? AND revoked_at = '' AND expires_at > ? "
+                "ORDER BY created_at DESC LIMIT 50",
+                (user["id"], now_iso),
+            )
+            rows = await cur.fetchall()
+        return {
+            "sessions": [
+                {
+                    "id": str(r["id"]),
+                    "user_agent": str(r["user_agent"] or ""),
+                    "created_at": str(r["created_at"] or ""),
+                    "expires_at": str(r["expires_at"] or ""),
+                    "is_current": bool(cur_hash and str(r["token_hash"]) == cur_hash),
+                }
+                for r in rows
+            ]
+        }
+
+    @router.delete("/api/auth/sessions/{session_id}")
+    async def auth_revoke_session(session_id: str, request: Request):
+        user = getattr(request.state, "user", None)
+        if not user:
+            return JSONResponse({"success": False, "message": "Session user unavailable."}, status_code=401)
+        cur_tok = getattr(request.state, "session_token", "") or ""
+        cur_hash = _hash_token(cur_tok) if cur_tok else ""
+        db_path = db_path_getter()
+        if not db_path.exists():
+            return JSONResponse({"success": False, "message": "Session not found."}, status_code=404)
+        async with storage.connect(str(db_path)) as db:
+            await ensure_auth_tables(db)
+            if session_id == "others":
+                cur = await db.execute(
+                    "UPDATE auth_sessions SET revoked_at = ? "
+                    "WHERE user_id = ? AND revoked_at = '' AND token_hash != ?",
+                    (_iso_utc(), user["id"], cur_hash),
+                )
+                await db.commit()
+                return {"success": True, "revoked": int(cur.rowcount or 0)}
+            cur = await db.execute(
+                "UPDATE auth_sessions SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at = ''",
+                (_iso_utc(), session_id, user["id"]),
+            )
+            await db.commit()
+            if cur.rowcount == 0:
+                return JSONResponse({"success": False, "message": "Session not found."}, status_code=404)
+        return {"success": True, "revoked": 1}
+
     @router.post("/api/auth/change-password")
     async def auth_change_password(request: Request):
         user = getattr(request.state, "user", None)
         if not user:
             return JSONResponse({"success": False, "message": "Sign in with an account first."}, status_code=401)
+        ip = _client_ip(request)
+        if not _check_rate_limit(ip, user["email"]):
+            return JSONResponse(
+                {"success": False, "message": "Too many failed password checks. Wait 5 minutes."},
+                status_code=429,
+                headers={"Retry-After": "300"},
+            )
         try:
             body = await request.json()
         except Exception:
@@ -961,7 +1113,9 @@ def build_cloud_router(
         db_path = db_path_getter()
         verified = await authenticate_user(db_path, email=user["email"], password=current_pw)
         if not verified:
+            _record_failed_attempt(ip, user["email"])
             return JSONResponse({"success": False, "message": "Current password is incorrect."}, status_code=403)
+        _clear_failed_attempts(ip, user["email"])
         async with storage.connect(str(db_path)) as db:
             await ensure_auth_tables(db)
             await db.execute(

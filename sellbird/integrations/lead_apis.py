@@ -39,6 +39,7 @@ async def test_lead_api(
     api_key: str = "",
     *,
     env_map: dict[str, str] | None = None,
+    allow_env_fallback: bool = True,
 ) -> dict:
     """Validate an API key against its live endpoint with clear, secret-safe diagnostics."""
     svc = (service or "").strip().lower()
@@ -49,7 +50,7 @@ async def test_lead_api(
     key = (
         (api_key or "").strip()
         or str((env_map or {}).get(env_var) or "").strip()
-        or str(os.getenv(env_var) or "").strip()
+        or (str(os.getenv(env_var) or "").strip() if allow_env_fallback else "")
     )
     if not key:
         return {

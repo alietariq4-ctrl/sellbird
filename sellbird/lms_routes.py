@@ -48,6 +48,13 @@ class LeadListCreate(BaseModel):
     color: str = "#0d9488"
 
 
+class LeadListUpdate(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    description: str | None = None
+    color: str | None = None
+
+
 class LeadListMembersRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
     prospect_ids: list[str] = Field(default_factory=list)
@@ -183,6 +190,31 @@ async def lms_create_list(body: LeadListCreate):
         return JSONResponse({"success": False, "message": str(exc)}, status_code=400)
 
 
+@router.patch("/lists/{list_id}")
+async def lms_update_list(list_id: str, body: LeadListUpdate):
+    try:
+        updated = await _manager().update_list(
+            list_id, name=body.name, description=body.description, color=body.color,
+        )
+    except ValueError as exc:
+        return JSONResponse({"success": False, "message": str(exc)}, status_code=400)
+    except Exception as exc:
+        if "UNIQUE" in str(exc).upper():
+            return JSONResponse({"success": False, "message": "A list with that name already exists."}, status_code=409)
+        return JSONResponse({"success": False, "message": str(exc)}, status_code=400)
+    if not updated:
+        return JSONResponse({"success": False, "message": "List not found."}, status_code=404)
+    return {"success": True, "list": updated}
+
+
+@router.get("/lists/{list_id}/members")
+async def lms_get_list_members(list_id: str):
+    items = await _manager().get_list_members(list_id)
+    if items is None:
+        return JSONResponse({"success": False, "message": "List not found."}, status_code=404)
+    return {"success": True, "items": items, "total": len(items)}
+
+
 @router.delete("/lists/{list_id}")
 async def lms_delete_list(list_id: str):
     ok = await _manager().delete_list(list_id)
@@ -195,6 +227,8 @@ async def lms_delete_list(list_id: str):
 async def lms_update_list_members(list_id: str, body: LeadListMembersRequest):
     act = "remove" if str(body.action or "").strip().lower() == "remove" else "add"
     cnt = await _manager().set_list_members(list_id, body.prospect_ids, action=act)
+    if cnt < 0:
+        return JSONResponse({"success": False, "message": "List not found."}, status_code=404)
     return {"success": True, "count": cnt, "action": act}
 
 

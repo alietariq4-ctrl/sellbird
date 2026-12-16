@@ -27,15 +27,23 @@ import secrets as _py_secrets
 from collections.abc import Mapping
 from pathlib import Path
 
-import keyring
-import keyring.errors
-
 from sellbird.workspace_home import current_home
 
 SERVICE = "sellbird"
 
 _REF = re.compile(r"^[a-z0-9:_-]{1,128}$")
-_KEYRING_ERRORS = (keyring.errors.KeyringError,)
+_KEYRING_MOD = None
+
+
+def _keyring():
+    """Lazy-load keyring only when an OS keychain operation actually runs."""
+    global _KEYRING_MOD
+    if _KEYRING_MOD is None:
+        import keyring
+        import keyring.errors
+
+        _KEYRING_MOD = (keyring, keyring.errors)
+    return _KEYRING_MOD
 
 
 class SecretStoreUnavailable(Exception):
@@ -200,7 +208,7 @@ class SecretStore:
             return home.secret_backend
         if home.hosted:
             raise SecretStoreUnavailable(hosted=True)
-        return keyring  # the module itself has get/set_password
+        return _keyring()[0]  # the module itself has get/set_password
 
     @property
     def _env(self) -> Mapping[str, str]:
@@ -210,9 +218,10 @@ class SecretStore:
 
     def get(self, ref: str, env_var: str | None = None) -> str | None:
         _check_ref(ref)
+        _, kr_err = _keyring()
         try:
             value = self._backend.get_password(SERVICE, ref)
-        except (SecretStoreUnavailable, *_KEYRING_ERRORS):
+        except (SecretStoreUnavailable, kr_err.KeyringError):
             value = None
         if not value and self._explicit_backend is None and current_home().secret_backend is None:
             vault = _cloud_vault_fallback()
@@ -226,10 +235,11 @@ class SecretStore:
 
     def set(self, ref: str, value: str) -> None:
         _check_ref(ref)
+        _, kr_err = _keyring()
         backend = self._backend
         try:
             backend.set_password(SERVICE, ref, value)
-        except (keyring.errors.NoKeyringError, keyring.errors.InitError):
+        except (kr_err.NoKeyringError, kr_err.InitError):
             if self._explicit_backend is None and current_home().secret_backend is None and not current_home().hosted:
                 vault = _cloud_vault_fallback()
                 if vault is not None:
@@ -237,13 +247,14 @@ class SecretStore:
                     return
             # `from None`: the traceback never carries the value around.
             raise SecretStoreUnavailable(hosted=current_home().hosted) from None
-        except keyring.errors.KeyringError:
+        except kr_err.KeyringError:
             raise SecretStoreLocked() from None
 
     def available(self) -> bool:
+        _, kr_err = _keyring()
         try:
             self._backend.get_password(SERVICE, "probe")
-        except (SecretStoreUnavailable, *_KEYRING_ERRORS):
+        except (SecretStoreUnavailable, kr_err.KeyringError):
             return False
         return True
 

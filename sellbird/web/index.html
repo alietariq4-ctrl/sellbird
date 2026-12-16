@@ -6,6 +6,13 @@
 <meta name="referrer" content="same-origin">
 <title>LeadGen</title>
 <meta name="description" content="LeadGen workspace for discovering leads, researching websites, managing approvals, and tracking inbox replies.">
+<meta name="theme-color" content="#0b0b0d">
+<script>
+try {
+  var _lt = localStorage.getItem('leadgen-theme') || localStorage.getItem('harvey-theme') || localStorage.getItem('leadgen-showcase-theme');
+  if (_lt === 'light' || _lt === 'dark') document.documentElement.setAttribute('data-theme', _lt);
+} catch (e) {}
+</script>
 <!-- First, so the token leaves the address bar before anything else runs. -->
 <script src="/static/auth.js"></script>
 <link rel="stylesheet" href="/static/app.css">
@@ -99,7 +106,10 @@
       </div>
       <div class="form-group">
         <label class="form-label" for="cloud-auth-password">Password</label>
-        <input type="password" class="form-input" id="cloud-auth-password" placeholder="Minimum 8 characters" autocomplete="current-password" required>
+        <div class="with-btn">
+          <input type="password" class="form-input" id="cloud-auth-password" placeholder="Minimum 8 characters" autocomplete="current-password" required>
+          <button type="button" class="btn btn-secondary" onclick="toggleVisibility('cloud-auth-password', this)" aria-pressed="false" aria-label="Show password">Show</button>
+        </div>
       </div>
       <button class="btn btn-primary cloud-auth-submit" id="cloud-auth-submit" type="submit">Sign in</button>
     </form>
@@ -1893,6 +1903,15 @@
           </div>
           <button type="button" class="btn btn-secondary btn-sm" onclick="logoutCloudSession()">Sign out</button>
         </div>
+        <form onsubmit="updateAccountProfile(event)" style="margin-bottom:16px">
+          <div class="form-row" style="align-items:flex-end">
+            <div class="form-group" style="flex:1;margin-bottom:0">
+              <label class="form-label" for="acc-display-name">Display name</label>
+              <input type="text" class="form-input" id="acc-display-name" maxlength="80" placeholder="Your name" required>
+            </div>
+            <button type="submit" class="btn btn-secondary btn-sm">Save Name</button>
+          </div>
+        </form>
         <form onsubmit="changeAccountPassword(event)">
           <div class="form-group">
             <label class="form-label" for="acc-cur-pw">Current password</label>
@@ -1906,6 +1925,13 @@
             <button type="submit" class="btn btn-primary btn-sm">Update Password</button>
           </div>
         </form>
+        <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--line)">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px">
+            <h3 style="margin:0;font-size:13px">Active Sessions</h3>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="revokeAccountSession('others')">Sign out other devices</button>
+          </div>
+          <div id="account-sessions-list"><p class="hint">Loading sessions…</p></div>
+        </div>
       </div>
 
       <div class="card settings-card" id="settings-team-card" style="display:none">
@@ -2095,7 +2121,7 @@
   <div class="cmdk-list" id="cmdk-list" role="listbox"></div>
 </dialog>
 
-<div id="toast-stack" class="toast-stack" aria-live="polite" aria-atomic="false"></div>
+<div id="toast-stack" class="toast-stack" popover="manual" aria-live="polite" aria-atomic="false"></div>
 <div id="ui-tooltip" class="ui-tooltip" role="tooltip" aria-hidden="true"></div>
 
 <script src="/static/app.js"></script>

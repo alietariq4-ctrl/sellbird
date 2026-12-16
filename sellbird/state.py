@@ -739,6 +739,19 @@ MIGRATIONS: list[str] = [
         FOREIGN KEY (prospect_id) REFERENCES prospects(id)
     );
     """,
+    # ── v27: Hot query & sorting indexes across contacts, companies, outbox, lists & observations ──
+    """
+    CREATE INDEX IF NOT EXISTS idx_lead_list_members_prospect ON lead_list_members(prospect_id, list_id);
+    CREATE INDEX IF NOT EXISTS idx_prospects_created ON prospects(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_prospects_score ON prospects(score DESC);
+    CREATE INDEX IF NOT EXISTS idx_prospects_quality_status ON prospects(lead_quality, email_status);
+    CREATE INDEX IF NOT EXISTS idx_companies_created ON companies(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_outbox_status_sent ON outbox(status, sent_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_outbox_status_updated ON outbox(status, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_outbox_conv_kind ON outbox(conversation_id, kind, status);
+    CREATE INDEX IF NOT EXISTS idx_observations_company_at ON observations(company_id, observed_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_observations_prospect_at ON observations(prospect_id, observed_at DESC);
+    """,
 ]
 
 BRAIN_PROVIDERS = ("claude", "codex", "openrouter")
@@ -770,6 +783,7 @@ _CONVERSATION_COLUMNS = frozenset({
 
 
 _INIT_LOCKS_BY_LOOP: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+_INIT_DONE_PATHS: dict[str, tuple[int, int, int]] = {}
 
 
 def _init_lock_for(key: str) -> asyncio.Lock:
@@ -876,16 +890,45 @@ class StateManager:
             or (self._sqlite_locator.startswith("file:") and "mode=memory" in self._sqlite_locator)
         )
         if not is_mem:
-            Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
+            db_file = Path(self.db_path)
+            db_file.parent.mkdir(parents=True, exist_ok=True)
             try:
-                lock_key = str(Path(self.db_path).resolve())
+                lock_key = str(db_file.resolve())
             except OSError:
                 lock_key = self._sqlite_locator
+            try:
+                st = db_file.stat()
+                sig = (len(MIGRATIONS), st.st_dev, st.st_ino)
+                if st.st_size > 0 and _INIT_DONE_PATHS.get(lock_key) == sig:
+                    return
+            except OSError:
+                pass
         else:
             lock_key = self._sqlite_locator
 
         async with _init_lock_for(lock_key):
+            if not is_mem:
+                try:
+                    st = Path(self.db_path).stat()
+                    sig = (len(MIGRATIONS), st.st_dev, st.st_ino)
+                    if st.st_size > 0 and _INIT_DONE_PATHS.get(lock_key) == sig:
+                        return
+                except OSError:
+                    pass
             async with self._connect() as db:
+                # Fast read-only version check avoids taking an exclusive write lock on every GET.
+                async with db.execute("PRAGMA user_version") as cursor:
+                    (version,) = await cursor.fetchone()
+                if version >= len(MIGRATIONS):
+                    if not is_mem:
+                        try:
+                            st = Path(self.db_path).stat()
+                            if st.st_size > 0:
+                                _INIT_DONE_PATHS[lock_key] = (len(MIGRATIONS), st.st_dev, st.st_ino)
+                        except OSError:
+                            pass
+                    return
+
                 if not is_mem:
                     # WAL is persistent in the DB file: readers (dashboard) never
                     # block the writer (agent) and vice versa.
@@ -906,6 +949,13 @@ class StateManager:
                                 await _ensure_enrichment_columns_v21(db)
                             await db.execute(f"PRAGMA user_version = {target}")
                     await db.commit()
+                    if not is_mem:
+                        try:
+                            st = Path(self.db_path).stat()
+                            if st.st_size > 0:
+                                _INIT_DONE_PATHS[lock_key] = (len(MIGRATIONS), st.st_dev, st.st_ino)
+                        except OSError:
+                            pass
                 except Exception:
                     await db.rollback()
                     raise
@@ -3687,7 +3737,7 @@ class StateManager:
         async with self._connect() as db:
             async with db.execute(
                 "SELECT COALESCE(SUM(cost_usd), 0) FROM usage_events "
-                "WHERE date(created_at) = date('now')"
+                "WHERE created_at >= date('now') AND created_at < date('now', '+1 day')"
             ) as cursor:
                 row = await cursor.fetchone()
                 return float((row[0] if row else 0.0) or 0.0)

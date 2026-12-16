@@ -18,6 +18,11 @@ function applyTheme(mode) {
   else root.setAttribute('data-theme', mode);
   document.querySelectorAll('[data-theme-opt]').forEach((b) =>
     b.setAttribute('aria-pressed', String(b.dataset.themeOpt === mode)));
+  const metaTheme = typeof document.querySelector === 'function' ? document.querySelector('meta[name="theme-color"]') : null;
+  if (metaTheme) {
+    const isLight = mode === 'light' || (mode === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches);
+    metaTheme.setAttribute('content', isLight ? '#ffffff' : '#0b0b0d');
+  }
 }
 
 function setTheme(mode) {
@@ -382,6 +387,12 @@ function emptyState(glyph, title, copy) {
 }
 
 function offlineState() {
+  const isCloud = (_cloudAuthState && _cloudAuthState.mode === 'cloud') ||
+    (typeof document !== 'undefined' && document.body && document.body.dataset && document.body.dataset.cloudMode === '1');
+  if (isCloud) {
+    return emptyState('&#9888;', 'Connection to LeadGen interrupted',
+      'The workspace server could not be reached right now. Check your connection and refresh this page.');
+  }
   return emptyState('&#9888;', 'Dashboard can\'t reach the server',
     'The dashboard process may have stopped. Restart it with <b>leadgen dashboard</b> and refresh this page.');
 }
@@ -591,10 +602,13 @@ function applyCloudUserUi(user, perms) {
   }
   if (accTab && user) accTab.style.display = '';
   if (typeof document !== 'undefined' && document.body && document.body.dataset) {
+    document.body.dataset.cloudMode = (_cloudAuthState && _cloudAuthState.mode === 'cloud') ? '1' : '0';
     document.body.dataset.cloudRole = role;
     document.body.dataset.canAdmin = canAdmin ? '1' : '0';
     document.body.dataset.canEdit = canEdit ? '1' : '0';
   }
+  const accNameEl = document.getElementById('acc-display-name');
+  if (accNameEl && user && user.name) accNameEl.value = user.name;
   const teamCard = document.getElementById('settings-team-card');
   if (teamCard && _cloudAuthState && _cloudAuthState.mode === 'cloud') {
     teamCard.style.display = canAdmin ? '' : 'none';
@@ -669,6 +683,11 @@ async function downloadCsv(path, filename, btn) {
 
 function showToast(msg, type = 'info') {
   const stack = document.getElementById('toast-stack') || document.body;
+  if (stack && typeof stack.showPopover === 'function') {
+    try {
+      if (typeof stack.matches !== 'function' || !stack.matches(':popover-open')) stack.showPopover();
+    } catch { /* ignore if disconnected or unsupported */ }
+  }
   const kind = type || 'info';
   const t = document.createElement('div');
   t.className = 'toast ' + kind;
@@ -970,10 +989,12 @@ function runCmdkIdx(idx) {
     inp.addEventListener('keydown', e => {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
+        if (!_cmdkFiltered.length) return;
         _cmdkActiveIdx = Math.min(_cmdkFiltered.length - 1, _cmdkActiveIdx + 1);
         renderCmdkList(inp.value);
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
+        if (!_cmdkFiltered.length) return;
         _cmdkActiveIdx = Math.max(0, _cmdkActiveIdx - 1);
         renderCmdkList(inp.value);
       } else if (e.key === 'Enter') {
@@ -998,8 +1019,10 @@ function runCmdkIdx(idx) {
     const r = target.getBoundingClientRect();
     const tr = tip.getBoundingClientRect();
     const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 720;
     const x = Math.max(8, Math.min(vw - tr.width - 8, r.left + r.width / 2 - tr.width / 2));
-    const y = Math.max(8, r.top - tr.height - 6);
+    const aboveY = r.top - tr.height - 6;
+    const y = aboveY >= 8 ? aboveY : Math.min(vh - tr.height - 8, r.bottom + 6);
     tip.style.left = Math.round(x) + 'px';
     tip.style.top = Math.round(y) + 'px';
   };
@@ -2052,16 +2075,19 @@ function renderProfileCard(pending, running) {
 }
 
 async function runProfile(btn) {
-  btn.disabled = true;
-  btn.textContent = 'Starting…';
-  const data = await api('/api/profile/run', {method: 'POST'});
-  if (data && data.success) {
-    showToast(data.pending ? 'Reading ' + Math.min(data.pending, 200) + ' websites.' : 'Every site is already read.', 'success');
-    if (data.pending && !_discoverPoll) _discoverPoll = setInterval(loadDiscoverProviders, 4000);
-  } else {
-    showToast(failMsg(data, 'Could not start.'), 'error');
+  if (btn) { btn.disabled = true; btn.textContent = 'Starting…'; }
+  try {
+    const data = await api('/api/profile/run', {method: 'POST'});
+    if (data && data.success) {
+      showToast(data.pending ? 'Reading ' + Math.min(data.pending, 200) + ' websites.' : 'Every site is already read.', 'success');
+      if (data.pending && !_discoverPoll) _discoverPoll = setInterval(loadDiscoverProviders, 4000);
+    } else {
+      showToast(failMsg(data, 'Could not start.'), 'error');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+    loadDiscoverProviders();
   }
-  loadDiscoverProviders();
 }
 
 function renderDiscoverResult(report, running, progress) {
@@ -2676,10 +2702,10 @@ async function saveComplianceSettings() {
 
 function saveUniversalBrain() {
   const payload = {
-    OPENAI_BASE_URL: (document.getElementById('openai-base-url') || {}).value.trim(),
-    OPENAI_MODEL: (document.getElementById('openai-model') || {}).value.trim(),
+    OPENAI_BASE_URL: (document.getElementById('openai-base-url')?.value || '').trim(),
+    OPENAI_MODEL: (document.getElementById('openai-model')?.value || '').trim(),
   };
-  const key = (document.getElementById('openai-key') || {}).value;
+  const key = (document.getElementById('openai-key')?.value || '');
   if (key) payload.OPENAI_API_KEY = key;
   saveEnv(payload, 'Universal OpenAI-compatible brain saved.').then(loadSettings);
 }
@@ -4027,6 +4053,7 @@ function renderDesk(items, i) {
   const rewriteBar = editing ? '' : (
     '<div class="inline-edit" style="margin-top:var(--sp-3);gap:6px;flex-wrap:wrap">' +
       '<input type="text" class="form-input form-input-sm" id="desk-rewrite-instr" ' +
+        'value="' + escHtml(_desk.rewriteInstr || '') + '" oninput="_desk.rewriteInstr=this.value" ' +
         'placeholder="Optional rewrite instruction (e.g. shorter, softer CTA, mention hiring)…">' +
       '<button type="button" class="chip-btn" onclick="setDeskRewritePreset(\'Make it tighter and under 60 words.\')">Shorter</button>' +
       '<button type="button" class="chip-btn" onclick="setDeskRewritePreset(\'Use a softer yes/no question CTA.\')">Softer CTA</button>' +
@@ -5331,15 +5358,25 @@ async function loadProspects(ensureId) {
       total: Number(data.total || 0),
       page: Number(data.page || 1),
       per_page: Number(data.per_page || 50),
-      pages: Number(data.pages || 1),
+      pages: Math.max(1, Number(data.pages || 1)),
       active: true,
     };
+    if (!rowsList.length && _apolloMeta.total > 0 && _apolloFacets.page > _apolloMeta.pages) {
+      _apolloFacets.page = _apolloMeta.pages;
+      return loadProspects();
+    }
   } else {
     rowsList = Array.isArray(data) ? data : (data.items || []);
     _apolloMeta = { total: rowsList.length, page: 1, per_page: rowsList.length || 50, pages: 1, active: false };
   }
   _prospects = rowsList;
-  if (!rowsList.length && !useApollo && !_contactQuery.trim() && !_contactTag && _contactFilter === 'all') {
+  const hasApolloFacets = Boolean(
+    (_apolloFacets.seniority || '').trim() || (_apolloFacets.email_status || '').trim() ||
+    Number(_apolloFacets.min_score || 0) > 0 || (_apolloFacets.tech || '').trim() ||
+    (_apolloFacets.location || '').trim() || (_apolloFacets.industry || '').trim() ||
+    (_apolloFacets.list_id || '').trim() || (_apolloFacets.lead_quality || '').trim()
+  );
+  if (!rowsList.length && Number(_apolloMeta.total || 0) === 0 && !_contactQuery.trim() && !_contactTag && _contactFilter === 'all' && !hasApolloFacets) {
     el.innerHTML = emptyState(icon('contacts'), 'No contacts yet',
       'Add a contact manually with <b>+ Add Contact</b>, upload a list with <b>+ Import CSV</b>, or run <b>Scout</b> from Today.');
     return;
@@ -5653,19 +5690,21 @@ function exportFilteredProspectsCsv(btn) {
   params.delete('page');
   params.delete('per_page');
   params.delete('sort');
+  if (!params.get('email_status')) params.set('email_status', 'any');
   return downloadCsv('/api/export/prospects.csv?' + params.toString(), 'prospects-filtered.csv', btn);
 }
 
 function exportSelectedContactsCsv() {
   const sel = (_prospects || []).filter(p => _contactSelected.has(p.id));
   if (!sel.length) return;
-  const cols = ['first_name', 'last_name', 'email', 'email_status', 'title', 'company', 'domain', 'status', 'score', 'tags', 'linkedin_url'];
+  const cols = ['first_name', 'last_name', 'email', 'email_status', 'title', 'company', 'domain', 'phone', 'status', 'score', 'lead_quality', 'deal_value', 'owner', 'next_follow_up', 'tags', 'linkedin_url'];
   const esc = v => {
     let s = String(v == null ? '' : v);
     if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
     return '"' + s.replace(/"/g, '""') + '"';
   };
-  const csv = [cols.join(',')].concat(sel.map(p => cols.map(c => esc(p[c])).join(','))).join('\r\n');
+  const valFor = (p, c) => (c === 'domain' ? (p.company_domain || p.domain || '') : p[c]);
+  const csv = [cols.join(',')].concat(sel.map(p => cols.map(c => esc(valFor(p, c))).join(','))).join('\r\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -5704,6 +5743,17 @@ function renderContactsBulkBar() {
             : '') +
         '</span>'
       : '') +
+    '<select class="form-input form-input-sm" id="bulk-stage-select" aria-label="Target pipeline stage">' +
+      '<option value="">Stage…</option>' +
+      '<option value="new">New</option>' +
+      '<option value="contacted">Contacted</option>' +
+      '<option value="replied">Replied</option>' +
+      '<option value="interested">Interested</option>' +
+      '<option value="meeting">Meeting</option>' +
+      '<option value="closed">Closed Won</option>' +
+      '<option value="lost">Lost</option>' +
+    '</select>' +
+    '<button type="button" class="btn btn-secondary btn-sm" onclick="bulkContactAction(\'status\', this)">Set Stage</button>' +
     '<input type="text" class="form-input form-input-sm" id="bulk-tag-input" aria-label="Tag name to add or remove" placeholder="tag (e.g. saas, vip)" autocomplete="off">' +
     '<button class="btn btn-secondary btn-sm" onclick="bulkContactAction(\'tag\', this)">Add Tag</button>' +
     '<button class="btn btn-ghost btn-sm" onclick="bulkContactAction(\'untag\', this)">Remove Tag</button>' +
@@ -5856,11 +5906,17 @@ async function bulkContactAction(action, btn) {
     showToast('Enter a tag name first.', 'error');
     return;
   }
+  const stageVal = (document.getElementById('bulk-stage-select')?.value || '').trim();
+  if (action === 'status' && !stageVal) {
+    showToast('Choose a pipeline stage first.', 'error');
+    return;
+  }
   _armedBulkDelete = false;
   if (btn) btn.disabled = true;
   try {
     const payload = {ids, action};
     if (action === 'tag' || action === 'untag') payload.tags = tagVal;
+    if (action === 'status') payload.status = stageVal;
     const res = await api('/api/prospects/bulk', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
@@ -5968,7 +6024,7 @@ function renderContacts() {
   const found = p => !q || [p.first_name, p.last_name, p.company, p.email, p.title, p.tags].join(' ').toLowerCase().includes(q);
   const stCounts = (_apolloFacetsData && _apolloFacetsData.status) ? _apolloFacetsData.status : null;
   const countStatusBucket = fKey => {
-    if (stCounts && !q && !_contactTag && _contactFilter !== 'all') {
+    if (stCounts && !q && !_contactTag) {
       if (fKey === 'all') return Number(_apolloFacetsData.total || 0);
       if (fKey === 'closed') {
         const known = new Set(['new', 'queued', 'contacted', 'replied', 'accepted_offer', 'interested', 'meeting']);
@@ -7635,11 +7691,11 @@ function renderBuilderSteps() {
   if (!wrap) return;
   const total = _campaignBuilder.steps.length;
   wrap.innerHTML = _campaignBuilder.steps.map((s, idx) =>
-    '<div class="cb-step-card" draggable="true" ondragstart="onBuilderDragStart(' + idx + ')" ' +
+    '<div class="cb-step-card" ' +
       'ondragover="onBuilderDragOver(event,' + idx + ')" ondragleave="onBuilderDragLeave(event)" ondrop="onBuilderDrop(event,' + idx + ')">' +
       '<div class="cb-step-bar">' +
         '<span class="cb-step-title">' +
-          (total > 1 ? '<span class="cb-drag-handle" aria-hidden="true" title="Drag to reorder">::</span>' : '') +
+          (total > 1 ? '<span class="cb-drag-handle" draggable="true" ondragstart="onBuilderDragStart(' + idx + ')" aria-hidden="true" title="Drag to reorder">::</span>' : '') +
           '<span class="cb-step-label">Step ' + (idx + 1) + (idx === 0 ? ' (Initial)' : ' (Follow-up)') + '</span>' +
         '</span>' +
         '<div class="inline-action-row">' +
@@ -9213,6 +9269,8 @@ function openAddInbox(kind) {
     '<input class="form-input" id="add-warmup" type="date"></div></div>' +
     '<div class="form-hint" style="margin:-8px 0 16px">Leave the date empty if this inbox has been sending normally for a while.</div>';
   let note = '';
+  const isCloudMode = (_cloudAuthState && _cloudAuthState.mode === 'cloud') ||
+    (typeof document !== 'undefined' && document.body && document.body.dataset && document.body.dataset.cloudMode === '1');
   if (_addKind === 'smtp') {
     form += '<div class="form-row"><div class="form-group"><label class="form-label" for="add-host">SMTP server</label>' +
       '<input class="form-input" id="add-host" placeholder="smtp.yourhost.com"></div>' +
@@ -9224,14 +9282,19 @@ function openAddInbox(kind) {
       '<div class="form-group"><label class="form-label" for="add-user">Username</label><input class="form-input" id="add-user" placeholder="Same as the address"></div>' +
       '<div class="form-row"><div class="form-group"><label class="form-label" for="add-imap">IMAP server</label><input class="form-input" id="add-imap" placeholder="Same as the SMTP server"></div>' +
       '<div class="form-group" style="max-width:110px"><label class="form-label" for="add-imap-port">Port</label><input class="form-input" id="add-imap-port" type="number" value="993"></div></div></details>';
-    note = '<p class="form-hint">The password goes straight to your system keychain. LeadGen never shows it again.</p>';
+    note = '<p class="form-hint">' + (isCloudMode
+      ? 'Credentials are encrypted in your LeadGen cloud vault. LeadGen never shows passwords again.'
+      : 'The password goes straight to your system keychain. LeadGen never shows it again.') + '</p>';
   } else if (!can[_addKind]) {
     note = connectSetupNotice(_addKind);
   } else {
-    note = '<p class="form-hint">A ' + INBOX_KINDS[_addKind][0] + ' sign-in opens in the browser on the computer running LeadGen. Sign in as the address above.</p>';
+    note = '<p class="form-hint">A ' + INBOX_KINDS[_addKind][0] + ' sign-in opens in the browser' +
+      (isCloudMode ? ' to authorize OAuth access for the address above.' : ' on the computer running LeadGen. Sign in as the address above.') + '</p>';
   }
-  note += '<div class="modal-section"><h4>Or from your terminal</h4><div class="cmd-copy"><code id="add-cmd"></code>' +
-    '<button class="btn btn-secondary btn-sm" onclick="copyAddCommand()">Copy</button></div></div>';
+  if (!isCloudMode) {
+    note += '<div class="modal-section"><h4>Or from your terminal</h4><div class="cmd-copy"><code id="add-cmd"></code>' +
+      '<button class="btn btn-secondary btn-sm" onclick="copyAddCommand()">Copy</button></div></div>';
+  }
   const disabled = _addKind !== 'smtp' && !can[_addKind];
   inboxDialog(inboxDialogHead('Add an inbox', 'Connect an inbox you already own. LeadGen sends from it and reads its replies.') +
     '<div class="modal-body"><div class="provider-picks">' + picks + '</div><div style="height:16px"></div>' +
@@ -9360,6 +9423,7 @@ async function submitAddInbox() {
   }
   addStatus('wait', 'A ' + (_addKind === 'gmail' ? 'Google' : 'Microsoft') + ' sign-in opened in your browser. ' +
     'Sign in as <b>' + escHtml(body.address.toLowerCase()) + '</b> and allow access. This page updates when you\'re done.');
+  if (_inboxPoll) clearInterval(_inboxPoll);
   _inboxPoll = setInterval(async () => {
     const s = await api('/api/inboxes/connect/status');
     if (!s || s.state === 'waiting') return;
@@ -9420,6 +9484,8 @@ function renderActivity() {
 
 // ── Cloud account & team management ──
 
+let _armedDeleteMemberId = null;
+
 async function initCloudSession() {
   try {
     let r = await authFetch('/api/auth/status', { credentials: 'same-origin' });
@@ -9455,6 +9521,7 @@ async function initCloudSession() {
 }
 
 async function loadAccountSettings() {
+  _armedDeleteMemberId = null;
   const sum = document.getElementById('account-profile-summary');
   const teamCard = document.getElementById('settings-team-card');
   const me = await api('/api/auth/me');
@@ -9469,10 +9536,67 @@ async function loadAccountSettings() {
   }
   applyCloudUserUi(me.user, me.permissions);
   if (sum) sum.textContent = (me.user.name || '') + ' (' + (me.user.email || '') + ') · Role: ' + (me.user.role || 'member');
+  loadAccountSessions();
   if (teamCard) {
     teamCard.style.display = me.user.role === 'admin' ? '' : 'none';
     if (me.user.role === 'admin') loadTeamMembers();
   }
+}
+
+async function updateAccountProfile(event) {
+  event.preventDefault();
+  const inp = document.getElementById('acc-display-name');
+  const name = (inp?.value || '').trim();
+  if (!name) { showToast('Enter a display name first.', 'error'); return; }
+  const btn = event.submitter || null;
+  return withBtnLock(btn, async () => {
+    const res = await api('/api/auth/me', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+    if (!res || !res.success || !res.user) {
+      showToast(failMsg(res, 'Could not update display name.'), 'error');
+      return;
+    }
+    if (_cloudAuthState) _cloudAuthState.user = res.user;
+    applyCloudUserUi(res.user, res.permissions);
+    const sum = document.getElementById('account-profile-summary');
+    if (sum) sum.textContent = (res.user.name || '') + ' (' + (res.user.email || '') + ') · Role: ' + (res.user.role || 'member');
+    showToast('Display name updated.', 'success');
+  });
+}
+
+async function loadAccountSessions() {
+  const el = document.getElementById('account-sessions-list');
+  if (!el) return;
+  const data = await api('/api/auth/sessions');
+  if (!data || !Array.isArray(data.sessions)) {
+    el.innerHTML = '<p class="hint">Could not load active sessions.</p>';
+    return;
+  }
+  if (!data.sessions.length) {
+    el.innerHTML = '<p class="hint">No active sessions found.</p>';
+    return;
+  }
+  el.innerHTML = data.sessions.map(s => {
+    const ua = String(s.user_agent || 'Browser session').slice(0, 68);
+    return '<div class="team-user-row">' +
+      '<div class="team-user-info"><b>' + escHtml(ua) + (s.is_current ? ' <span class="tag">Current</span>' : '') + '</b>' +
+        '<span>Created ' + formatDate(s.created_at) + ' · Expires ' + formatDate(s.expires_at) + '</span></div>' +
+      (s.is_current ? '' : '<button type="button" class="btn btn-ghost btn-sm" onclick="revokeAccountSession(' + jsq(s.id) + ')">Revoke</button>') +
+      '</div>';
+  }).join('');
+}
+
+async function revokeAccountSession(sessionId) {
+  const res = await api('/api/auth/sessions/' + encodeURIComponent(sessionId), { method: 'DELETE' });
+  if (!res || !res.success) {
+    showToast(failMsg(res, 'Could not revoke session.'), 'error');
+    return;
+  }
+  showToast(sessionId === 'others' ? 'Signed out other devices.' : 'Session revoked.', 'success');
+  loadAccountSessions();
 }
 
 async function loadTeamMembers() {
@@ -9507,7 +9631,8 @@ async function loadTeamMembers() {
             '<button type="button" class="btn btn-secondary btn-sm" onclick="updateTeamMember(' + jsq(u.id) + ', {is_active:' + (!isActive ? 'true' : 'false') + '})">' +
               (isActive ? 'Disable' : 'Activate') + '</button>' +
             '<button type="button" class="btn btn-ghost btn-sm" onclick="resetTeamMemberPassword(' + jsq(u.id) + ',' + jsq(u.email) + ')">Reset PW</button>' +
-            '<button type="button" class="btn btn-ghost btn-sm" onclick="deleteTeamMember(' + jsq(u.id) + ')">Remove</button>' +
+            '<button type="button" class="btn btn-ghost btn-sm" onclick="deleteTeamMember(' + jsq(u.id) + ')">' +
+              (_armedDeleteMemberId === u.id ? 'Confirm remove?' : 'Remove') + '</button>' +
           '</div>') +
       '</div>';
   }).join('');
@@ -9553,7 +9678,9 @@ async function changeAccountPassword(event) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ current_password, new_password }),
     });
-    if (await lockIfRefused(r)) return;
+    if (r.status === 401 || r.status === 503) {
+      if (await lockIfRefused(r)) return;
+    }
     const data = await r.json().catch(() => null);
     if (!r.ok || !data || !data.success) {
       showToast((data && data.message) || 'Password update failed.', 'error');
@@ -9594,6 +9721,12 @@ async function createTeamMember(event) {
 }
 
 async function deleteTeamMember(userId) {
+  if (_armedDeleteMemberId !== userId) {
+    _armedDeleteMemberId = userId;
+    loadTeamMembers();
+    return;
+  }
+  _armedDeleteMemberId = null;
   const res = await api('/api/auth/users/' + encodeURIComponent(userId), { method: 'DELETE' });
   if (!res || !res.success) {
     showToast((res && res.message) || 'Could not remove member.', 'error');
@@ -9648,8 +9781,8 @@ if (typeof authToken === 'function') {
   loadLiveStatus();
 }
 
-// Agent status: quick poll (not while locked: it would only be refused)
-setInterval(() => { if (!_locked) loadLeadGenStatus(); }, 8000);
+// Agent status: quick poll (paused while locked or tab hidden)
+setInterval(() => { if (!document.hidden && !_locked) loadLeadGenStatus(); }, 8000);
 
 // Live status panel: refreshed while the Today tab is open and visible.
 setInterval(() => {
@@ -11551,6 +11684,23 @@ if (typeof document.addEventListener === 'function') {
       document.querySelectorAll('details.more-wrap[open]').forEach(d => { d.open = false; });
       const d = document.getElementById('copilot-drawer');
       if (d && d.classList.contains('open')) toggleCopilotDrawer(false);
+    }
+    const target = e.target;
+    const tabBtn = target && typeof target.closest === 'function' ? target.closest('[role="tab"]') : null;
+    if (tabBtn && (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'Home' || e.key === 'End')) {
+      const list = tabBtn.closest('[role="tablist"]');
+      if (!list) return;
+      const tabs = Array.from(list.querySelectorAll('[role="tab"]')).filter(b => b.offsetParent !== null && !b.disabled);
+      const curIdx = tabs.indexOf(tabBtn);
+      if (curIdx < 0 || tabs.length < 2) return;
+      e.preventDefault();
+      let nextIdx = curIdx;
+      if (e.key === 'ArrowRight') nextIdx = (curIdx + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft') nextIdx = (curIdx - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = tabs.length - 1;
+      const nextTab = tabs[nextIdx];
+      if (nextTab) { nextTab.focus(); nextTab.click(); }
     }
   });
 }

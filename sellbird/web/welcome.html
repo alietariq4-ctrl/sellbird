@@ -10,7 +10,8 @@
 document.documentElement.classList.add('js-ready');
 try {
   const t = localStorage.getItem('leadgen-theme') || localStorage.getItem('leadgen-showcase-theme');
-  if (t === 'light') document.documentElement.setAttribute('data-theme', 'light');
+  const preferLight = t === 'light' || ((!t || t === 'auto') && window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches);
+  if (preferLight) document.documentElement.setAttribute('data-theme', 'light');
 } catch { /* ignore */ }
 </script>
 <link rel="icon" href="/static/leadgen-mark.svg" type="image/svg+xml">
@@ -2320,6 +2321,10 @@ selectStage(0, document.querySelector('.pipe-step'));
     const data = await res.json();
     if (!data || data.mode !== 'cloud') return;
     const target = data.authenticated ? '/app' : '/login';
+    const closingHead = document.querySelector('.closing h2');
+    const closingSub = document.querySelector('.closing p');
+    if (closingHead) closingHead.textContent = 'Ready inside your cloud workspace';
+    if (closingSub) closingSub.textContent = 'Filter contacts, audit domains, and launch sequences from your browser';
     applyTarget(
       target,
       data.authenticated ? 'Workspace' : 'Sign In',
