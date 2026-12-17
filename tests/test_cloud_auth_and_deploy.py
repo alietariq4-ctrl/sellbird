@@ -580,3 +580,55 @@ def test_cloud_vault_fallback_and_ssrf_guards(cloud_client, monkeypatch):
     assert vault.get_password("leadgen", "smtp:sales@inspiretechnology.org") == "secret-app-pw"
     vault.delete_password("leadgen", "smtp:sales@inspiretechnology.org")
     assert vault.get_password("leadgen", "smtp:sales@inspiretechnology.org") is None
+
+    # 4. Readiness probe, single-use reset-link flow, forgot-password, and audit log
+    ready = client.get("/health/ready")
+    assert ready.status_code == 200 and ready.json()["db"] == "ok"
+
+    mem = client.post(
+        "/api/auth/users",
+        json={"name": "Reset Rep", "email": "resetrep@inspiretechnology.org", "password": "OldPassword123!", "role": "member"},
+        headers=admin_hdr,
+    )
+    assert mem.status_code == 201
+    mem_id = mem.json()["user"]["id"]
+    mem_tok = client.post(
+        "/api/auth/login",
+        json={"email": "resetrep@inspiretechnology.org", "password": "OldPassword123!"},
+        headers={"Origin": HTTPS_ORIGIN},
+    ).json()["token"]
+
+    reset_link = client.post(f"/api/auth/users/{mem_id}/reset-link", headers=admin_hdr)
+    assert reset_link.status_code == 200
+    rtok = reset_link.json()["token"]
+    assert "/login?reset_token=" in reset_link.json()["reset_url"]
+
+    # Non-admin cannot view workspace security audit log
+    assert client.get("/api/auth/audit", headers={"Authorization": f"Bearer {mem_tok}"}).status_code == 403
+
+    # Completing reset sets password, returns valid session, revokes old session, and burns token
+    done = client.post(
+        "/api/auth/reset-password",
+        json={"token": rtok, "new_password": "BrandNewPassword123!"},
+        headers={"Origin": HTTPS_ORIGIN},
+    )
+    assert done.status_code == 200 and done.json()["success"] is True
+    assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {mem_tok}"}).status_code == 401
+    assert client.post(
+        "/api/auth/reset-password",
+        json={"token": rtok, "new_password": "ReplayPassword123!"},
+        headers={"Origin": HTTPS_ORIGIN},
+    ).status_code == 400
+
+    # Forgot-password endpoint never leaks whether an account exists
+    fp = client.post(
+        "/api/auth/forgot-password",
+        json={"email": "doesnotexist@inspiretechnology.org"},
+        headers={"Origin": HTTPS_ORIGIN},
+    )
+    assert fp.status_code == 200 and fp.json()["success"] is True
+
+    audit = client.get("/api/auth/audit", headers=admin_hdr)
+    assert audit.status_code == 200
+    actions = {e["action"] for e in audit.json()["events"]}
+    assert {"reset_link_issued", "password_reset_completed", "team_member_created"}.issubset(actions)

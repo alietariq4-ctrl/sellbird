@@ -1353,8 +1353,14 @@ select.form-input, select.form-input option { background-color: var(--surface-so
 
 /* Read-only viewer mode affordance */
 body[data-can-edit="0"] .viewer-edit-only,
+body[data-can-edit="0"] #today .page-actions .btn,
+body[data-can-edit="0"] #discover .page-actions .btn,
+body[data-can-edit="0"] #companies .page-actions .btn,
+body[data-can-edit="0"] #campaigns .page-actions .btn,
+body[data-can-edit="0"] #outbox-actions .btn,
+body[data-can-edit="0"] #settings .settings-card-foot .btn,
 body[data-can-edit="0"] .contacts-bulk-bar button:not([onclick*="export"]) {
-  opacity: 0.45;
+  opacity: 0.42;
   pointer-events: none;
 }
 

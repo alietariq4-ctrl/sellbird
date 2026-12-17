@@ -428,7 +428,11 @@ async function api(path, opts) {
           else if (r.body && typeof r.body.cancel === 'function') await r.body.cancel();
         } catch { /* ignore */ }
       }
-      return body && typeof body === 'object' ? {success: false, ...body} : null;
+      if (r.status === 429 && (!body || !body.message)) {
+        const retry = r.headers && typeof r.headers.get === 'function' ? r.headers.get('Retry-After') : '';
+        return { success: false, message: 'Rate limited — please wait ' + (retry ? retry + 's' : 'a moment') + ' and retry.' };
+      }
+      return body && typeof body === 'object' ? {success: false, ...body} : {success: false, status: r.status};
     }
     return await r.json();
   } catch {
@@ -609,6 +613,8 @@ function applyCloudUserUi(user, perms) {
   }
   const accNameEl = document.getElementById('acc-display-name');
   if (accNameEl && user && user.name) accNameEl.value = user.name;
+  const viewerPill = document.getElementById('topbar-viewer-pill');
+  if (viewerPill) viewerPill.style.display = (user && !canEdit) ? '' : 'none';
   const teamCard = document.getElementById('settings-team-card');
   if (teamCard && _cloudAuthState && _cloudAuthState.mode === 'cloud') {
     teamCard.style.display = canAdmin ? '' : 'none';
@@ -679,6 +685,83 @@ async function downloadCsv(path, filename, btn) {
   } finally {
     if (btn) btn.disabled = false;
   }
+}
+
+let _saasPromptResolver = null;
+
+function _openSaasModal(opts) {
+  const dlg = document.getElementById('saas-prompt-dialog');
+  if (!dlg || typeof dlg.showModal !== 'function') {
+    return Promise.resolve(opts && opts.hasInput ? null : true);
+  }
+  if (_saasPromptResolver) {
+    try { _saasPromptResolver(null); } catch {}
+    _saasPromptResolver = null;
+  }
+  const titleEl = document.getElementById('saas-prompt-title');
+  const msgEl = document.getElementById('saas-prompt-message');
+  const fieldEl = document.getElementById('saas-prompt-field');
+  const labelEl = document.getElementById('saas-prompt-label');
+  const inpEl = document.getElementById('saas-prompt-input');
+  const okBtn = document.getElementById('saas-prompt-confirm');
+  if (titleEl) titleEl.textContent = (opts && opts.title) || 'Confirm action';
+  if (msgEl) msgEl.textContent = (opts && opts.message) || '';
+  if (okBtn) {
+    okBtn.textContent = (opts && opts.confirmLabel) || 'Confirm';
+    okBtn.classList.toggle('btn-danger', !!(opts && opts.danger));
+    okBtn.classList.toggle('btn-primary', !(opts && opts.danger));
+  }
+  if (fieldEl && inpEl) {
+    if (opts && opts.hasInput) {
+      fieldEl.style.display = 'block';
+      if (labelEl) labelEl.textContent = opts.label || 'Value';
+      inpEl.type = opts.inputType || 'text';
+      inpEl.placeholder = opts.placeholder || '';
+      inpEl.value = opts.defaultValue || '';
+      inpEl.required = opts.required !== false;
+    } else {
+      fieldEl.style.display = 'none';
+      inpEl.required = false;
+      inpEl.value = '';
+    }
+  }
+  dlg.oncancel = (e) => { e.preventDefault(); cancelSaasPrompt(); };
+  return new Promise(resolve => {
+    _saasPromptResolver = resolve;
+    dlg.showModal();
+    setTimeout(() => {
+      if (opts && opts.hasInput && inpEl) inpEl.focus();
+      else if (okBtn) okBtn.focus();
+    }, 30);
+  });
+}
+
+function saasConfirm(opts) {
+  return _openSaasModal({ ...(opts || {}), hasInput: false }).then(v => v === true);
+}
+
+function saasPrompt(opts) {
+  return _openSaasModal({ ...(opts || {}), hasInput: true }).then(v => (typeof v === 'string' ? v : null));
+}
+
+function submitSaasPrompt(event) {
+  if (event && typeof event.preventDefault === 'function') event.preventDefault();
+  const dlg = document.getElementById('saas-prompt-dialog');
+  const fieldEl = document.getElementById('saas-prompt-field');
+  const inpEl = document.getElementById('saas-prompt-input');
+  const res = (fieldEl && fieldEl.style.display !== 'none') ? String((inpEl && inpEl.value) || '') : true;
+  const resolve = _saasPromptResolver;
+  _saasPromptResolver = null;
+  if (dlg && dlg.open) dlg.close();
+  if (resolve) resolve(res);
+}
+
+function cancelSaasPrompt() {
+  const dlg = document.getElementById('saas-prompt-dialog');
+  const resolve = _saasPromptResolver;
+  _saasPromptResolver = null;
+  if (dlg && dlg.open) dlg.close();
+  if (resolve) resolve(null);
 }
 
 function showToast(msg, type = 'info') {
@@ -2306,7 +2389,14 @@ function _cohortRanges() {
 }
 
 async function tagCohortContacts(button) {
-  const tag = window.prompt('Tag to apply to contacts at matching cohort companies (e.g. cohort-tier1):', 'cohort');
+  const tag = await saasPrompt({
+    title: 'Tag Matching Cohort Contacts',
+    message: 'Apply a segment tag to all contacts belonging to companies matching your active cohort filters.',
+    label: 'Tag name',
+    defaultValue: 'cohort',
+    placeholder: 'e.g. cohort-tier1',
+    confirmLabel: 'Apply Tag',
+  });
   if (!tag || !tag.trim()) return;
   const cleanTag = tag.trim().toLowerCase();
   if (button) { button.disabled = true; button.textContent = 'Tagging…'; }
@@ -4267,9 +4357,12 @@ async function outboxAct(id, action) {
 async function outboxApproveAll() {
   if (deskBusy() || _outboxBusy) return;
   const unheld = (_desk.items || []).filter(p => !heldReason(p) && !(Array.isArray(p.unrendered_tags) && p.unrendered_tags.length)).length;
-  if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
-    if (!window.confirm('Approve all ' + unheld + ' eligible draft(s) for sending?')) return;
-  }
+  const ok = await saasConfirm({
+    title: 'Approve All Eligible Emails?',
+    message: 'Queue all ' + unheld + ' eligible draft(s) for scheduled sending? Held emails will remain for individual review.',
+    confirmLabel: 'Approve ' + unheld,
+  });
+  if (!ok) return;
   _outboxBusy = true;
   try {
     const data = await api('/api/outbox/approve-all', {method: 'POST'});
@@ -7872,9 +7965,14 @@ function removeBuilderStep(idx) {
 
 async function aiDraftCampaignSteps(btn) {
   const hasVarB = (_campaignBuilder.steps || []).some(s => (s.subject_b || '').trim() || (s.body_b || '').trim());
-  if (hasVarB && typeof window.confirm === 'function' &&
-      !window.confirm('Replacing sequence steps with AI drafts will clear existing Variant B copy. Continue?')) {
-    return;
+  if (hasVarB) {
+    const ok = await saasConfirm({
+      title: 'Replace Sequence Steps?',
+      message: 'Generating fresh AI steps will clear your existing Variant B copy across this sequence.',
+      confirmLabel: 'Replace Steps',
+      danger: true,
+    });
+    if (!ok) return;
   }
   const name = (document.getElementById('cb-name')?.value || '').trim();
   const target_tags = (document.getElementById('cb-tags')?.value || '').trim();
@@ -9539,7 +9637,10 @@ async function loadAccountSettings() {
   loadAccountSessions();
   if (teamCard) {
     teamCard.style.display = me.user.role === 'admin' ? '' : 'none';
-    if (me.user.role === 'admin') loadTeamMembers();
+    if (me.user.role === 'admin') {
+      loadTeamMembers();
+      loadTeamAuditLog();
+    }
   }
 }
 
@@ -9630,7 +9731,8 @@ async function loadTeamMembers() {
             '</select>' +
             '<button type="button" class="btn btn-secondary btn-sm" onclick="updateTeamMember(' + jsq(u.id) + ', {is_active:' + (!isActive ? 'true' : 'false') + '})">' +
               (isActive ? 'Disable' : 'Activate') + '</button>' +
-            '<button type="button" class="btn btn-ghost btn-sm" onclick="resetTeamMemberPassword(' + jsq(u.id) + ',' + jsq(u.email) + ')">Reset PW</button>' +
+            '<button type="button" class="btn btn-ghost btn-sm" onclick="issueTeamResetLink(' + jsq(u.id) + ',' + jsq(u.email) + ')">Reset Link</button>' +
+            '<button type="button" class="btn btn-ghost btn-sm" onclick="resetTeamMemberPassword(' + jsq(u.id) + ',' + jsq(u.email) + ')">Set PW</button>' +
             '<button type="button" class="btn btn-ghost btn-sm" onclick="deleteTeamMember(' + jsq(u.id) + ')">' +
               (_armedDeleteMemberId === u.id ? 'Confirm remove?' : 'Remove') + '</button>' +
           '</div>') +
@@ -9653,16 +9755,79 @@ async function updateTeamMember(userId, fields) {
   loadTeamMembers();
 }
 
+async function issueTeamResetLink(userId, email) {
+  const res = await api('/api/auth/users/' + encodeURIComponent(userId) + '/reset-link', { method: 'POST' });
+  if (!res || !res.success || !res.reset_url) {
+    showToast(failMsg(res, 'Could not generate reset link.'), 'error');
+    return;
+  }
+  const fullUrl = (typeof window !== 'undefined' && window.location ? window.location.origin : '') + res.reset_url;
+  const box = document.getElementById('team-reset-link-box');
+  if (box) {
+    box.style.display = 'block';
+    box.innerHTML = '<b>Single-use reset link for ' + escHtml(email || res.email || 'user') + ' (expires in 30 min):</b>' +
+      '<div class="cmd-copy" style="margin-top:6px"><code>' + escHtml(fullUrl) + '</code>' +
+      '<button type="button" class="btn btn-secondary btn-sm" onclick="copyTextValue(' + jsq(fullUrl) + ')">Copy</button></div>';
+  }
+  if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(fullUrl).then(
+      () => showToast('Single-use reset link copied to clipboard.', 'success'),
+      () => showToast('Single-use reset link ready below.', 'success'),
+    );
+  } else {
+    showToast('Single-use reset link ready below.', 'success');
+  }
+  loadTeamAuditLog();
+}
+
+function copyTextValue(text) {
+  if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(String(text || '')).then(
+      () => showToast('Copied to clipboard.', 'success'),
+      () => showToast('Select and copy manually.', 'error'),
+    );
+  }
+}
+
+async function loadTeamAuditLog() {
+  const el = document.getElementById('team-audit-log');
+  if (!el) return;
+  const data = await api('/api/auth/audit');
+  if (!data || !Array.isArray(data.events)) {
+    el.innerHTML = '<p class="hint">Could not load security activity.</p>';
+    return;
+  }
+  if (!data.events.length) {
+    el.innerHTML = '<p class="hint">No workspace security events recorded yet.</p>';
+    return;
+  }
+  el.innerHTML = data.events.slice(0, 15).map(ev =>
+    '<div class="team-user-row">' +
+      '<div class="team-user-info"><b>' + escHtml(String(ev.action || '').replaceAll('_', ' ')) + '</b>' +
+        '<span>' + escHtml(ev.actor_email || 'system') +
+        (ev.target ? ' &rarr; ' + escHtml(ev.target) : '') +
+        (ev.detail ? ' (' + escHtml(ev.detail) + ')' : '') + '</span></div>' +
+      '<span class="muted" style="font-size:11.5px">' + formatDate(ev.created_at) + '</span>' +
+    '</div>'
+  ).join('');
+}
+
 async function resetTeamMemberPassword(userId, email) {
-  const pw = typeof window.prompt === 'function'
-    ? window.prompt('Set new password for ' + (email || 'member') + ' (min 8 characters):', '')
-    : '';
+  const pw = await saasPrompt({
+    title: 'Set Member Password',
+    message: 'Enter a temporary password for ' + (email || 'this team member') + ' (minimum 8 characters).',
+    label: 'New password',
+    inputType: 'password',
+    placeholder: 'Minimum 8 characters',
+    confirmLabel: 'Update Password',
+  });
   if (!pw) return;
   if (pw.length < 8) {
     showToast('Password must be at least 8 characters.', 'error');
     return;
   }
-  return updateTeamMember(userId, { new_password: pw });
+  await updateTeamMember(userId, { new_password: pw });
+  loadTeamAuditLog();
 }
 
 async function changeAccountPassword(event) {

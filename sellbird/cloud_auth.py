@@ -196,7 +196,74 @@ async def ensure_auth_tables(db) -> None:
     await db.execute(
         "CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id)"
     )
+    await db.execute(
+        """
+        CREATE TABLE IF NOT EXISTS auth_password_resets (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            token_hash TEXT NOT NULL UNIQUE,
+            created_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            used_at TEXT NOT NULL DEFAULT ''
+        )
+        """
+    )
+    await db.execute(
+        "CREATE INDEX IF NOT EXISTS idx_auth_resets_user ON auth_password_resets(user_id)"
+    )
+    await db.execute(
+        """
+        CREATE TABLE IF NOT EXISTS auth_audit_events (
+            id TEXT PRIMARY KEY,
+            actor_email TEXT NOT NULL DEFAULT '',
+            action TEXT NOT NULL,
+            target TEXT NOT NULL DEFAULT '',
+            detail TEXT NOT NULL DEFAULT '',
+            ip TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+    await db.execute(
+        "CREATE INDEX IF NOT EXISTS idx_auth_audit_created ON auth_audit_events(created_at DESC)"
+    )
     await db.commit()
+
+
+async def _record_audit_event(
+    db_path: Path,
+    *,
+    actor_email: str,
+    action: str,
+    target: str = "",
+    detail: str = "",
+    ip: str = "",
+) -> None:
+    """Best-effort security & team audit log entry (keeps last 1,000 events)."""
+    try:
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        async with storage.connect(str(db_path)) as db:
+            await ensure_auth_tables(db)
+            await db.execute(
+                "INSERT INTO auth_audit_events (id, actor_email, action, target, detail, ip, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    secrets.token_hex(8),
+                    str(actor_email or "")[:160],
+                    str(action or "")[:64],
+                    str(target or "")[:160],
+                    str(detail or "")[:300],
+                    str(ip or "")[:64],
+                    _iso_utc(),
+                ),
+            )
+            await db.execute(
+                "DELETE FROM auth_audit_events WHERE id NOT IN "
+                "(SELECT id FROM auth_audit_events ORDER BY created_at DESC LIMIT 1000)"
+            )
+            await db.commit()
+    except Exception:
+        pass
 
 
 def _public_user(row) -> dict[str, Any]:
@@ -509,11 +576,13 @@ def is_cloud_public_path(method: str, path: str) -> bool:
         "/api/auth/login",
         "/api/auth/register",
         "/api/auth/logout",
+        "/api/auth/forgot-password",
+        "/api/auth/reset-password",
     ):
         return True
     if method not in ("GET", "HEAD"):
         return False
-    if path in ("/", "/welcome", "/app", "/workspace", "/login", "/register", "/health", "/favicon.ico", "/api/instance", "/api/auth/status"):
+    if path in ("/", "/welcome", "/app", "/workspace", "/login", "/register", "/health", "/health/ready", "/favicon.ico", "/api/instance", "/api/auth/status"):
         return True
     if not path.startswith("/static/"):
         return False
@@ -539,7 +608,7 @@ def _rbac_denial(user: dict[str, Any] | None, method: str, path: str) -> tuple[s
         "/api/auth/sessions",
     ) or path.startswith("/api/auth/sessions/"):
         return None
-    if path == "/api/auth/users" or path.startswith("/api/auth/users/"):
+    if path == "/api/auth/users" or path.startswith("/api/auth/users/") or path == "/api/auth/audit":
         return ("admin_required", "Administrator access required to manage workspace team members.")
     if path.startswith("/api/leadgen/logs") or path.startswith("/api/sellbird/logs"):
         return ("admin_required", "Administrator access required to view process logs.")
@@ -838,6 +907,17 @@ def build_cloud_router(
     async def cloud_health():
         return {"ok": True, "mode": "cloud"}
 
+    @router.get("/health/ready")
+    async def cloud_health_ready():
+        db_path = db_path_getter()
+        try:
+            db_path.parent.mkdir(parents=True, exist_ok=True)
+            async with storage.connect(str(db_path)) as db:
+                await db.execute("SELECT 1")
+            return {"ok": True, "mode": "cloud", "db": "ok"}
+        except Exception as exc:
+            return JSONResponse({"ok": False, "mode": "cloud", "db": str(exc)}, status_code=503)
+
     @router.get("/favicon.ico", include_in_schema=False)
     async def cloud_favicon():
         ico = web_dir / "favicon.png"
@@ -941,6 +1021,7 @@ def build_cloud_router(
 
         _clear_failed_attempts(ip, email)
         tok = await create_session(db_path, user_id=user["id"], user_agent=request.headers.get("user-agent", ""))
+        await _record_audit_event(db_path, actor_email=user["email"], action="user_registered", target=user["role"], ip=ip)
         resp = JSONResponse({"success": True, "token": tok, "user": user}, status_code=201)
         resp.headers["Set-Cookie"] = _cookie_header(tok, secure=_is_https(request))
         return resp
@@ -975,6 +1056,7 @@ def build_cloud_router(
 
         _clear_failed_attempts(ip, email)
         tok = await create_session(db_path, user_id=user["id"], user_agent=request.headers.get("user-agent", ""))
+        await _record_audit_event(db_path, actor_email=user["email"], action="user_login", ip=ip)
         resp = JSONResponse({"success": True, "token": tok, "user": user})
         resp.headers["Set-Cookie"] = _cookie_header(tok, secure=_is_https(request))
         return resp
@@ -1080,6 +1162,7 @@ def build_cloud_router(
                     (_iso_utc(), user["id"], cur_hash),
                 )
                 await db.commit()
+                await _record_audit_event(db_path, actor_email=user["email"], action="sessions_revoked_others", ip=_client_ip(request))
                 return {"success": True, "revoked": int(cur.rowcount or 0)}
             cur = await db.execute(
                 "UPDATE auth_sessions SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at = ''",
@@ -1088,6 +1171,7 @@ def build_cloud_router(
             await db.commit()
             if cur.rowcount == 0:
                 return JSONResponse({"success": False, "message": "Session not found."}, status_code=404)
+        await _record_audit_event(db_path, actor_email=user["email"], action="session_revoked", target=session_id, ip=_client_ip(request))
         return {"success": True, "revoked": 1}
 
     @router.post("/api/auth/change-password")
@@ -1128,6 +1212,7 @@ def build_cloud_router(
             )
             await db.commit()
         new_tok = await create_session(db_path, user_id=user["id"], user_agent=request.headers.get("user-agent", ""))
+        await _record_audit_event(db_path, actor_email=user["email"], action="password_changed", ip=ip)
         resp = JSONResponse({"success": True, "token": new_tok})
         resp.headers["Set-Cookie"] = _cookie_header(new_tok, secure=_is_https(request))
         return resp
@@ -1171,6 +1256,10 @@ def build_cloud_router(
         except ValueError as exc:
             status = 409 if "already exists" in str(exc).lower() else 400
             return JSONResponse({"success": False, "message": str(exc)}, status_code=status)
+        await _record_audit_event(
+            db_path_getter(), actor_email=user["email"], action="team_member_created",
+            target=created["email"], detail=f"role={created['role']}", ip=_client_ip(request),
+        )
         return JSONResponse({"success": True, "user": created}, status_code=201)
 
     @router.patch("/api/auth/users/{target_user_id}")
@@ -1265,7 +1354,12 @@ def build_cloud_router(
             except Exception:
                 await db.rollback()
                 raise
-        return {"success": True, "user": _public_user(updated_row)}
+        pub = _public_user(updated_row)
+        await _record_audit_event(
+            db_path, actor_email=user["email"], action="team_member_updated",
+            target=pub["email"], detail=",".join(sorted(updates.keys())), ip=_client_ip(request),
+        )
+        return {"success": True, "user": pub}
 
     @router.delete("/api/auth/users/{target_user_id}")
     async def auth_delete_user(target_user_id: str, request: Request):
@@ -1299,6 +1393,200 @@ def build_cloud_router(
             await db.commit()
             if cur.rowcount == 0:
                 return JSONResponse({"success": False, "message": "User not found."}, status_code=404)
+        await _record_audit_event(
+            db_path, actor_email=user["email"], action="team_member_removed", target=target_user_id, ip=_client_ip(request),
+        )
         return {"success": True, "deleted": target_user_id}
+
+    async def _issue_reset_token(db_path: Path, user_id: str, ttl_minutes: int = 30) -> tuple[str, str]:
+        raw_tok = secrets.token_urlsafe(32)
+        tok_hash = _hash_token(raw_tok)
+        now = _utc_now()
+        expires = _iso_utc(now + timedelta(minutes=ttl_minutes))
+        async with storage.connect(str(db_path)) as db:
+            await ensure_auth_tables(db)
+            await db.execute(
+                "UPDATE auth_password_resets SET used_at = ? WHERE user_id = ? AND used_at = ''",
+                (_iso_utc(now), user_id),
+            )
+            await db.execute(
+                "INSERT INTO auth_password_resets (id, user_id, token_hash, created_at, expires_at, used_at) "
+                "VALUES (?, ?, ?, ?, ?, '')",
+                (secrets.token_hex(8), user_id, tok_hash, _iso_utc(now), expires),
+            )
+            await db.commit()
+        return raw_tok, expires
+
+    @router.post("/api/auth/users/{target_user_id}/reset-link")
+    async def auth_create_user_reset_link(target_user_id: str, request: Request):
+        user = getattr(request.state, "user", None)
+        if not user or user.get("role") != "admin":
+            return JSONResponse({"success": False, "message": "Admin access required."}, status_code=403)
+        db_path = db_path_getter()
+        if not db_path.exists():
+            return JSONResponse({"success": False, "message": "User not found."}, status_code=404)
+        async with storage.connect(str(db_path)) as db:
+            db.row_factory = _dict_row_factory()
+            await ensure_auth_tables(db)
+            cur = await db.execute("SELECT id, email, name, is_active FROM auth_users WHERE id = ?", (target_user_id,))
+            target = await cur.fetchone()
+        if not target:
+            return JSONResponse({"success": False, "message": "User not found."}, status_code=404)
+        raw_tok, expires = await _issue_reset_token(db_path, str(target["id"]), ttl_minutes=30)
+        reset_path = f"/login?reset_token={raw_tok}"
+        await _record_audit_event(
+            db_path, actor_email=user["email"], action="reset_link_issued", target=str(target["email"]), ip=_client_ip(request),
+        )
+        return {
+            "success": True,
+            "reset_url": reset_path,
+            "token": raw_tok,
+            "expires_at": expires,
+            "email": str(target["email"]),
+        }
+
+    @router.post("/api/auth/forgot-password")
+    async def auth_forgot_password(request: Request):
+        try:
+            body = await request.json()
+        except Exception:
+            return JSONResponse({"success": False, "message": "Invalid JSON body."}, status_code=400)
+        email = _normalize_email((body or {}).get("email", ""))
+        if not email or not _EMAIL_RE.match(email):
+            return JSONResponse({"success": False, "message": "Enter a valid work email address."}, status_code=400)
+        ip = _client_ip(request)
+        if not _check_rate_limit(ip, email):
+            return JSONResponse(
+                {"success": False, "message": "Too many reset requests. Wait 5 minutes."},
+                status_code=429,
+                headers={"Retry-After": "300"},
+            )
+        _record_failed_attempt(ip, email)
+        db_path = db_path_getter()
+        delivered = False
+        if db_path.exists():
+            async with storage.connect(str(db_path)) as db:
+                db.row_factory = _dict_row_factory()
+                await ensure_auth_tables(db)
+                cur = await db.execute("SELECT id, email, name, is_active FROM auth_users WHERE email = ? LIMIT 1", (email,))
+                target = await cur.fetchone()
+            if target and target["is_active"]:
+                raw_tok, _ = await _issue_reset_token(db_path, str(target["id"]), ttl_minutes=30)
+                origin = (request.headers.get("origin") or "").strip().rstrip("/")
+                if not origin:
+                    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").strip()
+                    proto = (request.headers.get("x-forwarded-proto") or "https").strip()
+                    origin = f"{proto}://{host}" if host else ""
+                reset_link = f"{origin}/login?reset_token={raw_tok}" if origin else f"/login?reset_token={raw_tok}"
+                try:
+                    from sellbird import dashboard as _dash
+                    from sellbird.config import load_env
+                    from sellbird.integrations.mail_provider import NATIVE_PROVIDERS, get_mail_provider
+                    cfg = _dash._load_active_sellbird_config()
+                    env = load_env()
+                    prov = (getattr(getattr(getattr(cfg, "channels", None), "email", None), "provider", "") or "").strip().lower()
+                    if prov in NATIVE_PROVIDERS:
+                        mailer = get_mail_provider(cfg, env)
+                        if mailer and mailer.is_configured():
+                            await mailer.send(
+                                to=str(target["email"]),
+                                subject="LeadGen Password Reset",
+                                body=(
+                                    f"Hi {target['name']},\n\n"
+                                    f"Use this single-use link (expires in 30 minutes) to set a new LeadGen password:\n"
+                                    f"{reset_link}\n\n"
+                                    "If you did not request this, you can safely ignore this email."
+                                ),
+                            )
+                            delivered = True
+                except Exception:
+                    delivered = False
+                await _record_audit_event(
+                    db_path, actor_email=email, action="password_reset_requested",
+                    detail=("email_sent" if delivered else "ask_admin_for_link"), ip=ip,
+                )
+        return {
+            "success": True,
+            "email_sent": delivered,
+            "message": (
+                "If an active account exists, a password reset email has been sent."
+                if delivered
+                else "Request recorded. If workspace email is not configured yet, ask an admin under Settings → Team Access for a one-time reset link."
+            ),
+        }
+
+    @router.post("/api/auth/reset-password")
+    async def auth_reset_password(request: Request):
+        try:
+            body = await request.json()
+        except Exception:
+            return JSONResponse({"success": False, "message": "Invalid JSON body."}, status_code=400)
+        token = str((body or {}).get("token") or "").strip()
+        new_pw = str((body or {}).get("new_password") or "")
+        ip = _client_ip(request)
+        if not token:
+            return JSONResponse({"success": False, "message": "Reset token is required."}, status_code=400)
+        if len(new_pw) < 8 or len(new_pw) > 256:
+            return JSONResponse({"success": False, "message": "New password must be 8–256 characters."}, status_code=400)
+        if not _check_rate_limit(ip, "__reset__"):
+            return JSONResponse(
+                {"success": False, "message": "Too many reset attempts. Wait 5 minutes."},
+                status_code=429,
+                headers={"Retry-After": "300"},
+            )
+        db_path = db_path_getter()
+        if not db_path.exists():
+            return JSONResponse({"success": False, "message": "Invalid or expired reset token."}, status_code=400)
+        tok_hash = _hash_token(token)
+        now = _utc_now()
+        now_iso = _iso_utc(now)
+        async with storage.connect(str(db_path)) as db:
+            db.row_factory = _dict_row_factory()
+            await ensure_auth_tables(db)
+            cur = await db.execute(
+                "SELECT r.id AS reset_id, r.expires_at, r.used_at, u.* "
+                "FROM auth_password_resets r JOIN auth_users u ON u.id = r.user_id "
+                "WHERE r.token_hash = ? LIMIT 1",
+                (tok_hash,),
+            )
+            row = await cur.fetchone()
+            exp = _parse_iso(str(row["expires_at"] or "")) if row else None
+            if not row or row["used_at"] or not row["is_active"] or exp is None or exp <= now:
+                _record_failed_attempt(ip, "__reset__")
+                return JSONResponse({"success": False, "message": "Invalid or expired reset token."}, status_code=400)
+            await db.execute("UPDATE auth_users SET password_hash = ? WHERE id = ?", (hash_password(new_pw), row["id"]))
+            await db.execute("UPDATE auth_password_resets SET used_at = ? WHERE id = ?", (now_iso, row["reset_id"]))
+            await db.execute(
+                "UPDATE auth_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at = ''",
+                (now_iso, row["id"]),
+            )
+            await db.commit()
+            pub_user = _public_user(row)
+        _clear_failed_attempts(ip, "__reset__")
+        session_tok = await create_session(
+            db_path, user_id=pub_user["id"], user_agent=request.headers.get("user-agent", ""),
+        )
+        await _record_audit_event(db_path, actor_email=pub_user["email"], action="password_reset_completed", ip=ip)
+        resp = JSONResponse({"success": True, "token": session_tok, "user": pub_user})
+        resp.headers["Set-Cookie"] = _cookie_header(session_tok, secure=_is_https(request))
+        return resp
+
+    @router.get("/api/auth/audit")
+    async def auth_audit_log(request: Request):
+        user = getattr(request.state, "user", None)
+        if not user or user.get("role") != "admin":
+            return JSONResponse({"success": False, "message": "Admin access required."}, status_code=403)
+        db_path = db_path_getter()
+        if not db_path.exists():
+            return {"events": []}
+        async with storage.connect(str(db_path)) as db:
+            db.row_factory = _dict_row_factory()
+            await ensure_auth_tables(db)
+            cur = await db.execute(
+                "SELECT id, actor_email, action, target, detail, ip, created_at "
+                "FROM auth_audit_events ORDER BY created_at DESC LIMIT 50"
+            )
+            rows = [dict(r) for r in await cur.fetchall()]
+        return {"events": rows}
 
     return router

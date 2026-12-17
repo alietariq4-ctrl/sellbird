@@ -201,6 +201,7 @@ try {
   <div class="topbar-left">
     <span class="topbar-crumb">LeadGen <span aria-hidden="true">/</span> <b id="topbar-crumb">Today</b></span>
     <button type="button" class="badge t-waiting badge-btn" id="topbar-mailer-pill" onclick="goTab('settings')" title="Click to manage email sender">Checking mailer…</button>
+    <span class="badge t-warn" id="topbar-viewer-pill" style="display:none" title="Signed in with read-only Viewer role">Read-only viewer</span>
   </div>
   <div class="topbar-right">
     <div class="topbar-search">
@@ -1952,7 +1953,15 @@ try {
           </select>
           <button type="submit" class="btn btn-primary btn-sm">Add User</button>
         </form>
+        <div id="team-reset-link-box" class="notice info" style="display:none;margin-bottom:12px"></div>
         <div id="team-members-list"></div>
+        <div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--line)">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+            <h3 style="margin:0;font-size:13px">Recent Security Activity</h3>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="loadTeamAuditLog()">Refresh</button>
+          </div>
+          <div id="team-audit-log"><p class="hint">Loading security events…</p></div>
+        </div>
       </div>
     </div>
   </div>
@@ -2119,6 +2128,26 @@ try {
     <span class="cmdk-esc">Esc</span>
   </div>
   <div class="cmdk-list" id="cmdk-list" role="listbox"></div>
+</dialog>
+
+<dialog id="saas-prompt-dialog" class="modal-dialog" style="max-width:440px" aria-labelledby="saas-prompt-title">
+  <form onsubmit="submitSaasPrompt(event)">
+    <div class="modal-head">
+      <h3 id="saas-prompt-title">Confirm action</h3>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="cancelSaasPrompt()" aria-label="Close modal"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="modal-body">
+      <p id="saas-prompt-message" class="lede" style="margin-bottom:12px"></p>
+      <div class="form-group" id="saas-prompt-field" style="display:none;margin-bottom:0">
+        <label class="form-label" id="saas-prompt-label" for="saas-prompt-input">Value</label>
+        <input type="text" class="form-input" id="saas-prompt-input" autocomplete="off">
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn btn-ghost" onclick="cancelSaasPrompt()">Cancel</button>
+      <button type="submit" class="btn btn-primary" id="saas-prompt-confirm">Confirm</button>
+    </div>
+  </form>
 </dialog>
 
 <div id="toast-stack" class="toast-stack" popover="manual" aria-live="polite" aria-atomic="false"></div>

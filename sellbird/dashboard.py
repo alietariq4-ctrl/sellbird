@@ -22,6 +22,7 @@ import uuid
 from collections.abc import Sequence
 from datetime import date, datetime, timezone
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlparse
 
 import aiosqlite
@@ -2134,7 +2135,8 @@ async def get_stats():
             "brain_status": await _brain_status(),
         }
     except Exception as e:
-        return {"error": str(e)}
+        logger.exception("stats failed")
+        return JSONResponse({"success": False, "error": str(e)}, status_code=500)
 
 
 _USAGE_SUM = (
@@ -2507,12 +2509,21 @@ async def apollo_enrich_api(request: Request):
     profiled_companies: set[str] = set()
     processed = 0
 
+    rows: list[tuple[Any, Any, str]] = []
+    comp_cache: dict[str, Any] = {}
+    unique_domains: dict[str, tuple[str, str, str]] = {}
     for pid in prospect_ids:
         p = await state.get_prospect(pid)
         if p is None:
             continue
         processed += 1
-        company = await state.get_company(p.company_id) if p.company_id else None
+        company = None
+        if p.company_id:
+            if p.company_id in comp_cache:
+                company = comp_cache[p.company_id]
+            else:
+                company = await state.get_company(p.company_id)
+                comp_cache[p.company_id] = company
         domain = ""
         if company and getattr(company, "domain", ""):
             domain = str(company.domain).strip().lower()
@@ -2520,39 +2531,68 @@ async def apollo_enrich_api(request: Request):
             dom = p.email.split("@", 1)[1].strip().lower()
             if dom not in _FREEMAIL_DOMAINS:
                 domain = dom
+        rows.append((p, company, domain))
+        if profile_sites and company and domain and company.id not in unique_domains:
+            unique_domains[company.id] = (company.id, domain, company.name)
 
-        if profile_sites and company and domain and company.id not in profiled_companies:
-            try:
-                from sellbird.collectors.profile import ProfileCollector
-                confirmed = await state.confirmed_signal_codes()
-                async with ProfileCollector(state, confirmed) as collector:
-                    await collector.run([{"id": company.id, "domain": domain, "name": company.name}])
-                profiled_companies.add(company.id)
-            except Exception as exc:
-                logger.debug("apollo_enrich profile skipped for %s: %s", domain, exc)
+    if unique_domains:
+        try:
+            from sellbird.collectors.profile import ProfileCollector
+            confirmed = await state.confirmed_signal_codes()
+            prof_sem = asyncio.Semaphore(4)
 
-        if verify_emails and domain:
-            try:
-                if p.first_name and p.last_name and (not p.email or p.email_status in ("", "guess", "invalid")):
-                    eres = await find_email(
-                        p.first_name, p.last_name, domain, verify=True, env=env, state=state
-                    )
-                    if eres.email:
-                        await state.update_prospect_email(p.id, eres.email, eres.status)
-                        if eres.status == "verified":
-                            verified_count += 1
-                        elif eres.status == "risky":
-                            risky_count += 1
-                elif p.email and p.email_status in ("", "guess"):
-                    v_status = await verify_published_address(p.email, env=env)
-                    if v_status:
-                        await state.update_prospect_email(p.id, p.email, v_status)
-                        if v_status == "verified":
-                            verified_count += 1
-                        elif v_status == "risky":
-                            risky_count += 1
-            except Exception as exc:
-                logger.debug("apollo_enrich verify skipped for %s: %s", pid, exc)
+            async def _profile_one(cid: str, dom: str, cname: str) -> None:
+                async with prof_sem:
+                    try:
+                        async with ProfileCollector(state, confirmed) as collector:
+                            await collector.run([{"id": cid, "domain": dom, "name": cname}])
+                        profiled_companies.add(cid)
+                    except Exception as exc:
+                        logger.debug("apollo_enrich profile skipped for %s: %s", dom, exc)
+
+            await asyncio.wait_for(
+                asyncio.gather(*(_profile_one(c, d, n) for c, d, n in unique_domains.values())),
+                timeout=35.0,
+            )
+        except Exception as exc:
+            logger.debug("apollo_enrich batch profiling ended early: %s", exc)
+
+    if verify_emails and rows:
+        verify_sem = asyncio.Semaphore(5)
+
+        async def _verify_one(p_obj: Any, dom: str) -> str:
+            if not dom:
+                return ""
+            async with verify_sem:
+                try:
+                    if p_obj.first_name and p_obj.last_name and (not p_obj.email or p_obj.email_status in ("", "guess", "invalid")):
+                        eres = await find_email(
+                            p_obj.first_name, p_obj.last_name, dom, verify=True, env=env, state=state
+                        )
+                        if eres.email:
+                            await state.update_prospect_email(p_obj.id, eres.email, eres.status)
+                            return str(eres.status or "")
+                    elif p_obj.email and p_obj.email_status in ("", "guess"):
+                        v_status = await verify_published_address(p_obj.email, env=env)
+                        if v_status:
+                            await state.update_prospect_email(p_obj.id, p_obj.email, v_status)
+                            return str(v_status or "")
+                except Exception as exc:
+                    logger.debug("apollo_enrich verify skipped for %s: %s", p_obj.id, exc)
+                return ""
+
+        try:
+            statuses = await asyncio.wait_for(
+                asyncio.gather(*(_verify_one(p_obj, dom) for p_obj, _, dom in rows)),
+                timeout=40.0,
+            )
+            for st_out in statuses:
+                if st_out == "verified":
+                    verified_count += 1
+                elif st_out == "risky":
+                    risky_count += 1
+        except Exception as exc:
+            logger.debug("apollo_enrich batch verify ended early: %s", exc)
 
     await state.log_action(
         "apollo_waterfall_enrich",
@@ -3518,7 +3558,8 @@ async def get_outbox_api():
                 "ORDER BY updated_at DESC LIMIT 25")),
         }
     except Exception as e:
-        return {"error": str(e)}
+        logger.exception("outbox load failed")
+        return JSONResponse({"success": False, "error": str(e)}, status_code=500)
 
 
 @app.get("/api/sending-mode")
@@ -4403,7 +4444,8 @@ def _sellbird_can_send() -> bool:
             provider = get_mail_provider(config, env)
             return bool(provider and provider.is_configured()) or _extra_inboxes_connected()
         return bool(env.instantly_api_key)
-    except Exception:
+    except Exception as exc:
+        logger.warning("_sellbird_can_send failed (failing closed to prevent duplicate hand sends): %s", exc)
         return True
 
 
@@ -6863,7 +6905,8 @@ def _require_approval_now() -> bool:
     try:
         from sellbird.config import load_config
         return bool(load_config(str(_resolve_config_file())).channels.email.require_approval)
-    except Exception:
+    except Exception as exc:
+        logger.warning("_require_approval_now failed (defaulting to manual approval): %s", exc)
         return True
 
 
@@ -6934,8 +6977,9 @@ async def get_today():
                 "key": "brain-paused", "tone": "bad",
                 "title": f"{who} is paused, so LeadGen is waiting",
                 "detail": (str(brain.get("reason") or "It can't be used right now.")[:300] +
-                           " Replies and queued emails are untouched; LeadGen resumes "
-                           "once it's fixed. leadgen status --check says what's wrong."),
+                           " Replies and queued emails are untouched; LeadGen resumes " +
+                           ("once it's fixed. Open Agent Loop logs for diagnostics." if is_cloud_env()
+                            else "once it's fixed. leadgen status --check says what's wrong.")),
                 "action": "Open the log", "tab": "controls",
             })
 
@@ -7118,7 +7162,7 @@ async def get_today():
         return {"items": items, "stats": stats, "agentic": agentic_info}
     except Exception as e:
         logger.exception("today load failed")
-        return {"items": [], "stats": stats, "error": str(e)}
+        return JSONResponse({"items": [], "stats": stats, "error": str(e)}, status_code=500)
 
 
 # ── Signals: Sellbird proposes, the user confirms ──
@@ -7415,7 +7459,8 @@ async def get_runs_api():
                 run["status"] = "stalled"
         return runs
     except Exception as e:
-        return {"error": str(e)}
+        logger.exception("runs load failed")
+        return JSONResponse({"success": False, "error": str(e)}, status_code=500)
 
 
 WEB_DIR = (Path(__file__).resolve().parent / "web")

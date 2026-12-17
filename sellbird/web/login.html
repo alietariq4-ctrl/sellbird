@@ -433,6 +433,33 @@ a { color: inherit; text-decoration: none; }
   font-size: 0.8125rem;
   line-height: 1.5;
 }
+.auth-links {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+  font-size: 0.8125rem;
+}
+.link-btn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--color-accent-ink);
+  font: inherit;
+  cursor: pointer;
+}
+.link-btn:hover { text-decoration: underline; }
+.auth-ok-box {
+  margin: 0 0 var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 45%, var(--color-line));
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+  color: var(--color-ink);
+  border-radius: var(--radius-md);
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
 
 .signed-in-box {
   display: flex;
@@ -563,18 +590,19 @@ a { color: inherit; text-decoration: none; }
         </div>
 
         <p class="auth-alert" id="auth-error" role="alert" style="display:none"></p>
+        <p class="auth-ok-box" id="auth-info" role="status" style="display:none"></p>
 
         <form id="cloud-auth-form" onsubmit="submitAuth(event)">
           <div class="field" id="field-name" style="display:none">
             <label for="auth-name">Full name</label>
             <input type="text" class="input" id="auth-name" placeholder="Alex Morgan" autocomplete="name">
           </div>
-          <div class="field">
+          <div class="field" id="field-email">
             <label for="auth-email">Work email</label>
             <input type="email" class="input" id="auth-email" placeholder="you@company.com" autocomplete="email" required>
           </div>
-          <div class="field">
-            <label for="auth-password">Password</label>
+          <div class="field" id="field-password">
+            <label for="auth-password" id="label-password">Password</label>
             <div class="input-wrap">
               <input type="password" class="input" id="auth-password" placeholder="Minimum 8 characters" autocomplete="current-password" required>
               <button type="button" class="toggle-pw" id="pw-toggle" aria-pressed="false" aria-label="Show password" onclick="togglePassword()">Show</button>
@@ -582,6 +610,11 @@ a { color: inherit; text-decoration: none; }
           </div>
           <button type="submit" class="btn btn-primary submit-btn" id="submit-btn">Sign in</button>
         </form>
+
+        <div class="auth-links" id="auth-links">
+          <button type="button" class="link-btn" id="forgot-pw-link" onclick="setMode('forgot')">Forgot password?</button>
+          <button type="button" class="link-btn" id="back-login-link" style="display:none" onclick="setMode('login')">Back to sign in</button>
+        </div>
 
         <p class="invite-note" id="invite-note" style="display:none">
           Invite-only workspace. Ask an administrator to add your account under Settings → Account &amp; Team.
@@ -600,11 +633,14 @@ a { color: inherit; text-decoration: none; }
 
 <script>
 let _mode = 'login';
+let _resetToken = '';
 let _status = { mode: 'cloud', has_users: true, allow_signup: false };
 
 function setAuthTheme(theme) {
   const chosen = theme === 'light' ? 'light' : 'dark';
   document.documentElement.setAttribute('data-theme', chosen);
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) metaTheme.setAttribute('content', chosen === 'light' ? '#f7f7f9' : '#0b0b0d');
   try {
     localStorage.setItem('leadgen-showcase-theme', chosen);
     localStorage.setItem('leadgen-theme', chosen);
@@ -632,26 +668,70 @@ function togglePassword() {
 }
 
 function setMode(mode) {
-  _mode = (mode === 'register' && _status.allow_signup) ? 'register' : 'login';
+  if (mode === 'register' && _status.allow_signup) _mode = 'register';
+  else if (mode === 'forgot') _mode = 'forgot';
+  else if (mode === 'reset' && _resetToken) _mode = 'reset';
+  else _mode = 'login';
+
   const isReg = _mode === 'register';
+  const isForgot = _mode === 'forgot';
+  const isReset = _mode === 'reset';
+
   const tLogin = document.getElementById('tab-login');
   const tReg = document.getElementById('tab-register');
-  if (tLogin) tLogin.setAttribute('aria-selected', isReg ? 'false' : 'true');
+  const modeTabs = document.getElementById('mode-tabs');
+  if (modeTabs) modeTabs.style.display = (isForgot || isReset) ? 'none' : 'grid';
+  if (tLogin) tLogin.setAttribute('aria-selected', _mode === 'login' ? 'true' : 'false');
   if (tReg) tReg.setAttribute('aria-selected', isReg ? 'true' : 'false');
+
+  const emailWrap = document.getElementById('field-email');
+  const emailInp = document.getElementById('auth-email');
+  const pwWrap = document.getElementById('field-password');
+  const pwInp = document.getElementById('auth-password');
+  const pwLabel = document.getElementById('label-password');
+  const forgotLink = document.getElementById('forgot-pw-link');
+  const backLink = document.getElementById('back-login-link');
+
   document.getElementById('field-name').style.display = isReg ? 'flex' : 'none';
-  document.getElementById('auth-password').setAttribute('autocomplete', isReg ? 'new-password' : 'current-password');
-  document.getElementById('auth-heading').textContent = isReg
-    ? (!_status.has_users ? 'Create admin workspace account' : 'Create your LeadGen account')
-    : 'Sign in to LeadGen';
-  document.getElementById('auth-subtitle').textContent = isReg
-    ? (!_status.has_users
+  if (emailWrap) emailWrap.style.display = isReset ? 'none' : 'flex';
+  if (emailInp) emailInp.required = !isReset;
+  if (pwWrap) pwWrap.style.display = isForgot ? 'none' : 'flex';
+  if (pwInp) {
+    pwInp.required = !isForgot;
+    pwInp.setAttribute('autocomplete', (isReg || isReset) ? 'new-password' : 'current-password');
+  }
+  if (pwLabel) pwLabel.textContent = isReset ? 'New password' : 'Password';
+  if (forgotLink) forgotLink.style.display = (!isForgot && !isReset && _status.has_users) ? '' : 'none';
+  if (backLink) backLink.style.display = (isForgot || isReset) ? '' : 'none';
+
+  const heading = document.getElementById('auth-heading');
+  const sub = document.getElementById('auth-subtitle');
+  const btn = document.getElementById('submit-btn');
+  if (isForgot) {
+    heading.textContent = 'Reset your password';
+    sub.textContent = 'Enter your workspace email to request a password reset link.';
+    btn.textContent = 'Send reset link';
+  } else if (isReset) {
+    heading.textContent = 'Choose a new password';
+    sub.textContent = 'Set a new password (minimum 8 characters) to sign back in.';
+    btn.textContent = 'Update password & open app';
+  } else if (isReg) {
+    heading.textContent = !_status.has_users ? 'Create admin workspace account' : 'Create your LeadGen account';
+    sub.textContent = !_status.has_users
       ? 'Set up the first administrator account for this workspace.'
-      : 'Create your operator credentials to access the workspace.')
-    : 'Enter your workspace credentials to launch the application.';
-  document.getElementById('submit-btn').textContent = isReg ? 'Create account & open app' : 'Sign in';
+      : 'Create your operator credentials to access the workspace.';
+    btn.textContent = 'Create account & open app';
+  } else {
+    heading.textContent = 'Sign in to LeadGen';
+    sub.textContent = 'Enter your workspace credentials to launch the application.';
+    btn.textContent = 'Sign in';
+  }
+
   const errEl = document.getElementById('auth-error');
+  const infoEl = document.getElementById('auth-info');
   errEl.style.display = 'none';
   errEl.textContent = '';
+  if (infoEl) { infoEl.style.display = 'none'; infoEl.textContent = ''; }
 }
 
 async function signOutCurrent() {
@@ -665,16 +745,28 @@ async function signOutCurrent() {
 async function submitAuth(event) {
   event.preventDefault();
   const errEl = document.getElementById('auth-error');
+  const infoEl = document.getElementById('auth-info');
   const btn = document.getElementById('submit-btn');
   const email = (document.getElementById('auth-email').value || '').trim();
   const password = document.getElementById('auth-password').value || '';
   const name = (document.getElementById('auth-name').value || '').trim();
   errEl.style.display = 'none';
   errEl.textContent = '';
+  if (infoEl) { infoEl.style.display = 'none'; infoEl.textContent = ''; }
   btn.disabled = true;
   try {
-    const endpoint = _mode === 'register' ? '/api/auth/register' : '/api/auth/login';
-    const payload = _mode === 'register' ? { email, password, name } : { email, password };
+    let endpoint = '/api/auth/login';
+    let payload = { email, password };
+    if (_mode === 'register') {
+      endpoint = '/api/auth/register';
+      payload = { email, password, name };
+    } else if (_mode === 'forgot') {
+      endpoint = '/api/auth/forgot-password';
+      payload = { email };
+    } else if (_mode === 'reset') {
+      endpoint = '/api/auth/reset-password';
+      payload = { token: _resetToken, new_password: password };
+    }
     const r = await authFetch(endpoint, {
       method: 'POST',
       credentials: 'same-origin',
@@ -683,11 +775,21 @@ async function submitAuth(event) {
     });
     const data = await r.json().catch(() => null);
     if (!r.ok || !data || !data.success) {
-      errEl.textContent = (data && data.message) || 'Authentication failed. Check your credentials.';
+      errEl.textContent = (data && data.message) || 'Request failed. Please check your input.';
       errEl.style.display = 'block';
       return;
     }
+    if (_mode === 'forgot') {
+      if (infoEl) {
+        infoEl.textContent = data.message || 'Check your inbox or ask your workspace admin for a reset link.';
+        infoEl.style.display = 'block';
+      }
+      return;
+    }
     if (data.token && typeof setAuthToken === 'function') setAuthToken(data.token);
+    if (_mode === 'reset') {
+      try { window.history.replaceState({}, '', '/app'); } catch {}
+    }
     window.location.href = '/app';
   } catch {
     errEl.textContent = 'Could not reach the server. Please try again.';
@@ -701,11 +803,13 @@ async function submitAuth(event) {
   const errEl = document.getElementById('auth-error');
   const submitBtn = document.getElementById('submit-btn');
   try {
+    const params = new URLSearchParams(window.location.search || '');
+    _resetToken = (params.get('reset_token') || '').trim();
     const r = await authFetch('/api/auth/status', { credentials: 'same-origin' });
     const ctype = (r.headers.get('content-type') || '').toLowerCase();
     if (!r.ok || !ctype.includes('application/json')) {
       if (errEl) {
-        errEl.textContent = 'Backend API server is not running on this host. Deploy using Dockerfile or Python (leadgen dashboard --cloud). See DEPLOYMENT.md.';
+        errEl.textContent = 'LeadGen workspace service is temporarily unavailable. Please refresh in a few seconds.';
         errEl.style.display = 'block';
       }
       if (submitBtn) submitBtn.disabled = true;
@@ -713,7 +817,7 @@ async function submitAuth(event) {
     }
     const st = await r.json();
     _status = st || _status;
-    if (st.authenticated && st.user) {
+    if (st.authenticated && st.user && !_resetToken) {
       document.getElementById('auth-form-shell').style.display = 'none';
       const signedBox = document.getElementById('already-signed-in');
       signedBox.style.display = 'flex';
@@ -724,12 +828,16 @@ async function submitAuth(event) {
     const regTab = document.getElementById('tab-register');
     const inviteNote = document.getElementById('invite-note');
     if (regTab) regTab.style.display = st.allow_signup ? '' : 'none';
-    if (inviteNote) inviteNote.style.display = (!st.allow_signup && st.has_users) ? 'block' : 'none';
+    if (inviteNote) inviteNote.style.display = (!st.allow_signup && st.has_users && !_resetToken) ? 'block' : 'none';
+    if (_resetToken) {
+      setMode('reset');
+      return;
+    }
     const wantsReg = (window.location.pathname === '/register' || !st.has_users) && st.allow_signup;
     setMode(wantsReg ? 'register' : 'login');
   } catch {
     if (errEl) {
-      errEl.textContent = 'Could not reach the backend API server (/api/auth/status). Check that the Python or Docker server is running.';
+      errEl.textContent = 'Could not reach LeadGen authentication service. Please refresh and try again.';
       errEl.style.display = 'block';
     }
     if (submitBtn) submitBtn.disabled = true;
