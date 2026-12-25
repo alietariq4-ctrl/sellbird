@@ -616,8 +616,13 @@ function applyCloudUserUi(user, perms) {
   const viewerPill = document.getElementById('topbar-viewer-pill');
   if (viewerPill) viewerPill.style.display = (user && !canEdit) ? '' : 'none';
   const teamCard = document.getElementById('settings-team-card');
-  if (teamCard && _cloudAuthState && _cloudAuthState.mode === 'cloud') {
+  const isCloudMode = !!(_cloudAuthState && _cloudAuthState.mode === 'cloud');
+  if (teamCard && isCloudMode) {
     teamCard.style.display = canAdmin ? '' : 'none';
+  }
+  const settingsSub = document.getElementById('settings-subtitle');
+  if (settingsSub && isCloudMode) {
+    settingsSub.textContent = 'API keys are stored securely in your workspace config and never exposed in browser responses.';
   }
 }
 
@@ -3966,7 +3971,11 @@ function renderSendingModeCard() {
   const el = document.getElementById('sending-mode-card');
   if (el) el.innerHTML = sendingModeCard(_sendingMode);
   const sumMode = document.getElementById('settings-sum-mode');
-  if (sumMode && _sendingMode) sumMode.textContent = _sendingMode.mode === 'autopilot' ? 'Autopilot' : 'Approval';
+  if (sumMode) {
+    sumMode.textContent = _sendingMode
+      ? (_sendingMode.mode === 'autopilot' ? 'Autopilot' : 'Approval')
+      : 'Setup needed';
+  }
   const input = document.getElementById('autopilot-confirm');
   if (input) input.focus();
 }
@@ -5380,7 +5389,8 @@ function renderLmsKpiStrip() {
     '<div class="lms-kpi-pill"><span class="k">Active Pipeline</span><span class="v">' + fmtUsd(s.total_pipeline_value) + '</span><span class="s">Won / Booked: ' + fmtUsd(s.won_value) + '</span></div>' +
     '<div class="lms-kpi-pill"><span class="k">Grade A Priority</span><span class="v">' + Number(grades.A || 0) + '</span><span class="s">B: ' + Number(grades.B || 0) + ' · C: ' + Number(grades.C || 0) + ' · ' + Number(s.verified_leads || 0) + ' verified</span></div>' +
     '<button type="button" class="lms-kpi-pill" onclick="setProspectsView(\'tasks\')"><span class="k">Follow-Up Tasks</span><span class="v">' + Number(s.open_tasks || 0) + '</span><span class="s">' + escHtml(overdueNote) + '</span></button>' +
-    '<button type="button" class="lms-kpi-pill" onclick="setProspectsView(\'lists\')"><span class="k">Lead Lists &amp; Hygiene</span><span class="v">' + Number(s.lists_count || 0) + ' lists</span><span class="s">' + escHtml(dupNote) + '</span></button>';
+    '<button type="button" class="lms-kpi-pill" onclick="setProspectsView(\'lists\')"><span class="k">Lead Lists &amp; Hygiene</span><span class="v">' +
+      Number(s.lists_count || 0) + (Number(s.lists_count || 0) === 1 ? ' list' : ' lists') + '</span><span class="s">' + escHtml(dupNote) + '</span></button>';
 }
 
 async function recomputeLmsScores(btn) {
@@ -6214,7 +6224,7 @@ function renderContacts() {
           ? '<button type="button" class="tag-pill' + (c.text === _contactTag ? ' active' : '') +
             '" onclick="filterByContactTag(' + jsq(c.text) + ')" title="Filter by #' + escHtml(c.text) + '">' + escHtml(c.text) + '</button>'
           : '<span class="tech-pill">' + escHtml(c.text) + '</span>'
-        ).join('') + (extraCount ? '<span class="tech-pill" title="' + escHtml(allChipTip) + '">+' + extraCount + '</span>' : '') + '</div>'
+        ).join('') + (extraCount ? '<span class="tech-pill chip-more" title="' + escHtml(allChipTip) + '">+' + extraCount + '</span>' : '') + '</div>'
       : '';
     const gr = lmsGradeOf(p);
     const dv = Number(p.deal_value || 0);
@@ -8277,11 +8287,12 @@ function renderCampaignsList() {
     el.innerHTML = html + emptyState(icon('campaigns'), 'No ' + escHtml(_campaignFilter) + ' campaigns', 'Switch filter or create a new campaign above.');
     return;
   }
+  const highlightMergeTags = escText => String(escText || '').replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g, '<span class="merge-token">{{$1}}</span>');
   shown.forEach((c, idx) => {
     const i = data.indexOf(c);
     let stepsHtml = '';
     (c.sequence || []).forEach((step, s) => {
-      const sendBtns = (c.recipients || []).map((r, ri) => {
+      const sendBtnParts = (c.recipients || []).map((r, ri) => {
         if (r.sent_by_hand) {
           const tick = '<label style="display:inline-flex;align-items:center;gap:4px;font-size:13px;cursor:pointer">' +
             '<input type="checkbox" checked onchange="markSent(' + i + ',' + ri + ',this.checked)"> ' +
@@ -8306,28 +8317,32 @@ function renderCampaignsList() {
           '<button class="btn btn-secondary btn-sm" onclick="openInGmail(' + i + ',' + s + ',' + ri + ')">' +
           'Open in Gmail</button>' +
           '<label><input type="checkbox" onchange="markSent(' + i + ',' + ri + ',this.checked)"> Mark as sent</label>'
-      }).filter(Boolean).map(x => '<div class="rcpt">' + x + '</div>').join('');
+      }).filter(Boolean);
+      const sendBtns = sendBtnParts.map(x => '<div class="rcpt">' + x + '</div>').join('');
       const hasB = !!(step.subject_b || step.body_b);
       const stepContentHtml = hasB
         ? '<div class="ab-step-grid">' +
             '<div class="ab-variant-box">' +
               '<div class="ab-variant-head"><span>Variant A</span><span class="tag">50% traffic</span></div>' +
-              '<div class="subject">' + escHtml(step.subject) + '</div>' +
-              '<div class="ab-copy">' + escHtml(step.body) + '</div>' +
+              '<div class="subject">' + highlightMergeTags(escHtml(step.subject)) + '</div>' +
+              '<div class="ab-copy">' + highlightMergeTags(escHtml(step.body)) + '</div>' +
             '</div>' +
             '<div class="ab-variant-box">' +
               '<div class="ab-variant-head"><span>Variant B</span><span class="tag accent">50% traffic</span></div>' +
-              '<div class="subject">' + escHtml(step.subject_b || step.subject) + '</div>' +
-              '<div class="ab-copy">' + escHtml(step.body_b || step.body) + '</div>' +
+              '<div class="subject">' + highlightMergeTags(escHtml(step.subject_b || step.subject)) + '</div>' +
+              '<div class="ab-copy">' + highlightMergeTags(escHtml(step.body_b || step.body)) + '</div>' +
             '</div>' +
           '</div>'
-        : '<div class="subject">' + escHtml(step.subject) + '</div><div class="body">' + escHtml(step.body) + '</div>';
+        : '<div class="subject">' + highlightMergeTags(escHtml(step.subject)) + '</div><div class="body">' + highlightMergeTags(escHtml(step.body)) + '</div>';
+      const manualWrap = sendBtns
+        ? '<details class="rcpt-manual-wrap"><summary>Manual sends &amp; recipients (' + sendBtnParts.length + ')</summary><div class="step-actions">' + sendBtns + '</div></details>'
+        : '';
       stepsHtml += '<div class="email-step"><span class="step-dot">' + escHtml(String(step.step || '?')) + '</span>' +
         '<div><div class="step-num">' + (s === 0 ? 'First email' : 'Follow-up') +
         (step.delay_days ? ' · ' + escHtml(String(step.delay_days)) + ' days after the last' : '') +
         (hasB ? ' <span class="tag accent">A/B Split</span>' : '') + '</div>' +
         stepContentHtml +
-        (sendBtns ? '<div class="step-actions">' + sendBtns + '</div>' : '') +
+        manualWrap +
         '</div></div>';
     });
     const pc = (c.prospect_ids || []).length;
@@ -9668,6 +9683,28 @@ async function updateAccountProfile(event) {
   });
 }
 
+function formatUserAgent(rawUa) {
+  const ua = String(rawUa || '').trim();
+  if (!ua) return 'Browser session';
+  let browser = 'Browser';
+  if (/Edg\//i.test(ua)) browser = 'Edge';
+  else if (/OPR\/|Opera/i.test(ua)) browser = 'Opera';
+  else if (/Chrome\//i.test(ua) && !/Chromium/i.test(ua)) browser = 'Chrome';
+  else if (/Firefox\//i.test(ua)) browser = 'Firefox';
+  else if (/Safari\//i.test(ua)) browser = 'Safari';
+  else if (/curl/i.test(ua)) return 'CLI (curl)';
+  else if (/python|httpx/i.test(ua)) return 'API Client';
+  else if (ua.length <= 36) return ua;
+
+  let os = '';
+  if (/iPhone|iPad|iPod/i.test(ua)) os = 'iOS';
+  else if (/Android/i.test(ua)) os = 'Android';
+  else if (/Windows NT/i.test(ua)) os = 'Windows';
+  else if (/Mac OS X|Macintosh/i.test(ua)) os = 'macOS';
+  else if (/Linux/i.test(ua)) os = 'Linux';
+  return os ? (browser + ' on ' + os) : browser;
+}
+
 async function loadAccountSessions() {
   const el = document.getElementById('account-sessions-list');
   if (!el) return;
@@ -9681,11 +9718,14 @@ async function loadAccountSessions() {
     return;
   }
   el.innerHTML = data.sessions.map(s => {
-    const ua = String(s.user_agent || 'Browser session').slice(0, 68);
+    const rawUa = String(s.user_agent || 'Browser session');
+    const uaLabel = formatUserAgent(rawUa);
     return '<div class="team-user-row">' +
-      '<div class="team-user-info"><b>' + escHtml(ua) + (s.is_current ? ' <span class="tag">Current</span>' : '') + '</b>' +
-        '<span>Created ' + formatDate(s.created_at) + ' · Expires ' + formatDate(s.expires_at) + '</span></div>' +
-      (s.is_current ? '' : '<button type="button" class="btn btn-ghost btn-sm" onclick="revokeAccountSession(' + jsq(s.id) + ')">Revoke</button>') +
+      '<div class="team-user-top">' +
+        '<div class="team-user-info" title="' + escHtml(rawUa) + '"><b>' + escHtml(uaLabel) + (s.is_current ? ' <span class="tag">Current</span>' : '') + '</b>' +
+          '<span>Created ' + formatDate(s.created_at) + ' · Expires ' + formatDate(s.expires_at) + '</span></div>' +
+        (s.is_current ? '' : '<button type="button" class="btn btn-ghost btn-sm" onclick="revokeAccountSession(' + jsq(s.id) + ')">Revoke</button>') +
+      '</div>' +
       '</div>';
   }).join('');
 }
@@ -9719,16 +9759,20 @@ async function loadTeamMembers() {
     const isActive = u.is_active !== false && u.is_active !== 0;
     const curRole = String(u.role || 'member').toLowerCase();
     return '<div class="team-user-row">' +
-      '<div class="team-user-info"><b>' + escHtml(u.name || u.email) + (isActive ? '' : ' <span class="badge t-bad">Disabled</span>') + '</b>' +
-        '<span>' + escHtml(u.email) + ' · Role: ' + escHtml(curRole) + '</span></div>' +
-      (isSelf
-        ? '<span class="tag">You</span>'
-        : '<div class="inline-action-row">' +
-            '<select class="form-input team-role-select" aria-label="Role for ' + escHtml(u.email) + '" onchange="updateTeamMember(' + jsq(u.id) + ', {role:this.value})">' +
+      '<div class="team-user-top">' +
+        '<div class="team-user-info"><b>' + escHtml(u.name || u.email) + (isActive ? '' : ' <span class="badge t-bad">Disabled</span>') + '</b>' +
+          '<span title="' + escHtml(u.email) + '">' + escHtml(u.email) + ' · Role: ' + escHtml(curRole) + '</span></div>' +
+        (isSelf
+          ? '<span class="tag">You</span>'
+          : '<select class="form-input team-role-select" style="width:auto;min-width:104px" aria-label="Role for ' + escHtml(u.email) + '" onchange="updateTeamMember(' + jsq(u.id) + ', {role:this.value})">' +
               '<option value="admin"' + (curRole === 'admin' ? ' selected' : '') + '>Admin</option>' +
               '<option value="member"' + (curRole === 'member' ? ' selected' : '') + '>Member</option>' +
               '<option value="viewer"' + (curRole === 'viewer' ? ' selected' : '') + '>Viewer</option>' +
-            '</select>' +
+            '</select>') +
+      '</div>' +
+      (isSelf
+        ? ''
+        : '<div class="inline-action-row">' +
             '<button type="button" class="btn btn-secondary btn-sm" onclick="updateTeamMember(' + jsq(u.id) + ', {is_active:' + (!isActive ? 'true' : 'false') + '})">' +
               (isActive ? 'Disable' : 'Activate') + '</button>' +
             '<button type="button" class="btn btn-ghost btn-sm" onclick="issueTeamResetLink(' + jsq(u.id) + ',' + jsq(u.email) + ')">Reset Link</button>' +
@@ -11459,6 +11503,28 @@ function renderEnrichmentMatrix() {
   const allCompanyIds = Object.keys(companiesMap);
   for (const cid of Object.keys(vals)) {
     if (!Object.prototype.hasOwnProperty.call(companiesMap, cid)) allCompanyIds.push(cid);
+  }
+  const summaryEl = document.getElementById('enrichment-cols-summary');
+  if (summaryEl) {
+    if (!cols.length) {
+      summaryEl.textContent = 'Add a starter column or custom prompt';
+    } else if (!allCompanyIds.length) {
+      summaryEl.textContent = cols.length + (cols.length === 1 ? ' column' : ' columns') + ' · no companies yet';
+    } else {
+      let filled = 0;
+      const total = allCompanyIds.length * cols.length;
+      for (const cid of allCompanyIds) {
+        const compVals = vals[cid] || {};
+        for (const col of cols) {
+          const cell = compVals[col.id] || (col.key ? compVals[col.key] : null);
+          const rawVal = cell && cell.value ? String(cell.value).trim() : '';
+          const isErr = cell && (cell.status === 'error' || /^error:/i.test(rawVal));
+          if (rawVal && !isErr) filled += 1;
+        }
+      }
+      const pct = total ? Math.round((filled / total) * 100) : 0;
+      summaryEl.textContent = cols.length + (cols.length === 1 ? ' column' : ' columns') + ' · ' + filled + '/' + total + ' cells filled (' + pct + '%)';
+    }
   }
   if (!allCompanyIds.length || !cols.length) {
     const emptyDesc = (!cols.length && allCompanyIds.length)

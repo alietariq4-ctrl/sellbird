@@ -4421,6 +4421,28 @@ HAND_SENDABLE_STATUSES = ("new", "queued")
 HAND_SENDABLE_EMAIL = ("verified", "risky")
 
 
+def _mailbox_status_ok() -> bool:
+    """Truthful UI readiness indicator: False if mailer config is missing or unreadable."""
+    try:
+        from sellbird.config import EnvConfig, legacy_sending_held, load_env
+        from sellbird.integrations.mail_provider import NATIVE_PROVIDERS, get_mail_provider
+        config = _load_active_sellbird_config()
+        if Path(_env_file()).resolve() != (PROJECT_ROOT / ".env").resolve():
+            raw_env = {k.lower(): v for k, v in _read_env_file().items()}
+            env = EnvConfig(**{k: v for k, v in raw_env.items() if k in EnvConfig.model_fields})
+        else:
+            env = load_env()
+        email = config.channels.email
+        if not email.enabled or legacy_sending_held(config):
+            return False
+        if (email.provider or "").strip().lower() in NATIVE_PROVIDERS:
+            provider = get_mail_provider(config, env)
+            return bool(provider and provider.is_configured()) or _extra_inboxes_connected()
+        return bool(env.instantly_api_key)
+    except Exception:
+        return False
+
+
 def _sellbird_can_send() -> bool:
     """Can Sellbird send email itself (a connected mailbox, or Instantly)?
 
@@ -7154,7 +7176,7 @@ async def get_today():
             "brain_paused": brain.get("status") == "paused",
             "spend_today_usd": await _spend_today_usd(),
             "max_daily_usd": _active_max_daily_usd(),
-            "mailbox_ready": _sellbird_can_send(),
+            "mailbox_ready": _mailbox_status_ok(),
             "quiet_hours_active": qh_active,
             "quiet_hours_label": qh_label,
         }

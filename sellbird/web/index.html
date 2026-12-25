@@ -1132,7 +1132,7 @@ try {
   <details id="enrichment-cols-drawer" class="card inbox-guide-drawer">
     <summary class="inbox-guide-summary">
       <span>Manage AI Columns &amp; Prompts</span>
-      <span class="hint">Add, run individual columns, or delete prompts</span>
+      <span class="hint" id="enrichment-cols-summary">Add, run individual columns, or delete prompts</span>
     </summary>
     <div style="margin-top:var(--sp-4);">
       <div class="clay-col-list" id="clay-column-list">
@@ -1184,7 +1184,7 @@ try {
   <div class="section-head">
     <div>
       <h1>Settings</h1>
-      <p>All keys stay local in <code>.env</code> and settings sync cleanly with your workspace config.</p>
+      <p id="settings-subtitle">All keys stay local in <code>.env</code> and settings sync cleanly with your workspace config.</p>
     </div>
   </div>
 
@@ -1942,16 +1942,21 @@ try {
             <p class="desc">Manage operators who can sign in to this cloud workspace.</p>
           </div>
         </div>
-        <form onsubmit="createTeamMember(event)" class="cw-add" style="margin-bottom:14px">
-          <input type="text" class="form-input" id="team-add-name" placeholder="Name" aria-label="Member name" autocomplete="off">
-          <input type="email" class="form-input" id="team-add-email" placeholder="member@company.com" aria-label="Member email" autocomplete="off" required>
-          <input type="password" class="form-input" id="team-add-password" placeholder="Password (8+ chars)" aria-label="Initial password" autocomplete="new-password" required>
-          <select class="form-input" id="team-add-role" aria-label="Role">
-            <option value="member">Member</option>
-            <option value="admin">Admin</option>
-            <option value="viewer">Viewer (read-only)</option>
-          </select>
-          <button type="submit" class="btn btn-primary btn-sm">Add User</button>
+        <form onsubmit="createTeamMember(event)" class="team-add-form" style="margin-bottom:16px">
+          <div class="team-add-grid">
+            <input type="text" class="form-input" id="team-add-name" placeholder="Full name" aria-label="Member name" autocomplete="off">
+            <select class="form-input" id="team-add-role" aria-label="Role">
+              <option value="member">Member (Edit &amp; launch)</option>
+              <option value="admin">Admin (Full access)</option>
+              <option value="viewer">Viewer (Read-only)</option>
+            </select>
+            <input type="email" class="form-input" id="team-add-email" placeholder="member@company.com" aria-label="Member email" autocomplete="off" required>
+            <input type="password" class="form-input" id="team-add-password" placeholder="Initial password (8+ chars)" aria-label="Initial password" autocomplete="new-password" required>
+          </div>
+          <div class="team-add-foot">
+            <span class="hint">Share a one-time Reset Link anytime after creating the account.</span>
+            <button type="submit" class="btn btn-primary btn-sm">+ Add User</button>
+          </div>
         </form>
         <div id="team-reset-link-box" class="notice info" style="display:none;margin-bottom:12px"></div>
         <div id="team-members-list"></div>

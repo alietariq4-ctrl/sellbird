@@ -445,8 +445,9 @@ a { color: inherit; text-decoration: none; }
   border: 0;
   background: transparent;
   padding: 0;
-  color: var(--color-accent-ink);
+  color: var(--color-accent-fg);
   font: inherit;
+  font-weight: 500;
   cursor: pointer;
 }
 .link-btn:hover { text-decoration: underline; }
@@ -680,7 +681,7 @@ function setMode(mode) {
   const tLogin = document.getElementById('tab-login');
   const tReg = document.getElementById('tab-register');
   const modeTabs = document.getElementById('mode-tabs');
-  if (modeTabs) modeTabs.style.display = (isForgot || isReset) ? 'none' : 'grid';
+  if (modeTabs) modeTabs.style.display = (isForgot || isReset || !_status.allow_signup) ? 'none' : 'grid';
   if (tLogin) tLogin.setAttribute('aria-selected', _mode === 'login' ? 'true' : 'false');
   if (tReg) tReg.setAttribute('aria-selected', isReg ? 'true' : 'false');
 

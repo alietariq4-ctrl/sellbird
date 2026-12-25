@@ -2325,6 +2325,14 @@ selectStage(0, document.querySelector('.pipe-step'));
     const closingSub = document.querySelector('.closing p');
     if (closingHead) closingHead.textContent = 'Ready inside your cloud workspace';
     if (closingSub) closingSub.textContent = 'Filter contacts, audit domains, and launch sequences from your browser';
+    const heroCopy = document.querySelector('.hero-copy');
+    if (heroCopy) heroCopy.textContent = 'Signal-grounded discovery, DNS audits, and critic-gated outbound';
+    const firstMetric = document.querySelector('.hero-metrics .metric-val');
+    const firstLbl = document.querySelector('.hero-metrics .metric-lbl');
+    if (firstMetric) firstMetric.textContent = 'Cloud Ready';
+    if (firstLbl) firstLbl.textContent = 'Role-based auth & vault';
+    const capLead = document.querySelector('.cap-lead');
+    if (capLead) capLead.textContent = 'Cloud workspace, discovery to booking';
     applyTarget(
       target,
       data.authenticated ? 'Workspace' : 'Sign In',
